@@ -292,11 +292,12 @@ async function main() {
   adb('shell', 'am', 'start', '-n', `${PKG}/.MainActivity`);
   const again = await connectPage();
   await until('the page again', () => again.ev(`!!document.querySelector('#v-dashboard')`));
-  // 1. installed by adb: Android asks the first time ("Update?"), and the test answers it
+  // 1. installed by adb: Android may ask the first time ("Update?"; not always, seen both ways on the same image):
+  //    the test answers it if it does
   let installedAt = updated();
-  check('installed by hand: Android asks before the first update', await again.ev(`AGHorizonTV.updateSilent()`) === false);
+  check('installed by hand: the app doesn’t count on a silent first update', await again.ev(`AGHorizonTV.updateSilent()`) === false);
   try { await again.ev(`AGHorizonTV.updateInstall()`); } catch { /* the app may already be on its way out */ }
-  const asked = await until('Android asks', () => /packageinstaller/i.test(resumed()), 30000);
+  const asked = await until('Android asks, or it is installed', () => /packageinstaller/i.test(resumed()) || updated() !== installedAt, 60000) && /packageinstaller/i.test(resumed());
   screenshot('installer');
   // its Update button, found on the screen
   if (asked) {
@@ -305,7 +306,7 @@ async function main() {
     if (m) adb('shell', 'input', 'tap', String((+m[2] + +m[4]) >> 1), String((+m[3] + +m[5]) >> 1));
   }
   let after = await until('the first update installed', () => { const u = updated(); return u && u !== installedAt ? u : null; }, 90000);
-  check('the first update installs after Android’s “Update?”', !!asked && !!after, `${installedAt} → ${after || '(unchanged)'}`);
+  check('the first update installs', !!after, `${asked ? 'after Android’s “Update?”' : 'without asking'} · ${installedAt} → ${after || '(unchanged)'}`);
   try { again.close(); } catch { /* gone with the app */ }
   // 2. installed by the app itself now: the next update is silent
   adb('shell', 'am', 'start', '-n', `${PKG}/.MainActivity`);
