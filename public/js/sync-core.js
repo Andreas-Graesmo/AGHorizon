@@ -123,6 +123,8 @@ function exportLocal(st, pkOf) {
   for (const [uid, p] of Object.entries(st.progress || {})) if (p) put('p', uid, { t: p.t, d: p.d, w: p.w }, p.ts || 0);
   for (const r of st.recent || []) put('r', r.uid, portableSnap(r), r.ts || 0);
   for (const uid of st.favs || []) { const f = st.favdata && st.favdata[uid]; if (f) put('f', uid, portableSnap(f), f.ts || 1); }
+  // the Football page's teams: the same on every playlist, so under "*" ("t|*|man-utd"); older versions pass them on
+  for (const t of st.fbTeams || []) if (t && t.id) recs[recKey('t', '*', t.id)] = { v: {}, ts: t.ts || 1 };
   return recs;
 }
 
@@ -144,7 +146,8 @@ function mergePayload(db, payload) {
 function markRemoved(db, known, recs, pks, now) {
   let changed = false;
   for (const k of known || []) {
-    if (recs[k] || !pks.has(parseRecKey(k).pk)) continue;
+    const pk = parseRecKey(k).pk;
+    if (recs[k] || !(pks.has(pk) || pk === '*')) continue;
     const r = db.recs[k];
     if (r && !r.del) { db.recs[k] = { del: 1, ts: now }; changed = true; }
   }
@@ -179,9 +182,11 @@ function applyRecs(db, st, pidOf, pkOf) {
   for (const [uid, p] of Object.entries(st.progress || {})) if (!here(uid)) progress[uid] = p;
   for (const r of st.recent || []) if (!here(r.uid) && (r.ts || 0) > cleared) recent.push(r);
   for (const uid of st.favs || []) if (!here(uid)) favs.push([uid, st.favdata && st.favdata[uid]]);
+  const fbTeams = [];
   for (const [k, r] of Object.entries(db.recs)) {
     if (r.del) continue;
     const { ty, pk, rest } = parseRecKey(k);
+    if (ty === 't' && pk === '*') { fbTeams.push({ id: rest, ts: r.ts }); continue; }
     const pid = pidOf[pk];
     if (!pid) continue;
     const uid = `${pid}:${rest}`;
@@ -197,6 +202,7 @@ function applyRecs(db, st, pidOf, pkOf) {
     recent: recent.slice(0, 60),
     favs: favs.map(([u]) => u),
     favdata: Object.fromEntries(favs.filter(([, f]) => f).map(([u, f]) => [u, f])),
+    fbTeams: fbTeams.sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1)),   // in the order they were picked
   };
 }
 

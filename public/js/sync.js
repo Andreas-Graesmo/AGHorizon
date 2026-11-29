@@ -109,14 +109,14 @@ async function syncCycle({ full = false } = {}) {
     }
     if (all) cfg.fullAt = now;
     // read this computer's state only now, after the last await: a change made while we waited isn't overwritten
-    const local = exportLocal(state, pkOf);
+    const local = exportLocal(syncState(), pkOf);
     markRemoved(db, cfg.known, local, pks, now);
     const gone = LS.get('tuner.recentGone', []);
     markShowsRemoved(db, gone, pkOf, now);
     mergeRecs(db, local);
     pruneRecs(db, now);
     syncApply(applyRecs(db, state, pidOf, pkOf));
-    cfg.known = Object.keys(exportLocal(state, pkOf));
+    cfg.known = Object.keys(exportLocal(syncState(), pkOf));
     saveSyncDb(db);
 
     const payload = { v: 1, name: syncName(), recs: db.recs, cleared: db.cleared || 0 };
@@ -144,10 +144,26 @@ async function syncCycle({ full = false } = {}) {
   }
 }
 
+// What is synced: the app's state, and the Football page's teams with when each was picked ({ id, ts })
+function syncState() {
+  const at = LS.get('tuner.fbTeamsAt', {});
+  return { ...state, fbTeams: LS.get('tuner.fbTeams', []).map((id) => ({ id, ts: at[id] || 1 })) };
+}
+
 // Put the merged result into the app, and redraw what shows it – only when something actually changed.
 const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sameMap = (a, b) => { const ka = Object.keys(a), kb = Object.keys(b); return ka.length === kb.length && ka.every((k) => sameJson(a[k], b[k])); };
 function syncApply(next) {
+  // the Football page's teams
+  const teams = (next.fbTeams || []).map((t) => t.id);
+  if (!sameJson(teams, LS.get('tuner.fbTeams', []))) {
+    sy.applying = true;
+    try {
+      LS.set('tuner.fbTeams', teams);
+      LS.set('tuner.fbTeamsAt', Object.fromEntries((next.fbTeams || []).map((t) => [t.id, t.ts])));
+    } finally { sy.applying = false; }
+    if (ui.route === 'football' && typeof renderFootball === 'function') renderFootball();
+  }
   if (sameMap(next.progress, state.progress) && sameJson(next.recent, state.recent) && sameJson(next.favs, [...state.favs]) && sameMap(next.favdata, state.favdata)) return false;
   sy.applying = true;
   try {
@@ -174,7 +190,7 @@ function syncSoon(delay) {
   sy.due = due;
   sy.timer = setTimeout(() => { sy.timer = 0; syncCycle(); }, due - Date.now());
 }
-const SYNC_WATCH = { 'tuner.recent': 8000, 'tuner.favs': 8000, 'tuner.favdata': 8000, 'tuner.playlists': 3000, 'tuner.progress': 8000 };
+const SYNC_WATCH = { 'tuner.fbTeams': 3000, 'tuner.recent': 8000, 'tuner.favs': 8000, 'tuner.favdata': 8000, 'tuner.playlists': 3000, 'tuner.progress': 8000 };
 const lsSetPlain = LS.set;
 LS.set = (k, v) => {
   lsSetPlain(k, v);
