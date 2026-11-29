@@ -20,8 +20,9 @@ import java.net.URL
  * A new version: downloads its APK (the pages found it on the releases page) and installs it over this one with
  * Android's PackageInstaller. Android only accepts it when it is signed with the same key.
  *
- * Silent from Android 12 on (an app updating itself): then it installs when the person leaves the app, and the next
- * start is the new version. Before that Android asks ("Update?"), without the installer's "Open / Done" screen after.
+ * Silent where Android allows it (Android 12 and newer, once this app installed the version that is there: from the
+ * second update made this way on): then it installs when the person leaves the app, and the next start is the new
+ * version. Otherwise Android asks ("Update?"), without the installer's "Open / Done" screen after.
  * What happens is told to the pages as { state: 'downloading' | 'ready' | 'error', percent, message }.
  */
 class Updater(private val activity: Activity, private val emit: (JSONObject) -> Unit) {
@@ -35,10 +36,17 @@ class Updater(private val activity: Activity, private val emit: (JSONObject) -> 
     private var confirm: Intent? = null   // Android's "Update?", when it came while the app wasn't on screen
 
     /**
-     * Whether Android lets this app update itself without asking: from Android 12 on an app may update itself silently
-     * (UPDATE_PACKAGES_WITHOUT_USER_ACTION), whoever installed it. Should Android ask after all, its "Update?" shows.
+     * Whether Android lets this app update itself without asking: Android 12+, and this app installed the version that
+     * is there (so not the first update after it was installed by hand: Android asks then, once; the emulator test
+     * android/ci/smoke.js shows both).
      */
-    fun canSilent(): Boolean = Build.VERSION.SDK_INT >= 31
+    fun canSilent(): Boolean {
+        if (Build.VERSION.SDK_INT < 31) return false
+        return try {
+            val src = activity.packageManager.getInstallSourceInfo(activity.packageName)
+            src.installingPackageName == activity.packageName || (Build.VERSION.SDK_INT >= 34 && src.updateOwnerPackageName == activity.packageName)
+        } catch (e: Exception) { false }
+    }
 
     fun download(url: String) {
         if (busy) return
