@@ -264,9 +264,11 @@ async function main() {
   await ev(`(() => { const shell = window.tvUpdate; window.__upd = []; window.tvUpdate = (e) => { window.__upd.push(e.state + (e.message ? ': ' + e.message : '')); shell(e); }; AGHorizonTV.updateDownload('http://${HOST}:${PORT}/update.apk'); })()`);
   const got = await until('the update downloaded', async () => { const u = await ev(`window.__upd.join(' ')`); return /ready|error/.test(u) ? u : null; }, 120000);
   check('a new version downloads', got && /downloading.*ready$/.test(got), (got || '').replace(/(downloading )+/, 'downloading … '));
+  // Install, as the banner's button does (a download the person didn't ask for waits for that, or for leaving the app)
+  await ev(`AGHorizonTV.updateInstall()`);
   await wait(2500);
   const resumed = () => adb('shell', 'dumpsys', 'activity', 'activities').split('\n').filter((l) => /ResumedActivity/.test(l)).join(' | ').trim();
-  check('Android’s installer opens with it', /packageinstaller/i.test(resumed()), resumed().slice(0, 200));
+  check('Android asks before it installs it (PackageInstaller)', /packageinstaller/i.test(resumed()), resumed().slice(0, 200));
   screenshot('installer');
   await key('BACK', 1500);
   if (!resumed().includes(PKG)) { await key('BACK', 1500); }
