@@ -151,6 +151,24 @@ function markRemoved(db, known, recs, pks, now) {
   return changed;
 }
 
+// A show removed from Recently viewed (gone: [{ uid: the series' uid, or the item's, ts }]): every episode of it in the
+// records goes, also those this computer no longer had (it keeps only the newest 60). Otherwise an older episode of
+// the show came back from the records, and the show with it.
+function markShowsRemoved(db, gone, pkOf, now) {
+  let changed = false;
+  for (const g of gone || []) {
+    const [pid, rest] = splitUid(g.uid);
+    const pk = pid && pkOf[pid];
+    if (!pk) continue;
+    for (const [k, r] of Object.entries(db.recs)) {
+      if (r.del || !k.startsWith('r|') || r.ts > g.ts) continue;   // watched again after it was removed: stays
+      const p = parseRecKey(k);
+      if (p.pk === pk && (p.rest === rest || (r.v && r.v.sr === rest))) { db.recs[k] = { del: 1, ts: now }; changed = true; }
+    }
+  }
+  return changed;
+}
+
 // The synced records -> this computer's progress / Recently viewed / favorites. pidOf: playlist key -> the playlist id
 // here. Items of playlists that aren't here stay as they are; records for playlists that aren't here are kept in the
 // records (and passed on) until that playlist is added.
@@ -198,6 +216,6 @@ function pruneRecs(db, now) {
 if (typeof module !== 'undefined') {
   module.exports = {
     codeFromSecret, secretFromCode, newSyncSecret, syncKeys, syncSeal, syncOpen, bytesToB64, b64ToBytes, toHex,
-    exportLocal, mergeRecs, mergePayload, markRemoved, applyRecs, pruneRecs, recKey, parseRecKey,
+    exportLocal, mergeRecs, mergePayload, markRemoved, markShowsRemoved, applyRecs, pruneRecs, recKey, parseRecKey,
   };
 }

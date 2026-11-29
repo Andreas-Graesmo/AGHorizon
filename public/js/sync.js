@@ -111,6 +111,8 @@ async function syncCycle({ full = false } = {}) {
     // read this computer's state only now, after the last await: a change made while we waited isn't overwritten
     const local = exportLocal(state, pkOf);
     markRemoved(db, cfg.known, local, pks, now);
+    const gone = LS.get('tuner.recentGone', []);
+    markShowsRemoved(db, gone, pkOf, now);
     mergeRecs(db, local);
     pruneRecs(db, now);
     syncApply(applyRecs(db, state, pidOf, pkOf));
@@ -126,6 +128,8 @@ async function syncCycle({ full = false } = {}) {
       devices[cfg.device] = { name: syncName(), at: typeof at === 'string' ? at : new Date().toISOString() };
     }
     cfg.devices = devices;
+    // done: the shows removed meanwhile stay listed for the next round
+    LS.set('tuner.recentGone', LS.get('tuner.recentGone', []).filter((g) => !gone.includes(g) && !gone.some((x) => x.uid === g.uid && x.ts === g.ts)));
     cfg.last = { at: Date.now(), ok: true };
   } catch (e) {
     cfg.last = { at: Date.now(), ok: false, error: e.denied ? 'This code doesn’t work any more. If a new code was made on another computer, turn sync off here and enter the new one.' : e.message };
