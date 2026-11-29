@@ -334,8 +334,8 @@ function fbSplitByFixtures(rows, team, kickoffs) {
     const fx = !replay && ours ? kickoffs.find((f) => fbAtKickoff(r.p, f.at) && named.every((t) => t.id === team.id || sides.get(f).has(t.id))) : null;
     if (fx) {
       const m = merged.get(fx);
-      if (m) { for (const c of r.chs) if (!m.chs.includes(c)) m.chs.push(c); }
-      else { const row = { p: r.p, chs: [...r.chs], fx }; merged.set(fx, row); out.main.push(row); }
+      if (m) { for (const c of r.chs) if (!m.chs.includes(c)) m.chs.push(c); m.texts.push(r.p[3] || ''); }
+      else { const row = { p: r.p, chs: [...r.chs], fx, texts: [r.p[3] || ''] }; merged.set(fx, row); out.main.push(row); }
       continue;
     }
     const live = !replay && (FB_SAYS_LIVE.test(doc.t) || /\((l|live)\)/i.test(doc.raw));
@@ -343,6 +343,17 @@ function fbSplitByFixtures(rows, team, kickoffs) {
     else out.replays.push(r);
   }
   return out;
+}
+
+// How English a guide text reads (the description of a match shown on many channels comes in many languages; the
+// page shows an English one): the number of common English words in it.
+const FB_EN = new Set('the and of from at in with live coverage match between their this as on for to is a an all action'.split(' '));
+const fbEnglish = (text) => String(text || '').toLowerCase().split(/[^a-z']+/).filter((w) => FB_EN.has(w)).length;
+// the most English of a match's descriptions, or '' when none reads as English
+function fbEnglishText(texts) {
+  let best = '', score = 1;
+  for (const t of texts || []) { const n = fbEnglish(t); if (n > score) { best = t; score = n; } }
+  return best;
 }
 
 // The next match and the last result, for under a team's name: { next, last } (either may be null)
@@ -353,4 +364,4 @@ function fbNextLast(fixtures, now) {
   return { next, last };
 }
 
-if (typeof module !== 'undefined') module.exports = { FB_TEAMS, FB_LEAGUES, fbNorm, fbDoc, fbMatches, fbMatchDoc, fbFindTeams, fbNewIndex, fbIndexAdd, fbSearchIndex, fbSearch, fbText, fbGroup, fbSplitReplays, fbSplitTeam, fbNextLast };
+if (typeof module !== 'undefined') module.exports = { FB_TEAMS, FB_LEAGUES, fbNorm, fbDoc, fbMatches, fbMatchDoc, fbFindTeams, fbNewIndex, fbIndexAdd, fbSearchIndex, fbSearch, fbText, fbGroup, fbSplitReplays, fbSplitTeam, fbNextLast, fbEnglishText };

@@ -99,14 +99,21 @@ function fbWhen(ms) {
 }
 
 const FB_MAX_CHANNELS = 6;
+fb.open = new Set();   // the rows whose channels all show ("+16 more" pressed)
+const fbRowKey = (r) => `${r.p[0]}|${r.p[2]}`;
 function fbRow(r, now, replay = false) {
   const live = r.p[0] <= now && !replay;
-  const chs = r.chs.slice(0, FB_MAX_CHANNELS).map((ch) => `<button class="chip-btn fb-ch" data-fb-play="${esc(ch.uid)}" title="Watch on ${esc(ch.name)}">${esc(ch.name)}</button>`).join('');
-  const more = r.chs.length > FB_MAX_CHANNELS ? `<span class="muted">+${r.chs.length - FB_MAX_CHANNELS} more</span>` : '';
+  const open = fb.open.has(fbRowKey(r));
+  // a match from the fixture list: its English name and competition, and an English description if a channel has one
+  const title = r.fx ? `${r.fx.home} – ${r.fx.away}` : r.p[2] || '';
+  const about = r.fx ? fbEnglishText(r.texts) : r.p[3];
+  const chs = (open ? r.chs : r.chs.slice(0, FB_MAX_CHANNELS)).map((ch) => `<button class="chip-btn fb-ch" data-fb-play="${esc(ch.uid)}" title="Watch on ${esc(ch.name)}">${esc(ch.name)}</button>`).join('');
+  const more = r.chs.length <= FB_MAX_CHANNELS ? ''
+    : `<button class="chip-btn ghost fb-more" data-fb-more="${esc(fbRowKey(r))}">${open ? 'Fewer' : `+${r.chs.length - FB_MAX_CHANNELS} more`}</button>`;
   const pct = live ? Math.max(0, Math.min(100, ((now - r.p[0]) / (r.p[1] - r.p[0])) * 100)) : 0;
   return `<div class="fb-row${live ? ' live' : ''}${replay ? ' replay' : ''}">
     <div class="fb-when">${live ? '<span class="live-badge"><i></i>LIVE</span>' : esc(fbWhen(r.p[0]))}<small>${esc(fmtTime(r.p[0]))} – ${esc(fmtTime(r.p[1]))}</small>${live ? `<div class="bar"><i style="width:${pct.toFixed(0)}%"></i></div>` : ''}</div>
-    <div class="fb-what"><b>${esc(r.p[2] || '')}</b>${r.fx ? `<span class="fb-ok" title="Kick-off ${esc(fbWhen(r.fx.at))}: ${esc(fbVs(r.fx))}">✓ ${esc(r.fx.league || 'Match')}</span>` : ''}${r.p[3] ? `<p class="muted">${esc(String(r.p[3]).slice(0, 160))}</p>` : ''}</div>
+    <div class="fb-what"><b>${esc(title)}</b>${r.fx ? `<span class="fb-ok" title="Kick-off ${esc(fbWhen(r.fx.at))}: ${esc(fbVs(r.fx))}">✓ ${esc(r.fx.league || 'Match')}</span>` : ''}${about ? `<p class="muted">${esc(String(about).slice(0, 160))}</p>` : ''}</div>
     <div class="fb-chs">${chs}${more}</div></div>`;
 }
 
@@ -206,6 +213,15 @@ $('#v-football').addEventListener('click', (e) => {
   if (play) {
     const ch = (fb.index && fb.index.data.chans.find((c) => c.ch.uid === play.dataset.fbPlay) || {}).ch;
     if (ch) playChannel(ch);
+    return;
+  }
+  const more = e.target.closest('[data-fb-more]');
+  if (more) {
+    const k = more.dataset.fbMore;
+    if (fb.open.has(k)) fb.open.delete(k); else fb.open.add(k);
+    fbRefresh();
+    // the remote stays on the button ("Fewer" now, at the end of the list)
+    $(`#v-football [data-fb-more="${CSS.escape(k)}"]`)?.focus();
     return;
   }
   const team = e.target.closest('[data-fb-team]');
