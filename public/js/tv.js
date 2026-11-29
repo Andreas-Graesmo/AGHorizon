@@ -274,9 +274,10 @@ if (TV) {
 // (.dt-cast .cast: a title's cast and crew, so the remote can scroll along that row; OK on them does nothing)
 const TV_ITEMS = 'button, a[href], input:not([type=hidden]), select, textarea, [tabindex]:not([tabindex="-1"]), summary, .row.ch, .ep[data-act], .sw-row, .g-prog, .g-chan, .dt-cast .cast';
 // Small buttons inside a tile or row (♥, ⋮ …) are reached with a long press on it instead.
-const TV_INSIDE = '.card, .row.ch, .ep[data-act]';
+const TV_INSIDE = '.card, .row.ch';
 // Rows in a list with their buttons at the end (Reload, Edit, ⋯): → from the row goes into them, ← back out.
-const TV_ROWS = '.src-row, .sw-row';
+// (An episode's ⋮ too, for Mark as watched: a long press on it does the same, but nobody finds that.)
+const TV_ROWS = '.src-row, .sw-row, .ep[data-act]';
 const tvIsText = (el) => !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'range', 'button', 'submit', 'file', 'color'].includes(el.type)));
 
 // A text box the focus lands on doesn't bring up the TV's keyboard by itself (it covers half the screen, and the

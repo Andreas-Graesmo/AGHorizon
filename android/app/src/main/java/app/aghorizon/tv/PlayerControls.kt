@@ -465,9 +465,10 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
             tintIn(b, if (b.hasFocus()) accent else Color.WHITE)
             b.setOnFocusChangeListener { v, has -> tintIn(v, if (has) accent else Color.WHITE) }
         }
-        // play / pause: white at rest, the accent colour with the focus (#34), as the desktop player
+        // play / pause: white at rest, the accent colour with the focus (#34), as the desktop player; no ring round it
+        if (android.os.Build.VERSION.SDK_INT >= 26) btnPlay.defaultFocusHighlightEnabled = false
         btnPlay.background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), oval(accent).apply { setStroke(dp(3), Color.WHITE) })
+            addState(intArrayOf(android.R.attr.state_focused), oval(accent))
             addState(intArrayOf(), oval(Color.WHITE))
         }
         btnPlay.imageTintList = ColorStateList(
@@ -484,6 +485,9 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
         barColour(seek.hasFocus())
         seek.setOnFocusChangeListener { _, has -> barColour(has) }
         seek.background = null
+        if (android.os.Build.VERSION.SDK_INT >= 26) seek.defaultFocusHighlightEnabled = false
+        // room for half the dot at each end: at the very start (just paused at 0:00) it was cut off on the left
+        seek.setPadding(dp(12), 0, dp(12), 0)
     }
 
     private fun oval(color: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
