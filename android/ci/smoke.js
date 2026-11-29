@@ -292,16 +292,35 @@ async function main() {
   adb('shell', 'am', 'start', '-n', `${PKG}/.MainActivity`);
   const again = await connectPage();
   await until('the page again', () => again.ev(`!!document.querySelector('#v-dashboard')`));
-  const installedAt = updated();
-  check('Android lets it update itself silently', await again.ev(`AGHorizonTV.updateSilent()`) === true);
+  // 1. installed by adb: Android asks the first time ("Update?"), and the test answers it
+  let installedAt = updated();
+  check('installed by hand: Android asks before the first update', await again.ev(`AGHorizonTV.updateSilent()`) === false);
   try { await again.ev(`AGHorizonTV.updateInstall()`); } catch { /* the app may already be on its way out */ }
-  const after = await until('the update installed', () => { const u = updated(); return u && u !== installedAt ? u : null; }, 90000);
-  check('the update installs without asking', !!after && !/packageinstaller/i.test(resumed()), `${installedAt} → ${after || '(unchanged)'} · ${resumed().slice(0, 120)}`);
+  const asked = await until('Android asks', () => /packageinstaller/i.test(resumed()), 30000);
+  screenshot('installer');
+  // its Update button, found on the screen
+  if (asked) {
+    const ui = (() => { try { adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml'); return adb('shell', 'cat', '/sdcard/ui.xml'); } catch { return ''; } })();
+    const m = ui.match(/text="(Update|Install|UPDATE|INSTALL)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+    if (m) adb('shell', 'input', 'tap', String((+m[2] + +m[4]) >> 1), String((+m[3] + +m[5]) >> 1));
+  }
+  let after = await until('the first update installed', () => { const u = updated(); return u && u !== installedAt ? u : null; }, 90000);
+  check('the first update installs after Android’s “Update?”', !!asked && !!after, `${installedAt} → ${after || '(unchanged)'}`);
   try { again.close(); } catch { /* gone with the app */ }
+  // 2. installed by the app itself now: the next update is silent
   adb('shell', 'am', 'start', '-n', `${PKG}/.MainActivity`);
   const third = await connectPage();
-  check('the app starts again after the update', await until('TV mode again', () => third.ev(`document.documentElement.classList.contains('tv')`)));
-  third.close();
+  await until('the page again', () => third.ev(`!!document.querySelector('#v-dashboard')`));
+  check('then it may update itself silently', await third.ev(`AGHorizonTV.updateSilent()`) === true);
+  installedAt = updated();
+  try { await third.ev(`AGHorizonTV.updateInstall()`); } catch { /* on its way out */ }
+  after = await until('the second update installed', () => { const u = updated(); return u && u !== installedAt ? u : null; }, 90000);
+  check('the next update installs without asking', !!after && !/packageinstaller/i.test(resumed()), `${installedAt} → ${after || '(unchanged)'} · ${resumed().slice(0, 120)}`);
+  try { third.close(); } catch { /* gone with the app */ }
+  adb('shell', 'am', 'start', '-n', `${PKG}/.MainActivity`);
+  const fourth = await connectPage();
+  check('the app starts again after the update', await until('TV mode again', () => fourth.ev(`document.documentElement.classList.contains('tv')`)));
+  fourth.close();
   server.close();
 }
 
