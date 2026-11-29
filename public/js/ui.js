@@ -779,6 +779,8 @@ function removeRecent(uid) {
   const show = r && (r.kind === 'episode' || r.kind === 'series') ? showKey(r) : null;
   state.recent = state.recent.filter((x) => (show ? showKey(x) !== show : x.uid !== uid));
   LS.set('tuner.recent', state.recent);
+  // for sync: the show's older episodes, which only the synced records still have, go too (sync.js)
+  if (show) LS.set('tuner.recentGone', [...LS.get('tuner.recentGone', []), { uid: show, ts: Date.now() }].slice(-50));
   renderRoute(ui.route);
 }
 
