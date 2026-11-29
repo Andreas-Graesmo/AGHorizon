@@ -161,3 +161,9 @@ test("with the real fixtures: an airing at a kick-off is that match; last weeken
   const nl = fbNextLast(fixtures, T('11-28T12:00'));
   assert.deepStrictEqual([nl.next.away, nl.last.score], ['Brentford', '1-2']);
 });
+
+test("a word that also means other things doesn't count in another sport (Spurs: San Antonio Spurs, basketball)", () => {
+  const spurs = FB_TEAMS.find((t) => t.id === 'tottenham');
+  for (const s of ['San Antonio Spurs vs Boston Celtics', 'NBA: Spurs vs Celtics', 'Spurs @ Celtics', 'Basketball: Spurs - Lakers']) assert.ok(!fbMatches(spurs, s), s);
+  for (const s of ['Spurs v Arsenal', 'Premier League: Spurs - Chelsea', 'Tottenham Hotspur v Arsenal']) assert.ok(fbMatches(spurs, s), s);
+});
