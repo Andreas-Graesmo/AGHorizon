@@ -713,7 +713,7 @@ dialog.switch-dlg::backdrop { background: rgba(4, 6, 12, .5); backdrop-filter: b
 
 /* ── Multi view ───────────────────────────────────── */
 .nav-item[data-count]:not([data-count="0"])::after { content: attr(data-count); position: absolute; top: 4px; right: 4px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 700; line-height: 15px; text-align: center; }
-.row .multi-btn { background: none; color: var(--muted); padding: 4px; align-self: flex-start; margin-top: 6px; opacity: 0; }
+.row .multi-btn { appearance: none; border: 0; border-radius: 6px; cursor: pointer; display: grid; place-items: center; background: none; color: var(--muted); padding: 4px; align-self: flex-start; margin-top: 6px; opacity: 0; }
 .row:hover .multi-btn, .row .multi-btn:focus-visible { opacity: 1; }
 .row .multi-btn:hover { background: none; color: var(--text); }
 .row .multi-btn .ic { width: 16px; height: 16px; }
