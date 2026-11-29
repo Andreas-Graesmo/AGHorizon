@@ -569,8 +569,18 @@ function tvKeydown(e) {
       return;
     }
     e.preventDefault(); e.stopPropagation();
-    if (!e.repeat) { tv.okDown = Date.now(); tv.okEl = t; tv.okLong = false; }
-    else if (!tv.okLong && tv.okEl === t && Date.now() - tv.okDown > 550) { tv.okLong = true; tvContext(t); }
+    // A long press is timed from the first keydown: Android TV's WebView doesn't always send the key's repeats (or
+    // sends them without "repeat"), so counting on those left long press dead. While the key is held (repeats
+    // keep coming) nothing else starts, so the menu that opened isn't clicked on release.
+    const now = Date.now();
+    const held = tv.okHeld && (e.repeat || now - tv.okLast < 1000);   // (a keyup that never came doesn't leave OK dead)
+    tv.okLast = now;
+    if (held) return;
+    tv.okHeld = true; tv.okDown = now; tv.okEl = t; tv.okLong = false;
+    clearTimeout(tv.okTimer);
+    // (if the page is being drawn again right then, the focus is back on the item a moment later: try again)
+    const tick = (n) => { tv.okTimer = 0; tvLongPress(); if (tv.okHeld && !tv.okLong && n < 10) tv.okTimer = setTimeout(() => tick(n + 1), 100); };
+    tv.okTimer = setTimeout(() => tick(0), 550);
     return;
   }
   // In a text box that is open for typing ← → move the caret until it is at the end; a slider is changed with them.
@@ -586,15 +596,28 @@ function tvKeydown(e) {
 
 function tvKeyup(e) {
   if (tvKeyName(e) !== 'ok') return;
+  tv.okHeld = false;
+  clearTimeout(tv.okTimer); tv.okTimer = 0;
   const t = document.activeElement;
   if (tvIsText(t)) return;
   e.preventDefault(); e.stopPropagation();
   const el = tv.okEl;
   tv.okEl = null;
-  if (!el || tv.okLong || el !== t) return;   // a long press already did its thing; or the focus moved meanwhile
-  if (!tvScope().contains(el) || !tvShown(el)) { tvEnsureFocus(true); return; }
-  if (el.tagName === 'SELECT') { try { el.showPicker(); } catch { el.click(); } return; }
-  el.click();
+  if (!el || tv.okLong || !tvSame(el, t)) return;   // a long press already did its thing; or the focus moved meanwhile
+  if (!tvScope().contains(t) || !tvShown(t)) { tvEnsureFocus(true); return; }
+  if (t.tagName === 'SELECT') { try { t.showPicker(); } catch { t.click(); } return; }
+  t.click();
+}
+
+// OK held long enough (the timer above, or the TV shell, which sees the key held): the menu, if what has the focus has
+// one; else the release is an ordinary press.
+// (the same item, also when the page was drawn again meanwhile and it is a new element: the dashboard does that)
+const tvSame = (a, b) => !!a && !!b && (a === b || (!a.isConnected && tvSig(a) === tvSig(b)));
+function tvLongPress() {
+  if (!tv.okHeld || tv.okLong || !tvSame(tv.okEl, document.activeElement)) return;
+  const t = tv.okEl = document.activeElement;
+  clearTimeout(tv.okTimer); tv.okTimer = 0;
+  tv.okLong = tvContext(t);
 }
 
 // A long press on OK, or the Menu key: what the small buttons on a tile or row do on a computer.
@@ -622,6 +645,7 @@ function tvContext(el) {
 }
 
 if (TV) {
+  window.tvLongPress = tvLongPress;   // the TV shell, when it sees OK held
   // Back, from the remote (the shell calls this) or Esc on a keyboard. Always true: the page handled it.
   window.tvBack = () => {
     const menu = $('#menu');
