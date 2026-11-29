@@ -6,6 +6,8 @@ const fb = { q: '', picking: false };
 const fbTeamsChosen = () => LS.get('tuner.fbTeams', []).map((id) => FB_TEAMS.find((t) => t.id === id)).filter(Boolean);
 function fbToggleTeam(id) {
   const ids = LS.get('tuner.fbTeams', []);
+  // when each was picked: sync keeps the newest choice and the order (sync.js)
+  if (!ids.includes(id)) LS.set('tuner.fbTeamsAt', { ...LS.get('tuner.fbTeamsAt', {}), [id]: Date.now() });
   LS.set('tuner.fbTeams', ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
   renderFootball();
 }
@@ -163,6 +165,7 @@ function fbSearchHtml() {
 }
 
 // With several teams, one shows at a time, picked at the top of the page; the one picked last is remembered.
+const fbAllLive = () => LS.get('tuner.fbTeam', '') === '*';
 function fbShownTeams(teams) {
   if (teams.length < 2) return teams;
   const id = LS.get('tuner.fbTeam', '');
@@ -170,19 +173,32 @@ function fbShownTeams(teams) {
 }
 function fbTeamPick(teams, shown) {
   if (teams.length < 2) return '';
-  return `<label class="fb-pick"><span class="muted">Team</span><select id="fbPick" aria-label="Team shown">${teams.map((t) =>
-    `<option value="${t.id}"${t === shown ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>`;
+  const all = fbAllLive();
+  return `<div class="fb-pick"><span class="muted">Team</span><select id="fbPick" aria-label="Team shown">${teams.map((t) =>
+    `<option value="${t.id}"${t === shown && !all ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}${all ? '<option value="*" selected hidden>All teams, live now</option>' : ''}</select>
+    <button class="chip-btn${all ? ' on' : ''}" data-fb-act="all-live" aria-pressed="${all}"><span class="live-dot"></span>All live now</button></div>`;
 }
 
 function fbBody() {
   const teams = fbTeamsChosen();
   if (fb.picking || (!teams.length && !fb.q.trim())) return fbSearchHtml() + fbPicker();
   const shown = fbShownTeams(teams);
+  if (teams.length > 1 && fbAllLive()) return fbSearchHtml() + fbTeamPick(teams, null) + fbAllLiveHtml(teams);
   return fbSearchHtml() + fbTeamPick(teams, shown[0]) + shown.map((t) => `<section class="sec fb-team" data-team="${t.id}">
       <div class="rail-head"><h3>${esc(t.name)}</h3><span class="muted">${esc(t.league)}</span><div class="grow"></div>
         <button class="icon-btn sm" data-fb-team="${t.id}" title="Remove ${esc(t.name)}" aria-label="Remove ${esc(t.name)}"><svg class="ic"><use href="#i-x"/></svg></button></div>
       ${fbFixtureLine(t)}
       ${fbResults((doc) => fbMatchDoc(t, doc), `No ${esc(t.name)} match in the TV guide or the channel names right now. The guide covers about the next day and a half.`, false, t)}</section>`).join('');
+}
+
+// Every one of your teams' matches that is on now, together
+function fbAllLiveHtml(teams) {
+  const index = fbIndex();
+  if (!index) return '<p class="muted fb-none">Searching the TV guide…</p>';
+  const now = Date.now();
+  const rows = fbLiveRows(teams);
+  return `<section class="sec fb-team"><div class="rail-head"><h3>Live now</h3><span class="muted">${esc(teams.map((t) => t.name).join(', '))}</span></div>
+    ${rows.length ? `<div class="fb-list">${rows.map((r) => fbRow(r, now)).join('')}</div>` : '<p class="muted fb-none">None of your teams is playing right now.</p>'}</section>`;
 }
 
 function renderFootball() {
@@ -205,6 +221,7 @@ $('#v-football').addEventListener('input', (e) => {
 $('#v-football').addEventListener('change', (e) => {
   if (e.target.id !== 'fbPick') return;
   LS.set('tuner.fbTeam', e.target.value);
+  LS.set('tuner.fbTeamLast', e.target.value);
   fbRefresh();
   $('#fbPick')?.focus();   // the page was drawn again: the remote stays on the picker
 });
@@ -227,6 +244,14 @@ $('#v-football').addEventListener('click', (e) => {
   const team = e.target.closest('[data-fb-team]');
   if (team) { fbToggleTeam(team.dataset.fbTeam); return; }
   const act = e.target.closest('[data-fb-act]');
+  if (act && act.dataset.fbAct === 'all-live') {
+    // on: every team's live match; off: back to the team picked before
+    if (!fbAllLive()) LS.set('tuner.fbTeamLast', LS.get('tuner.fbTeam', ''));
+    LS.set('tuner.fbTeam', fbAllLive() ? LS.get('tuner.fbTeamLast', '') : '*');
+    fbRefresh();
+    $('#v-football [data-fb-act="all-live"]')?.focus();
+    return;
+  }
   if (act) { fb.picking = act.dataset.fbAct === 'teams' ? !fb.picking : false; renderFootball(); }
 });
 /* ── The dashboard's "Live football" row: your teams' matches that are on now, with the channels showing them.
@@ -236,6 +261,10 @@ fb.dash = '';
 function fbDashLive() {
   const teams = fbTeamsChosen();
   if (!teams.length || !dashOn('football')) return [];
+  return fbLiveRows(teams);
+}
+// your teams' matches on now, one row each (with its team), from the guide and the fixtures
+function fbLiveRows(teams) {
   const index = fbIndex();
   if (!index) return [];
   const now = Date.now(), out = [];
