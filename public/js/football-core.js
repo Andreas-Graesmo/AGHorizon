@@ -33,7 +33,7 @@ const FB_TEAMS = [
   ['nottingham-forest', 'Nottingham Forest', 'England', ['nottingham forest', 'nottm forest', 'notts forest', 'nffc'], ['forest'], ['NFO']],
   ['southampton', 'Southampton', 'England', ['southampton', 'saints fc'], ['saints'], ['SOU']],
   ['sunderland', 'Sunderland', 'England', ['sunderland', 'safc', 'black cats'], [], ['SUN']],
-  ['tottenham', 'Tottenham Hotspur', 'England', ['tottenham hotspur', 'tottenham', 'thfc'], ['spurs'], ['TOT']],
+  ['tottenham', 'Tottenham Hotspur', 'England', ['tottenham hotspur', 'tottenham', 'thfc'], ['spurs'], ['TOT'], ['san antonio spurs', 'sa spurs']],
   ['west-ham', 'West Ham United', 'England', ['west ham united', 'west ham', 'whufc', 'the hammers'], ['hammers'], ['WHU']],
   ['wolves', 'Wolverhampton Wanderers', 'England', ['wolverhampton wanderers', 'wolverhampton', 'wwfc'], ['wolves'], ['WOL']],
   // Norway
@@ -129,6 +129,10 @@ function fbNorm(s) {
 
 // The text is about football: a competition, or the word itself.
 const FB_CONTEXT = / (fotball|football|soccer|fc|premier league|epl|eliteserien|obos ligaen|la ?liga|serie a|bundesliga|ligue 1|champions league|ucl|europa league|conference league|fa cup|carabao cup|league cup|efl|nm cup|norgesmesterskapet|landskamp|vm|em|world cup|euro \d{4}|nations league|kvalik|qualifier|qualifiers|derby|matchday|kampdag) /;
+// Another sport: a word that also means other things (Spurs, Kings, Celtic…) doesn't count there, even in a pairing
+// ("San Antonio Spurs vs Boston Celtics" is basketball)
+const FB_OTHER_SPORT = / (nba|wnba|nfl|nhl|mlb|ncaa|basketball|basket|basketbol|ice hockey|hockey|ishockey|baseball|american football|super bowl|rugby|cricket|ipl|tennis|golf|handball|håndball|handboll|volleyball|darts|snooker|motogp|formula 1|f1|nascar|ufc|boxing|boksing|celtics|lakers|knicks|raptors|mavericks|grizzlies|pelicans|nuggets|clippers|76ers|bucks|cavaliers|pistons|pacers|timberwolves|trail blazers) /;
+
 // "A v B", "A - B", "A vs. B", "A mot B": one " vs " between the names
 const fbVersus = (raw) => String(raw || '').replace(/\s+(v|vs\.?|mot|-|–|—|@)\s+/gi, ' vs ');
 
@@ -148,7 +152,7 @@ function fbMatchDoc(team, doc) {
   for (const n of team.notPad) if (t.includes(n)) t = t.split(n).join(' · ');   // another team whose name holds this one's
   for (const n of team.namesPad) if (t.includes(n)) return true;
   // a word that also means other things: in a pairing ("Brann vs Molde"), or in a text about football
-  for (const [w, a, b] of team.weakPad) if (t.includes(w) && (t.includes(a) || t.includes(b) || FB_CONTEXT.test(t))) return true;
+  for (const [w, a, b] of team.weakPad) if (t.includes(w) && (t.includes(a) || t.includes(b) || FB_CONTEXT.test(t)) && !FB_OTHER_SPORT.test(t)) return true;
   return !!team.codeRe && team.codes.some((c) => doc.raw.includes(c)) && team.codeRe.test(doc.raw);   // the costly test only where a code is
 }
 const fbMatches = (team, raw) => fbMatchDoc(team, fbDoc(raw));
