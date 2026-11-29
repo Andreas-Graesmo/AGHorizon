@@ -180,6 +180,8 @@ class MainActivity : Activity() {
 
     /* ───────────────────────────────── the remote ───────────────────────────────── */
 
+    private var okLongSent = false
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (player.visible) return player.onKey(event) || super.dispatchKeyEvent(event)
         when (event.keyCode) {
@@ -190,6 +192,18 @@ class MainActivity : Activity() {
                     else web.evaluateJavascript("window.tvBack?window.tvBack():false") { handled -> if (handled != "true") finish() }
                 }
                 return true
+            }
+            // OK held: the page opens the menu of what has the focus (a card's, an episode's). The page times it too,
+            // but the WebView doesn't always pass the held key on; the repeats themselves stay here.
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) {
+                    if (!okLongSent && pageLoaded && event.eventTime - event.downTime >= 550) {
+                        okLongSent = true
+                        web.evaluateJavascript("window.tvLongPress&&window.tvLongPress()", null)
+                    }
+                    return true
+                }
+                if (event.action == KeyEvent.ACTION_DOWN) okLongSent = false
             }
             KeyEvent.KEYCODE_MENU -> {
                 if (event.action == KeyEvent.ACTION_UP && pageLoaded) web.evaluateJavascript("window.tvMenu&&window.tvMenu()", null)
