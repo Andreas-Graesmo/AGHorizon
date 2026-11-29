@@ -9,7 +9,18 @@ function fbToggleTeam(id) {
   // when each was picked: sync keeps the newest choice and the order (sync.js)
   if (!ids.includes(id)) LS.set('tuner.fbTeamsAt', { ...LS.get('tuner.fbTeamsAt', {}), [id]: Date.now() });
   LS.set('tuner.fbTeams', ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
-  renderFootball();
+  fbTeamsChanged(`[data-fb-team="${id}"]`);
+}
+// The teams changed: the page that shows them again, the remote still on what it pressed
+function fbTeamsChanged(sel) {
+  if (ui.route === 'settings') renderSettings(); else if (ui.route === 'football') renderFootball();
+  if (sel) $(`#v-${ui.route} ${sel}`)?.focus();
+}
+// Your main team (Settings › Football): what the Football page opens on, and the dashboard's team. The first picked
+// until one is chosen.
+function fbMainTeam() {
+  const teams = fbTeamsChosen();
+  return teams.find((t) => t.id === LS.get('tuner.fbMain', '')) || teams[0] || null;
 }
 
 // The live channels of every playlist that has loaded; the current one is loaded, with its guide, if it hasn't been.
@@ -143,10 +154,23 @@ function fbResults(test, emptyText, all = false, team = null) {
     ${replays.length ? `<h4 class="fb-sub">Replays, highlights and shows</h4><div class="fb-list fb-replays">${replays.map((x) => fbRow(x, now, true)).join('')}</div>` : ''}`;
 }
 
+// Settings › Football: your main team, what the dashboard shows, and every team to pick from
+function fbSettingsHtml() {
+  const teams = fbTeamsChosen(), main = fbMainTeam();
+  const dashAll = LS.get('tuner.fbDash', 'main') === 'all';
+  const seg = `<div class="seg">${[['main', 'Main team'], ['all', 'All your teams']].map(([v, l]) => `<button data-fb-dash="${v}" class="${(dashAll ? 'all' : 'main') === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  return `<section class="set-card">
+      <div class="set-row"><div><b>Main team</b><p class="muted">The Football page opens on it.</p></div>${teams.length
+        ? `<select data-fb-main aria-label="Main team">${teams.map((t) => `<option value="${t.id}"${t === main ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`
+        : '<span class="muted">Pick your teams below first.</span>'}</div>
+      <div class="set-row"><div><b>Live football on the dashboard</b><p class="muted">Whose matches the dashboard’s “Live football” row shows while they are on. Show, hide or move the row in Settings › Dashboard.</p></div>${seg}</div>
+    </section>
+    <h3 class="set-sec">Your teams</h3>${fbPicker()}`;
+}
+
 function fbPicker() {
   const chosen = new Set(LS.get('tuner.fbTeams', []));
-  return `<section class="sec fb-picker"><div class="rail-head"><h3>Your teams</h3><span class="muted">Pick as many as you like: each gets its own part of this page.</span>
-      ${chosen.size ? '<button class="btn ghost" data-fb-act="done">Done</button>' : ''}</div>
+  return `<section class="set-card fb-picker"><p class="muted">Pick as many as you like. On the Football page, choose which one shows; “All live now” shows every one that is playing.</p>
     ${FB_LEAGUES.map((lg) => `<h4 class="fb-sub">${esc(lg)}</h4><div class="fb-chs wrap">${FB_TEAMS.filter((t) => t.league === lg).map((t) =>
       `<button class="chip-btn${chosen.has(t.id) ? ' on' : ''}" data-fb-team="${t.id}">${chosen.has(t.id) ? '✓ ' : ''}${esc(t.name)}</button>`).join('')}</div>`).join('')}</section>`;
 }
@@ -169,7 +193,7 @@ const fbAllLive = () => LS.get('tuner.fbTeam', '') === '*';
 function fbShownTeams(teams) {
   if (teams.length < 2) return teams;
   const id = LS.get('tuner.fbTeam', '');
-  return [teams.find((t) => t.id === id) || teams[0]];
+  return [teams.find((t) => t.id === id) || fbMainTeam()];
 }
 function fbTeamPick(teams, shown) {
   if (teams.length < 2) return '';
@@ -181,7 +205,7 @@ function fbTeamPick(teams, shown) {
 
 function fbBody() {
   const teams = fbTeamsChosen();
-  if (fb.picking || (!teams.length && !fb.q.trim())) return fbSearchHtml() + fbPicker();
+  if (!teams.length) return fbSearchHtml() + (fb.q.trim() ? '' : `<div class="hint-card fb-start"><b>Pick your teams</b><p class="muted">Choose the teams you follow, and their matches show here: what’s on now, what’s coming up, and the channels showing them.</p><button class="btn" data-fb-act="teams">Pick your teams</button></div>`);
   const shown = fbShownTeams(teams);
   if (teams.length > 1 && fbAllLive()) return fbSearchHtml() + fbTeamPick(teams, null) + fbAllLiveHtml(teams);
   return fbSearchHtml() + fbTeamPick(teams, shown[0]) + shown.map((t) => `<section class="sec fb-team" data-team="${t.id}">
@@ -252,14 +276,16 @@ $('#v-football').addEventListener('click', (e) => {
     $('#v-football [data-fb-act="all-live"]')?.focus();
     return;
   }
-  if (act) { fb.picking = act.dataset.fbAct === 'teams' ? !fb.picking : false; renderFootball(); }
+  // Your teams: Settings › Football (Back comes back here)
+  if (act && act.dataset.fbAct === 'teams') openSettings('Football');
 });
 /* ── The dashboard's "Live football" row: your teams' matches that are on now, with the channels showing them.
    Never holds the dashboard up: it is worked out after the dashboard shows (the guide searched a few hundred channels
    at a time, the fixtures fetched in the background), and only when you have teams and the row is on. */
 fb.dash = '';
 function fbDashLive() {
-  const teams = fbTeamsChosen();
+  const all = LS.get('tuner.fbDash', 'main') === 'all';
+  const teams = all ? fbTeamsChosen() : [fbMainTeam()].filter(Boolean);
   if (!teams.length || !dashOn('football')) return [];
   return fbLiveRows(teams);
 }
@@ -299,3 +325,17 @@ setInterval(() => {
   if (ui.route === 'football' && document.activeElement !== $('#fbInput')) renderFootball();
   else if (ui.route === 'dashboard') fbDashRefresh();
 }, 60e3);
+
+// Settings › Football: a team picked or removed, the main team, the dashboard's choice
+$('#v-settings').addEventListener('click', (e) => {
+  const team = e.target.closest('[data-fb-team]');
+  if (team) { fbToggleTeam(team.dataset.fbTeam); return; }
+  const d = e.target.closest('[data-fb-dash]');
+  if (d) { LS.set('tuner.fbDash', d.dataset.fbDash); fb.dash = ''; renderSettings(); $(`#v-settings [data-fb-dash="${d.dataset.fbDash}"]`)?.focus(); }
+});
+$('#v-settings').addEventListener('change', (e) => {
+  if (!e.target.matches('[data-fb-main]')) return;
+  LS.set('tuner.fbMain', e.target.value);
+  LS.set('tuner.fbTeam', '');   // the Football page opens on it
+  fb.dash = '';
+});
