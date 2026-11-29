@@ -108,7 +108,13 @@ async function connectPage() {
     pending.delete(j.id);
     if (j.error) p.rej(new Error(j.error.message)); else p.res(j.result);
   };
-  const send = (method, params = {}) => new Promise((res, rej) => { pending.set(++id, { res, rej }); ws.send(JSON.stringify({ id, method, params })); });
+  // (never waits for ever: a page that went away, the app replaced by its update, fails the check instead)
+  const send = (method, params = {}) => new Promise((res, rej) => {
+    const n = ++id;
+    const t = setTimeout(() => { if (pending.delete(n)) rej(new Error('the page did not answer')); }, 30000);
+    pending.set(n, { res: (v) => { clearTimeout(t); res(v); }, rej: (e) => { clearTimeout(t); rej(e); } });
+    ws.send(JSON.stringify({ id: n, method, params }));
+  });
   const ev = async (expression) => {
     const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error('in the page: ' + ((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text));
@@ -264,16 +270,8 @@ async function main() {
   await ev(`(() => { const shell = window.tvUpdate; window.__upd = []; window.tvUpdate = (e) => { window.__upd.push(e.state + (e.message ? ': ' + e.message : '')); shell(e); }; AGHorizonTV.updateDownload('http://${HOST}:${PORT}/update.apk'); })()`);
   const got = await until('the update downloaded', async () => { const u = await ev(`window.__upd.join(' ')`); return /ready|error/.test(u) ? u : null; }, 120000);
   check('a new version downloads', got && /downloading.*ready$/.test(got), (got || '').replace(/(downloading )+/, 'downloading … '));
-  // Install, as the banner's button does (a download the person didn't ask for waits for that, or for leaving the app)
-  await ev(`AGHorizonTV.updateInstall()`);
-  await wait(2500);
+  // (installed at the end: on Android 12+ it installs silently, and that closes the app)
   const resumed = () => adb('shell', 'dumpsys', 'activity', 'activities').split('\n').filter((l) => /ResumedActivity/.test(l)).join(' | ').trim();
-  check('Android asks before it installs it (PackageInstaller)', /packageinstaller/i.test(resumed()), resumed().slice(0, 200));
-  screenshot('installer');
-  await key('BACK', 1500);
-  if (!resumed().includes(PKG)) { await key('BACK', 1500); }
-  if (!resumed().includes(PKG)) { adb('shell', 'am', 'start', '-n', `${PKG}/.MainActivity`); await wait(2000); }
-  check('the app is back after the installer was dismissed', resumed().includes(PKG) && await ev(`ui.route`) === 'ws', resumed().slice(0, 160));
 
   /* Back walks back through the app, and leaves it from the first page */
   await key('BACK', 900);
@@ -287,6 +285,23 @@ async function main() {
   check('Back again leaves the app', !resumed().includes(PKG), resumed().slice(0, 160));
 
   page.close();
+
+  /* the downloaded update installs by itself (Android 12+: an app updating itself, no "Update?"), and the app starts
+     again afterwards */
+  const updated = () => (adb('shell', 'dumpsys', 'package', PKG).match(/lastUpdateTime=([^\n]+)/) || [])[1] || '';
+  adb('shell', 'am', 'start', '-n', `${PKG}/.MainActivity`);
+  const again = await connectPage();
+  await until('the page again', () => again.ev(`!!document.querySelector('#v-dashboard')`));
+  const installedAt = updated();
+  check('Android lets it update itself silently', await again.ev(`AGHorizonTV.updateSilent()`) === true);
+  try { await again.ev(`AGHorizonTV.updateInstall()`); } catch { /* the app may already be on its way out */ }
+  const after = await until('the update installed', () => { const u = updated(); return u && u !== installedAt ? u : null; }, 90000);
+  check('the update installs without asking', !!after && !/packageinstaller/i.test(resumed()), `${installedAt} → ${after || '(unchanged)'} · ${resumed().slice(0, 120)}`);
+  try { again.close(); } catch { /* gone with the app */ }
+  adb('shell', 'am', 'start', '-n', `${PKG}/.MainActivity`);
+  const third = await connectPage();
+  check('the app starts again after the update', await until('TV mode again', () => third.ev(`document.documentElement.classList.contains('tv')`)));
+  third.close();
   server.close();
 }
 
