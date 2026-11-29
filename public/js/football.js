@@ -41,6 +41,7 @@ function fbIndex() {
     if (i < chans.length) { job.job = setTimeout(step, 0); return; }
     job.done = true;
     if (ui.route === 'football') fbRefresh();
+    else fbDashRefresh();
   };
   step();
   return job.done ? job.data : null;
@@ -68,6 +69,7 @@ function fbFixtures(team) {
     for (const [id, x] of Object.entries(fb.fx)) if (x.v || x.miss) keep[id] = { t: x.t, v: x.v, miss: x.miss };
     LS.set('tuner.fbFixtures', keep);
     if (ui.route === 'football' && v) fbRefresh();
+    else if (v) fbDashRefresh();
   })();
   return (c && c.v) || null;
 }
@@ -153,10 +155,23 @@ function fbSearchHtml() {
     ${t ? fbFixtureLine(t) : ''}${add}${fbResults(test, `Nothing for ${esc(t ? t.name : q)} in the TV guide or the channel names right now.`, !t, t)}</section>`;
 }
 
+// With several teams, one shows at a time, picked at the top of the page; the one picked last is remembered.
+function fbShownTeams(teams) {
+  if (teams.length < 2) return teams;
+  const id = LS.get('tuner.fbTeam', '');
+  return [teams.find((t) => t.id === id) || teams[0]];
+}
+function fbTeamPick(teams, shown) {
+  if (teams.length < 2) return '';
+  return `<label class="fb-pick"><span class="muted">Team</span><select id="fbPick" aria-label="Team shown">${teams.map((t) =>
+    `<option value="${t.id}"${t === shown ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label>`;
+}
+
 function fbBody() {
   const teams = fbTeamsChosen();
   if (fb.picking || (!teams.length && !fb.q.trim())) return fbSearchHtml() + fbPicker();
-  return fbSearchHtml() + teams.map((t) => `<section class="sec fb-team" data-team="${t.id}">
+  const shown = fbShownTeams(teams);
+  return fbSearchHtml() + fbTeamPick(teams, shown[0]) + shown.map((t) => `<section class="sec fb-team" data-team="${t.id}">
       <div class="rail-head"><h3>${esc(t.name)}</h3><span class="muted">${esc(t.league)}</span><div class="grow"></div>
         <button class="icon-btn sm" data-fb-team="${t.id}" title="Remove ${esc(t.name)}" aria-label="Remove ${esc(t.name)}"><svg class="ic"><use href="#i-x"/></svg></button></div>
       ${fbFixtureLine(t)}
@@ -180,6 +195,12 @@ $('#v-football').addEventListener('input', (e) => {
   clearTimeout(fb.t);
   fb.t = setTimeout(fbRefresh, 250);
 });
+$('#v-football').addEventListener('change', (e) => {
+  if (e.target.id !== 'fbPick') return;
+  LS.set('tuner.fbTeam', e.target.value);
+  fbRefresh();
+  $('#fbPick')?.focus();   // the page was drawn again: the remote stays on the picker
+});
 $('#v-football').addEventListener('click', (e) => {
   const play = e.target.closest('[data-fb-play]');
   if (play) {
@@ -192,5 +213,44 @@ $('#v-football').addEventListener('click', (e) => {
   const act = e.target.closest('[data-fb-act]');
   if (act) { fb.picking = act.dataset.fbAct === 'teams' ? !fb.picking : false; renderFootball(); }
 });
+/* ── The dashboard's "Live football" row: your teams' matches that are on now, with the channels showing them.
+   Never holds the dashboard up: it is worked out after the dashboard shows (the guide searched a few hundred channels
+   at a time, the fixtures fetched in the background), and only when you have teams and the row is on. */
+fb.dash = '';
+function fbDashLive() {
+  const teams = fbTeamsChosen();
+  if (!teams.length || !dashOn('football')) return [];
+  const index = fbIndex();
+  if (!index) return [];
+  const now = Date.now(), out = [];
+  for (const t of teams) {
+    const r = fbSearchIndex((doc) => fbMatchDoc(t, doc), index, now);
+    const fx = fbFixtures(t);
+    const live = fbSplitTeam(fbGroup(r.now), t, fx ? [...fx.next, ...fx.last] : null).main.filter((x) => x.p[0] <= now && x.p[1] > now);
+    for (const m of live) if (!out.some((o) => o.p === m.p || o.chs.some((c) => m.chs.includes(c)))) out.push({ ...m, team: t });
+  }
+  return out;
+}
+function fbDashHtml() {
+  if (!fb.dashReady) return fb.dash;
+  const rows = fbDashLive();
+  fb.dash = rows.map((m) => dashRail(`Live football · ${m.fx ? `${m.fx.home} – ${m.fx.away}` : m.p[2] || m.team.name}`, m.chs, chanCard)).join('');
+  return fb.dash;
+}
+// the row again, in place; not while the remote is on it, unless the matches themselves changed
+function fbDashRefresh() {
+  const slot = $('#dashFb');
+  if (ui.route !== 'dashboard' || !slot) return;
+  const before = fb.dash;
+  const html = fbDashHtml();
+  if (html === slot.innerHTML || (slot.contains(document.activeElement) && html.replace(/style="width:\d+%"/g, '') === before.replace(/style="width:\d+%"/g, ''))) return;
+  slot.innerHTML = html;
+}
+// a few seconds after the app starts, so starting isn't any slower
+setTimeout(() => { fb.dashReady = true; fbDashRefresh(); }, 4000);
+
 // the guide arrived, or the minute changed: what is on now moves on
-setInterval(() => { if (ui.route === 'football' && document.activeElement !== $('#fbInput')) renderFootball(); }, 60e3);
+setInterval(() => {
+  if (ui.route === 'football' && document.activeElement !== $('#fbInput')) renderFootball();
+  else if (ui.route === 'dashboard') fbDashRefresh();
+}, 60e3);
