@@ -219,6 +219,7 @@ class MainActivity : Activity() {
         super.onResume()
         web.onResume()
         if (!player.visible) web.requestFocus()
+        updater.resumed()
     }
 
     override fun onPause() {
@@ -228,6 +229,9 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         player.close()   // Home, or another app on top: a TV app stops playing when it leaves the screen
+        // a downloaded update that Android lets this app install by itself: now, while nobody is using it (the next
+        // start is the new version)
+        if (updater.installOnLeave) updater.install()
         super.onStop()
     }
 
@@ -290,9 +294,17 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun updateDownload(url: String) { updater.download(url) }
 
-        /** …and open Android's installer with it. False when that can't be done. */
+        /** …and install it now (silently, or after Android's "Update?"). False when that can't be done. */
         @JavascriptInterface
         fun updateInstall(): Boolean = updater.install()
+
+        /** Whether Android lets the app update itself without asking (Android 12+, once it installed itself). */
+        @JavascriptInterface
+        fun updateSilent(): Boolean = updater.canSilent()
+
+        /** Install the downloaded update when the person leaves the app. */
+        @JavascriptInterface
+        fun updateOnLeave(on: Boolean) { updater.installOnLeave = on }
 
         /** Back on the first page: leave the app. */
         @JavascriptInterface

@@ -42,14 +42,19 @@ function tvShell() {
   // The shell downloads a new version's APK and hands it to Android's installer (Updater.kt). An older shell can't:
   // then the app only says that a newer version exists, and how to get it.
   const canInstall = typeof window.AGHorizonTV.updateDownload === 'function';
+  // Android 12+, once the app installed itself: updates download by themselves and install when you leave the app
+  // (Updater.kt). Asked each time: it changes with the first update the app installs.
+  const silent = () => { try { return canInstall && typeof window.AGHorizonTV.updateSilent === 'function' && window.AGHorizonTV.updateSilent(); } catch { return false; } };
   window.tvUpdate = (ev) => {
     const version = upd.st.version;
-    if (ev.state === 'downloading') send({ state: 'downloading', version, percent: ev.percent || 0, url: upd.st.url });
-    else if (ev.state === 'ready') { send({ state: 'ready', version, url: upd.st.url }); install(); }
+    if (ev.state === 'downloading') send({ state: 'downloading', version, percent: ev.percent || 0, url: upd.st.url, asked: upd.st.asked });
+    else if (ev.state === 'ready' && silent()) { window.AGHorizonTV.updateOnLeave(true); send({ state: 'ready', version, url: upd.st.url, onLeave: true }); }
+    else if (ev.state === 'ready') { const asked = upd.st.asked; send({ state: 'ready', version, url: upd.st.url }); if (asked) install(); }
     else send({ state: 'error', version, url: upd.st.url, message: ev.message || 'The download failed.' });
   };
-  async function download() {
-    if (canInstall && upd.st.url) { send({ state: 'downloading', version: upd.st.version, percent: 0, url: upd.st.url }); window.AGHorizonTV.updateDownload(upd.st.url); }
+  // asked: the person pressed Download (then Android's "Update?" follows by itself), not the silent download
+  async function download(asked = true) {
+    if (canInstall && upd.st.url) { send({ state: 'downloading', version: upd.st.version, percent: 0, url: upd.st.url, asked }); window.AGHorizonTV.updateDownload(upd.st.url); }
     else tvHowToUpdate(upd.st.version);
     return upd.st;
   }
@@ -79,7 +84,10 @@ function tvShell() {
       const tag = String(j.tag_name || '');
       const apk = hasApk(j);
       if (!apk || !(tvVersionCompare(tag, tv.info.version || '0.0.0') > 0)) return send({ state: 'current', checkedAt: Date.now() });
-      return send({ state: 'available', version: tag.replace(/^v/i, ''), url: apk.browser_download_url || '', manual: !canInstall });
+      send({ state: 'available', version: tag.replace(/^v/i, ''), url: apk.browser_download_url || '', manual: !canInstall });
+      // where it installs by itself, it downloads by itself too (Settings › About & updates: "Check for updates…")
+      if (silent() && LS.get('tuner.autoUpdate', true)) return download(false);
+      return upd.st;
     } catch (e) { return send({ state: 'error', message: String((e && e.message) || e).slice(0, 200) }); }
   }
   const nothing = async () => null;
