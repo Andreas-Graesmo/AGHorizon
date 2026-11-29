@@ -179,8 +179,8 @@
                     android:focusable="true"
                     android:maxHeight="5dp"
                     android:minHeight="5dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
                     android:progressDrawable="@drawable/player_seek"
                     android:splitTrack="false"
                     android:thumb="@drawable/player_thumb" />

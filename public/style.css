@@ -982,7 +982,7 @@ dialog.acct-dlg { width: min(960px, calc(100vw - 24px)); overflow: hidden; }
 /* what a TV has no use for: keyboard shortcuts, Multi view, downloads, files from this computer, links to copy or open, the page's own player */
 html.tv #btnKeys, html.tv #btnPalette, html.tv #nav [data-route="multiview"], html.tv #nav [data-route="downloads"],
 html.tv [data-multi], html.tv .multi-btn, html.tv [data-dl], html.tv .ep-dl, html.tv [data-act="dl-season"], html.tv [data-act="copy"], html.tv [data-act="trailer"],
-html.tv #typeTiles [data-type="file"], html.tv #player, html.tv [data-copy], html.tv [data-sync="copy"], html.tv [data-act="ep-more"], html.tv .card .c-remove { display: none !important; }
+html.tv #typeTiles [data-type="file"], html.tv #player, html.tv [data-copy], html.tv [data-sync="copy"], html.tv .card .c-remove { display: none !important; }
 html.tv #topbar { -webkit-app-region: no-drag; }
 html.tv, html.tv body { cursor: default; }
 /* the focus ring: what the remote is on */
