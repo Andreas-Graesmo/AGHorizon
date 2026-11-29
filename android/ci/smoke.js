@@ -314,6 +314,8 @@ async function main() {
   await until('the page again', () => third.ev(`!!document.querySelector('#v-dashboard')`));
   check('then it may update itself silently', await third.ev(`AGHorizonTV.updateSilent()`) === true);
   installedAt = updated();
+  // Android allows one silent update of an app per 30 s or so (it asks inside that); real updates are days apart
+  await wait(35000);
   try { await third.ev(`AGHorizonTV.updateInstall()`); } catch { /* on its way out */ }
   after = await until('the second update installed', () => { const u = updated(); return u && u !== installedAt ? u : null; }, 90000);
   check('the next update installs without asking', !!after && !/packageinstaller/i.test(resumed()), `${installedAt} → ${after || '(unchanged)'} · ${resumed().slice(0, 120)}`);
