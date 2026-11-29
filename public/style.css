@@ -1049,6 +1049,7 @@ html.tv .chan-col { width: 300px; }
 .fb-fx b { font-weight: 600; }
 .fb-fx .fb-score { margin-left: 4px; color: var(--accent); }
 .fb-what p { margin: 3px 0 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-chs .fb-more { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
 .fb-chs { display: flex; gap: 6px; align-items: center; justify-content: flex-end; flex-wrap: wrap; max-width: 460px; }
 .fb-chs.wrap { justify-content: flex-start; max-width: none; }
 .fb-none { margin: 6px 0; }

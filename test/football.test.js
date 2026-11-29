@@ -153,6 +153,11 @@ test("with the real fixtures: an airing at a kick-off is that match; last weeken
   assert.deepStrictEqual(s.replays.map((r) => r.p[2]), ['Man Utd v Brentford: build-up', 'Chelsea v Arsenal', 'Liverpool FC – Manchester United', 'Manchester United – Brentford']);
   // no kick-offs known (still loading, or TheSportsDB is down): the guide alone decides, as before
   assert.strictEqual(fbSplitTeam([row('11-28T15:00', '11-28T17:00', 'Liverpool FC – Manchester United')], mu, [{ at: 0 }]).main.length, 1);
+  // the description shown: an English one, whichever channel has it
+  const { fbEnglishText } = require('../public/js/football-core');
+  assert.strictEqual(fbEnglishText(['Svakog avgusta 20 ekipa započinje lov na najcenjeniji trofej.', 'Live coverage of the Merseyside derby from Hill Dickinson Stadium.', 'Premier League, 13. Spieltag – Deutsch']), 'Live coverage of the Merseyside derby from Hill Dickinson Stadium.');
+  assert.strictEqual(fbEnglishText(['Svakog avgusta 20 ekipa', 'Premier League, 13. Spieltag']), '');
+  assert.deepStrictEqual(s.main[0].texts, ['', 'Live']);
   const nl = fbNextLast(fixtures, T('11-28T12:00'));
   assert.deepStrictEqual([nl.next.away, nl.last.score], ['Brentford', '1-2']);
 });
