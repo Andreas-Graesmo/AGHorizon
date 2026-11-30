@@ -406,6 +406,9 @@ function tvNext(cur, dir, items) {
   const a = cur.getBoundingClientRect();
   const horiz = dir === 'left' || dir === 'right';
   const zone = tvZone(cur), column = tvColumn(cur);
+  // a row of cards (the dashboard's rails, a title's cast): sideways the focus stays in it; → on the last card stays
+  // there (the row scrolls), it doesn't drop into the row below
+  const rail = (horiz && cur.closest && cur.closest('.rail-row, .dt-cast')) || null;
   const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
   let best = null, bestScore = Infinity, side = null, sideScore = Infinity, far = null, farScore = Infinity;
   for (const el of items) {
@@ -439,7 +442,7 @@ function tvNext(cur, dir, items) {
       // Beside it, not straight ahead. Sideways: only what is on screen, and never between the top bar and the page.
       // Up and down: not into the column next door (down on the last channel stays there instead of jumping to the
       // categories).
-      if (horiz ? (!tvOnScreen(el, b) || (z !== zone && (z === 'top' || zone === 'top'))) : tvColumn(el) !== column) continue;
+      if (horiz ? (!tvOnScreen(el, b) || (z !== zone && (z === 'top' || zone === 'top')) || (rail && rail.contains && !rail.contains(el))) : tvColumn(el) !== column) continue;
       const score = gap + off * 3 + slide * 0.15;
       if (score < sideScore) { sideScore = score; side = el; }
     }
