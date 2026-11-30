@@ -72,6 +72,8 @@ The ball in the left rail (under Live TV, Series and Movies) opens your teams' m
 - **Replays are kept apart:** what says so (replay, highlights, classic, "(R)", reprise…), short slots, a club's own channel (MUTV, LFC TV: only its live matches, such as pre-season friendlies, count), and the airings that are not at a kick-off. Without the fixtures (offline, or a team TheSportsDB doesn't know), the guide alone decides: the team's other airings in the guide's day and a half are the replays, and a replay that shows once, in a long slot and without any mark, can still show among the matches.
 - **One team at a time:** with several teams, pick the one shown at the top of the page; the app remembers it.
 - **On the dashboard:** while one of your teams plays, a "Live football" row shows the channels with the match. It is worked out in the background a few seconds after the start, so the app starts as fast as before. Switch it off or move it in Settings › Dashboard, where every row of the dashboard can be shown or hidden and put in any order.
+- **Tags:** each row says what it is: **Live match**, **Replay** (a match shown again, also when it is on now) or **Show** (a studio or magazine programme).
+- **Schedule:** the button next to "All live now" opens a schedule of a league (Premier League, Championship, Eliteserien, La Liga, Serie A, Bundesliga, Ligue 1, the Champions, Europa and Conference League, the FA Cup) or of your teams, for today and the next 6 days, from TheSportsDB. Matches your TV guide has get their channels, to watch from there.
 - **Search** for any team (by any of its names) or for any words, such as "Champions League", from the box at the top.
 
 ## Sources and startup

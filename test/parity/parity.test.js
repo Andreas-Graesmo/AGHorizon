@@ -203,6 +203,14 @@ function tsdb(req, res, u) {
   if (page === 'eventslast.php' && id === '133612') return json(200, { results: [
     { strHomeTeam: 'Chelsea', strAwayTeam: 'Manchester United', strLeague: 'English Premier League', strTimestamp: '2026-11-22T17:30:00Z', intHomeScore: '1', intAwayScore: 2 },
   ] });
+  if (page === 'eventsday.php') {
+    if (u.searchParams.get('l') === '4328' && u.searchParams.get('d') === '2026-12-05') return json(200, { events: [
+      { strHomeTeam: 'Arsenal', strAwayTeam: 'Chelsea', strLeague: 'English Premier League', strTimestamp: '2026-12-05T12:30:00' },
+      { strHomeTeam: 'Everton', strAwayTeam: 'Liverpool', strLeague: 'English Premier League', strTimestamp: '2026-12-05T17:30:00+00:00', intHomeScore: 0, intAwayScore: '1' },
+    ] });
+    if (u.searchParams.get('l') === '500') return json(500, {});
+    return json(200, { events: null });
+  }
   if (page.startsWith('events')) return json(200, { events: null, results: null });
   return json(404, {});
 }
@@ -708,6 +716,23 @@ test('fixtures: the men\'s football team, its next and last matches, kept', asyn
   assert.deepStrictEqual((await req('/api/fixtures?q=Manchester')).json(), { id: '3', name: 'Wigan', next: [], last: [] });
   for (const [qs, status, error] of [['q=Nobody', 404, 'Team not found'], ['q=Broken', 502, 'TheSportsDB answered HTTP 500'], ['q=', 400, 'Invalid team'], ['', 400, 'Invalid team'], [`q=${'x'.repeat(81)}`, 400, 'Invalid team']]) {
     r = await req(`/api/fixtures?${qs}`);
+    assert.deepStrictEqual([r.status, r.json()], [status, { error }], qs);
+  }
+});
+
+test('schedule: a league\'s matches on a day, kept', async () => {
+  let r = await req('/api/schedule?league=4328&d=2026-12-05');
+  assert.strictEqual(r.status, 200, r.text);
+  assert.deepStrictEqual(r.json(), { events: [
+    { home: 'Arsenal', away: 'Chelsea', league: 'English Premier League', at: Date.UTC(2026, 11, 5, 12, 30), score: '' },
+    { home: 'Everton', away: 'Liverpool', league: 'English Premier League', at: Date.UTC(2026, 11, 5, 17, 30), score: '0-1' },
+  ] });
+  const before = hits.tsdb;
+  await req('/api/schedule?league=4328&d=2026-12-05');
+  assert.strictEqual(hits.tsdb, before, 'from the cache');
+  assert.deepStrictEqual((await req('/api/schedule?league=4335&d=2026-12-05')).json(), { events: [] });
+  for (const [qs, status, error] of [['league=500&d=2026-12-05', 502, 'TheSportsDB answered HTTP 500'], ['league=x&d=2026-12-05', 400, 'Invalid league'], ['league=4328&d=5.12.2026', 400, 'Invalid day'], ['d=2026-12-05', 400, 'Invalid league']]) {
+    r = await req(`/api/schedule?${qs}`);
     assert.deepStrictEqual([r.status, r.json()], [status, { error }], qs);
   }
 });

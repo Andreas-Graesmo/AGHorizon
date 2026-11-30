@@ -133,8 +133,8 @@ const FB_CONTEXT = / (fotball|football|soccer|fc|premier league|epl|eliteserien|
 // ("San Antonio Spurs vs Boston Celtics" is basketball)
 const FB_OTHER_SPORT = / (nba|wnba|nfl|nhl|mlb|ncaa|basketball|basket|basketbol|ice hockey|hockey|ishockey|baseball|american football|super bowl|rugby|cricket|ipl|tennis|golf|handball|håndball|handboll|volleyball|darts|snooker|motogp|formula 1|f1|nascar|ufc|boxing|boksing|celtics|lakers|knicks|raptors|mavericks|grizzlies|pelicans|nuggets|clippers|76ers|bucks|cavaliers|pistons|pacers|timberwolves|trail blazers) /;
 
-// "A v B", "A - B", "A vs. B", "A mot B": one " vs " between the names
-const fbVersus = (raw) => String(raw || '').replace(/\s+(v|vs\.?|mot|-|–|—|@)\s+/gi, ' vs ');
+// "A v B", "A - B", "A vs. B", "A mot B", "A x B": one " vs " between the names
+const fbVersus = (raw) => String(raw || '').replace(/\s+(v|vs\.?|mot|x|-|–|—|@)\s+/gi, ' vs ');   // (x: "Real Madrid x Alavés")
 
 // A text made ready to search once (normalising is the slow part; the guide has tens of thousands of programmes):
 // raw as it was, t lower case with " vs " between the names of a match.
@@ -261,7 +261,7 @@ function fbSplitReplays(rows) {
     const again = liveOn.has(x.key) ? !x.live : x.r.p[0] > first.get(x.key);
     (x.replay || (!x.live && (short || again)) ? out.replays : out.main).push(x.r);
   }
-  return out;
+  return fbTagRows(out);
 }
 
 // For one team: a team plays one match at a time, and at most one in the guide's day and a half. So its match is
@@ -276,9 +276,26 @@ function fbSplitReplays(rows) {
 const fbAtKickoff = (p, at) => p[0] <= at + 20 * 60e3 && p[0] >= at - 3 * 3600e3 && p[1] >= at + 60 * 60e3;
 const FB_NEAR = 36 * 3600e3;
 
-function fbSplitTeam(rows, team, fixtures = null) {
+// What a row is, shown as a tag on it: 'live' a live match (Live match), 'replay' a match shown again, 'show' a programme
+// about football (a studio, a magazine), '' not known. Rows from the guide alone get theirs here.
+function fbTagRows(out) {
+  const tagOf = (r, main) => {
+    if (r.tag !== undefined) return r;
+    const doc = fbDoc(`${r.p[2] || ''} ${String(r.p[3] || '').slice(0, 140)}`);
+    const said = FB_SAYS_REPLAY.test(doc.t) || /\((r|rpt|repeat|repris)\)/i.test(doc.raw);
+    const match = fbDoc(r.p[2] || '').t.includes(' vs ');
+    const live = !said && (FB_SAYS_LIVE.test(doc.t) || /\((l|live)\)/i.test(doc.raw));
+    return { ...r, tag: !match ? 'show' : said || !main ? 'replay' : live ? 'live' : '' };
+  };
+  return { main: out.main.map((r) => tagOf(r, true)), replays: out.replays.map((r) => tagOf(r, false)) };
+}
+
+function fbSplitTeam(rows, team, fixtures = null, now = Date.now()) {
   const kickoffs = (fixtures || []).filter((f) => f.at > 0);
-  if (kickoffs.length) return fbSplitByFixtures(rows, team, kickoffs);
+  if (kickoffs.length) return fbSplitByFixtures(rows, team, kickoffs, now);
+  return fbTagRows(fbSplitTeamGuide(rows, team));
+}
+function fbSplitTeamGuide(rows, team) {
   const info = rows.map((r) => {
     const doc = fbDoc(`${r.p[2] || ''} ${String(r.p[3] || '').slice(0, 140)}`);
     const replay = FB_SAYS_REPLAY.test(doc.t) || /\((r|rpt|repeat|repris)\)/i.test(doc.raw);
@@ -323,7 +340,7 @@ function fbSplitTeam(rows, team, fixtures = null) {
 // With the team's real matches (TheSportsDB): an airing at a kick-off is that match, one row per match whatever each
 // channel calls it, with the match itself on it (r.fx); one that says it is live, a day and a half from any known
 // match, is one too (a friendly or a cup match the fixture list lacks); everything else is a replay or a show.
-function fbSplitByFixtures(rows, team, kickoffs) {
+function fbSplitByFixtures(rows, team, kickoffs, now = Date.now()) {
   const merged = new Map(), out = { main: [], replays: [] };
   // the teams we know in each match: a guide entry naming another one ("Liverpool – Manchester United" at the kick-off
   // of Manchester United – Brentford) is another match
@@ -339,12 +356,15 @@ function fbSplitByFixtures(rows, team, kickoffs) {
     if (fx) {
       const m = merged.get(fx);
       if (m) { for (const c of r.chs) if (!m.chs.includes(c)) m.chs.push(c); m.texts.push(r.p[3] || ''); }
-      else { const row = { p: r.p, chs: [...r.chs], fx, texts: [r.p[3] || ''] }; merged.set(fx, row); out.main.push(row); }
+      else { const row = { p: r.p, chs: [...r.chs], fx, texts: [r.p[3] || ''], tag: 'live' }; merged.set(fx, row); out.main.push(row); }
       continue;
     }
     const live = !replay && (FB_SAYS_LIVE.test(doc.t) || /\((l|live)\)/i.test(doc.raw));
-    if (live && ours && !kickoffs.some((f) => Math.abs(f.at - r.p[0]) < FB_NEAR)) out.main.push(r);
-    else out.replays.push(r);
+    if (live && ours && !kickoffs.some((f) => Math.abs(f.at - r.p[0]) < FB_NEAR)) { out.main.push({ ...r, tag: 'live' }); continue; }
+    // not the match at its kick-off: a match shown again, or a programme about it. On now, it stays among what is on
+    // now (it is on), tagged as what it is; later ones go with the replays.
+    const row = { ...r, tag: title.t.includes(' vs ') ? 'replay' : 'show' };
+    (r.p[0] <= now && r.p[1] > now ? out.main : out.replays).push(row);
   }
   return out;
 }
