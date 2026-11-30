@@ -32,6 +32,9 @@ pub fn start(port: u16, public_dir: PathBuf, tmp_dir: PathBuf, opensubtitles_key
         tmdb_key,
         tmdb_base: "https://api.themoviedb.org/3".into(),
         opensubtitles_base: "https://api.opensubtitles.com/api/v1".into(),
+        // TheSportsDB's free key (the Football page's fixtures)
+        tsdb_key: "123".into(),
+        tsdb_base: "https://www.thesportsdb.com/api/v1/json".into(),
         local_files: None,
     };
     let (tx, rx) = mpsc::channel::<Result<u16, String>>();

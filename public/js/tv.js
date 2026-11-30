@@ -21,6 +21,7 @@ const tv = {
   away: false,       // the player is up, or just closed: what gets the focus meanwhile is not where the person was
   editing: null,     // the text box OK opened for typing (the others are read-only while the focus passes by, see tvLock)
   timer: 0,
+  keyAt: 0,          // when the remote was last pressed
 };
 
 if (TV) {
@@ -41,14 +42,19 @@ function tvShell() {
   // The shell downloads a new version's APK and hands it to Android's installer (Updater.kt). An older shell can't:
   // then the app only says that a newer version exists, and how to get it.
   const canInstall = typeof window.AGHorizonTV.updateDownload === 'function';
+  // Android 12+, once the app installed itself: updates download by themselves and install when you leave the app
+  // (Updater.kt). Asked each time: it changes with the first update the app installs.
+  const silent = () => { try { return canInstall && typeof window.AGHorizonTV.updateSilent === 'function' && window.AGHorizonTV.updateSilent(); } catch { return false; } };
   window.tvUpdate = (ev) => {
     const version = upd.st.version;
-    if (ev.state === 'downloading') send({ state: 'downloading', version, percent: ev.percent || 0, url: upd.st.url });
-    else if (ev.state === 'ready') { send({ state: 'ready', version, url: upd.st.url }); install(); }
+    if (ev.state === 'downloading') send({ state: 'downloading', version, percent: ev.percent || 0, url: upd.st.url, asked: upd.st.asked });
+    else if (ev.state === 'ready' && silent()) { window.AGHorizonTV.updateOnLeave(true); send({ state: 'ready', version, url: upd.st.url, onLeave: true }); }
+    else if (ev.state === 'ready') { const asked = upd.st.asked; send({ state: 'ready', version, url: upd.st.url }); if (asked) install(); }
     else send({ state: 'error', version, url: upd.st.url, message: ev.message || 'The download failed.' });
   };
-  async function download() {
-    if (canInstall && upd.st.url) { send({ state: 'downloading', version: upd.st.version, percent: 0, url: upd.st.url }); window.AGHorizonTV.updateDownload(upd.st.url); }
+  // asked: the person pressed Download (then Android's "Update?" follows by itself), not the silent download
+  async function download(asked = true) {
+    if (canInstall && upd.st.url) { send({ state: 'downloading', version: upd.st.version, percent: 0, url: upd.st.url, asked }); window.AGHorizonTV.updateDownload(upd.st.url); }
     else tvHowToUpdate(upd.st.version);
     return upd.st;
   }
@@ -78,7 +84,10 @@ function tvShell() {
       const tag = String(j.tag_name || '');
       const apk = hasApk(j);
       if (!apk || !(tvVersionCompare(tag, tv.info.version || '0.0.0') > 0)) return send({ state: 'current', checkedAt: Date.now() });
-      return send({ state: 'available', version: tag.replace(/^v/i, ''), url: apk.browser_download_url || '', manual: !canInstall });
+      send({ state: 'available', version: tag.replace(/^v/i, ''), url: apk.browser_download_url || '', manual: !canInstall });
+      // where it installs by itself, it downloads by itself too (Settings › About & updates: "Check for updates…")
+      if (silent() && LS.get('tuner.autoUpdate', true)) return download(false);
+      return upd.st;
     } catch (e) { return send({ state: 'error', message: String((e && e.message) || e).slice(0, 200) }); }
   }
   const nothing = async () => null;
@@ -179,6 +188,7 @@ function tvPlay(ch, token) {
   window.AGHorizonTV.play(JSON.stringify({
     token, url: ch.url, ua: (p && p.ua) || '', live: !vod, start,
     audioLang: audRemembered(ch) || audPrefLang(), subLang: tvSubLang(ch), subLook: subLookForTv(),   // how subtitles look (#29)
+    clock24: clock24(),   // Settings › Appearance › Time format: the player's clock and programme times
     accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),   // the player's controls follow the theme
     ...tvTitles(ch),
   }));
@@ -269,11 +279,13 @@ if (TV) {
 
 /* ───────────────────────────── the remote: moving the focus ───────────────────────────── */
 // What the focus can land on. Rows and tiles that are only clickable on a computer count too.
-const TV_ITEMS = 'button, a[href], input:not([type=hidden]), select, textarea, [tabindex]:not([tabindex="-1"]), .row.ch, .ep[data-act], .sw-row, .g-prog, .g-chan';
+// (.dt-cast .cast: a title's cast and crew, so the remote can scroll along that row; OK on them does nothing)
+const TV_ITEMS = 'button, a[href], input:not([type=hidden]), select, textarea, [tabindex]:not([tabindex="-1"]), summary, .row.ch, .ep[data-act], .sw-row, .g-prog, .g-chan, .dt-cast .cast';
 // Small buttons inside a tile or row (♥, ⋮ …) are reached with a long press on it instead.
-const TV_INSIDE = '.card, .row.ch, .ep[data-act]';
+const TV_INSIDE = '.card, .row.ch';
 // Rows in a list with their buttons at the end (Reload, Edit, ⋯): → from the row goes into them, ← back out.
-const TV_ROWS = '.src-row, .sw-row';
+// (An episode's ⋮ too, for Mark as watched: a long press on it does the same, but nobody finds that.)
+const TV_ROWS = '.src-row, .sw-row, .ep[data-act]';
 const tvIsText = (el) => !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'range', 'button', 'submit', 'file', 'color'].includes(el.type)));
 
 // A text box the focus lands on doesn't bring up the TV's keyboard by itself (it covers half the screen, and the
@@ -369,6 +381,7 @@ function tvDefault(scope, items) {
   else if (ui.route === 'ws' && ws.mode !== 'live') el = pick('#vodGrid .card');
   else if (ui.route === 'dashboard') el = pick('[data-act="hero-open"]') || pick('#v-dashboard .card');
   else if (ui.route === 'settings') el = pick('#setIndex [aria-current="page"]');
+  else if (ui.route === 'football') el = pick('#v-football .fb-ch') || pick('#v-football [data-fb-act="teams"]');   // the first match's channel: OK plays it
   return el || inView.find((x) => x.matches('.card, .src-row, .btn')) || inView[0] || pick('#nav .nav-item.on') || items[0] || null;
 }
 
@@ -393,6 +406,9 @@ function tvNext(cur, dir, items) {
   const a = cur.getBoundingClientRect();
   const horiz = dir === 'left' || dir === 'right';
   const zone = tvZone(cur), column = tvColumn(cur);
+  // a row of cards (the dashboard's rails, a title's cast): sideways the focus stays in it; → on the last card stays
+  // there (the row scrolls), it doesn't drop into the row below
+  const rail = (horiz && cur.closest && cur.closest('.rail-row, .dt-cast')) || null;
   const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
   let best = null, bestScore = Infinity, side = null, sideScore = Infinity, far = null, farScore = Infinity;
   for (const el of items) {
@@ -426,13 +442,38 @@ function tvNext(cur, dir, items) {
       // Beside it, not straight ahead. Sideways: only what is on screen, and never between the top bar and the page.
       // Up and down: not into the column next door (down on the last channel stays there instead of jumping to the
       // categories).
-      if (horiz ? (!tvOnScreen(el, b) || (z !== zone && (z === 'top' || zone === 'top'))) : tvColumn(el) !== column) continue;
+      if (horiz ? (!tvOnScreen(el, b) || (z !== zone && (z === 'top' || zone === 'top')) || (rail && rail.contains && !rail.contains(el))) : tvColumn(el) !== column) continue;
       const score = gap + off * 3 + slide * 0.15;
       if (score < sideScore) { sideScore = score; side = el; }
     }
   }
   // something straight ahead wins, unless it is far away and something beside it is right here
   if (best && side && sideScore * 4 < bestScore) return side;
+  // Up and down never jump over a whole row: down from the last tile of a long row, with nothing right under it in
+  // the next (shorter) row, goes to that row's nearest tile, not to a tile in the row after it. So: the nearest row
+  // that way (in this part of the app and column), then its tile closest sideways.
+  const pick = best || side;
+  if (pick && !horiz && tvZone(pick) === zone) {
+    const near = [];
+    for (const el of items) {
+      if (el === cur || el.contains(cur) || cur.contains(el) || tvZone(el) !== zone || tvColumn(el) !== column) continue;
+      const b = el.getBoundingClientRect();
+      if (dir === 'down' ? !(b.top + b.height / 2 > ay + 1 && b.bottom > a.bottom + 1) : !(b.top + b.height / 2 < ay - 1 && b.top < a.top - 1)) continue;
+      near.push([el, b]);
+    }
+    let row = null;   // the closest one's vertical extent: its row
+    for (const [, b] of near) { const g = dir === 'down' ? b.top - a.bottom : a.top - b.bottom; if (!row || g < row.g) row = { g, top: b.top, bottom: b.bottom }; }
+    const p = pick.getBoundingClientRect();
+    if (row && tvGap(p.top, p.bottom, row.top, row.bottom) > 0) {
+      let take = null, score = Infinity;
+      for (const [el, b] of near) {
+        if (tvGap(b.top, b.bottom, row.top, row.bottom) > 0) continue;
+        const s = tvGap(a.left, a.right, b.left, b.right) * 3 + Math.abs(b.left + b.width / 2 - ax) * 0.15;
+        if (s < score) { score = s; take = el; }
+      }
+      if (take) return take;
+    }
+  }
   return best || side || far;
 }
 
@@ -441,7 +482,10 @@ function tvMove(dir) {
   const items = tvItems(scope);
   const cur = document.activeElement;
   if (!cur || cur === document.body || !scope.contains(cur) || !tvShown(cur)) { tvEnsureFocus(true); return; }
-  let next = tvNext(cur, dir, items);
+  // In a form (adding or editing a playlist) up and down go through its fields in their order, one by one: by
+  // position, fields side by side (Username | Password), the Advanced toggle and the buttons at the end got skipped.
+  const form = (dir === 'up' || dir === 'down') && scope.tagName === 'DIALOG' && cur.closest('form');
+  let next = form ? items[items.indexOf(cur) + (dir === 'down' ? 1 : -1)] || null : tvNext(cur, dir, items);
   // ← from a row's first button goes back to the row, not out of it
   const row = cur.parentElement && cur.parentElement.closest(TV_ROWS);
   if (row && dir === 'left' && !(next && row.contains(next)) && items.includes(row)) next = row;
@@ -525,6 +569,7 @@ function tvKeydown(e) {
   const key = tvKeyName(e);
   if (!key) return;
   tv.auto = false;
+  tv.keyAt = Date.now();
   const t = document.activeElement;
   if (key === 'back') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) window.tvBack(); return; }
   if (key === 'menu') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) window.tvMenu(); return; }
@@ -535,8 +580,18 @@ function tvKeydown(e) {
       return;
     }
     e.preventDefault(); e.stopPropagation();
-    if (!e.repeat) { tv.okDown = Date.now(); tv.okEl = t; tv.okLong = false; }
-    else if (!tv.okLong && tv.okEl === t && Date.now() - tv.okDown > 550) { tv.okLong = true; tvContext(t); }
+    // A long press is timed from the first keydown: Android TV's WebView doesn't always send the key's repeats (or
+    // sends them without "repeat"), so counting on those left long press dead. While the key is held (repeats
+    // keep coming) nothing else starts, so the menu that opened isn't clicked on release.
+    const now = Date.now();
+    const held = tv.okHeld && (e.repeat || now - tv.okLast < 1000);   // (a keyup that never came doesn't leave OK dead)
+    tv.okLast = now;
+    if (held) return;
+    tv.okHeld = true; tv.okDown = now; tv.okEl = t; tv.okLong = false;
+    clearTimeout(tv.okTimer);
+    // (if the page is being drawn again right then, the focus is back on the item a moment later: try again)
+    const tick = (n) => { tv.okTimer = 0; tvLongPress(); if (tv.okHeld && !tv.okLong && n < 10) tv.okTimer = setTimeout(() => tick(n + 1), 100); };
+    tv.okTimer = setTimeout(() => tick(0), 550);
     return;
   }
   // In a text box that is open for typing ← → move the caret until it is at the end; a slider is changed with them.
@@ -552,15 +607,28 @@ function tvKeydown(e) {
 
 function tvKeyup(e) {
   if (tvKeyName(e) !== 'ok') return;
+  tv.okHeld = false;
+  clearTimeout(tv.okTimer); tv.okTimer = 0;
   const t = document.activeElement;
   if (tvIsText(t)) return;
   e.preventDefault(); e.stopPropagation();
   const el = tv.okEl;
   tv.okEl = null;
-  if (!el || tv.okLong || el !== t) return;   // a long press already did its thing; or the focus moved meanwhile
-  if (!tvScope().contains(el) || !tvShown(el)) { tvEnsureFocus(true); return; }
-  if (el.tagName === 'SELECT') { try { el.showPicker(); } catch { el.click(); } return; }
-  el.click();
+  if (!el || tv.okLong || !tvSame(el, t)) return;   // a long press already did its thing; or the focus moved meanwhile
+  if (!tvScope().contains(t) || !tvShown(t)) { tvEnsureFocus(true); return; }
+  if (t.tagName === 'SELECT') { try { t.showPicker(); } catch { t.click(); } return; }
+  t.click();
+}
+
+// OK held long enough (the timer above, or the TV shell, which sees the key held): the menu, if what has the focus has
+// one; else the release is an ordinary press.
+// (the same item, also when the page was drawn again meanwhile and it is a new element: the dashboard does that)
+const tvSame = (a, b) => !!a && !!b && (a === b || (!a.isConnected && tvSig(a) === tvSig(b)));
+function tvLongPress() {
+  if (!tv.okHeld || tv.okLong || !tvSame(tv.okEl, document.activeElement)) return;
+  const t = tv.okEl = document.activeElement;
+  clearTimeout(tv.okTimer); tv.okTimer = 0;
+  tv.okLong = tvContext(t);
 }
 
 // A long press on OK, or the Menu key: what the small buttons on a tile or row do on a computer.
@@ -588,6 +656,7 @@ function tvContext(el) {
 }
 
 if (TV) {
+  window.tvLongPress = tvLongPress;   // the TV shell, when it sees OK held
   // Back, from the remote (the shell calls this) or Esc on a keyboard. Always true: the page handled it.
   window.tvBack = () => {
     const menu = $('#menu');
@@ -661,6 +730,28 @@ function tvGuidePicked(cell) {
 /* ───────────────────────────── start (boot.js calls this) ───────────────────────────── */
 function tvInit() {
   if (!TV) return;
+  // A text box the pages focus by themselves (the playlist form's Name, the switcher's search…) is made read-only
+  // first, as when the remote moves onto one: focused while it could be typed in, Android brought up its keyboard,
+  // which then took the remote's arrows until it was closed by hand.
+  const focus = HTMLElement.prototype.focus;
+  HTMLElement.prototype.focus = function (opts) { tvLock(this); return focus.call(this, opts); };
+  // Something covered the app (Android's installer for an update, its settings…) and the app came back: Android hands
+  // the remote back to the page by focusing its first button (the left menu). Put the focus back where it was.
+  let before = null;
+  const away = () => { if (!before && document.activeElement && document.activeElement !== document.body) before = document.activeElement; };
+  const back = () => {
+    const el = before;
+    before = null;
+    if (!el || tv.away) return;   // the TV's player closing puts the focus back itself (tvBackFromPlayer)
+    const at = Date.now();
+    const put = () => { if (tv.keyAt < at && el.isConnected && tvShown(el) && tvScope().contains(el) && document.activeElement !== el) tvFocus(el, { scroll: false }); };
+    requestAnimationFrame(() => requestAnimationFrame(put));
+    setTimeout(put, 250);
+    setTimeout(put, 700);
+  };
+  window.addEventListener('blur', away);
+  document.addEventListener('visibilitychange', () => (document.hidden ? away() : back()));
+  window.addEventListener('focus', back);
   window.addEventListener('keydown', tvKeydown, true);
   window.addEventListener('keyup', tvKeyup, true);
   document.addEventListener('focusin', (e) => { tvLock(e.target); tvRemember(e.target); tvLiveFocus(e.target); });   // also what the pages focus themselves

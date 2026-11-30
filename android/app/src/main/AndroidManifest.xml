@@ -3,8 +3,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- a new version of the app itself: handed to Android's installer, which asks the person (Updater.kt) -->
+    <!-- a new version of the app itself (Updater.kt): installed with Android's PackageInstaller, which asks the person,
+         or, from Android 12 on and once this app installed itself, doesn't -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Made for the TV and its remote; it also installs on phones and tablets. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />

@@ -7,7 +7,6 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.text.format.DateFormat
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -19,6 +18,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DefaultDataSource
@@ -129,12 +129,16 @@ class PlayerController(
     fun play(json: JSONObject) {
         val r = Request(json)
         req = r
+        handler.removeCallbacks(hideLayer)
+        playerView.videoSurfaceView?.visibility = View.VISIBLE   // hidden when the last one closed (see close)
         if (!visible) {
             layer.visibility = View.VISIBLE
             onVisibility(true)
         }
         playerView.requestFocus()
         controls.reset(r.live, json.optString("accent"))
+        clock24 = json.optBoolean("clock24", true)
+        controls.clock24 = clock24
         controls.programme(json.optJSONArray("now"), json.optJSONArray("next"))
         subLook(json.optJSONObject("subLook"))
         setBanner(r.title, r.sub, json.optString("num"))
@@ -193,19 +197,27 @@ class PlayerController(
         controls.hide()
         controls.player = null
         player?.let { p ->
+            // The picture is on a surface of its own (on many TVs a hardware video plane), which kept showing the last
+            // frame over the page for a moment after the player went away: take it off the surface and hide the
+            // surface first, and the player's black for a frame, then the page.
+            p.clearVideoSurface()
             playerView.player = null
             p.removeListener(listener)
             p.release()
         }
         player = null
+        playerView.videoSurfaceView?.visibility = View.INVISIBLE
         message.visibility = View.GONE
         banner.visibility = View.GONE
         layer.keepScreenOn = false
-        if (visible) {
+        if (visible) handler.post(hideLayer)
+        updateSnapshot()
+    }
+    private val hideLayer = Runnable {
+        if (req == null && visible) {
             layer.visibility = View.GONE
             onVisibility(false)
         }
-        updateSnapshot()
     }
 
     /* ───────────────────────────────── playing ───────────────────────────────── */
@@ -251,6 +263,7 @@ class PlayerController(
             .setPreferredAudioLanguage(r.audioLang.ifBlank { null })
             .setPreferredTextLanguage(r.subLang.ifBlank { null })
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)   // a track picked for what played before (wholeSubtitles, the menu)
             .build()
         val source = sources.createMediaSource(item)
         if (positionMs > 0 && !r.live) p.setMediaSource(source, positionMs) else p.setMediaSource(source)
@@ -334,7 +347,29 @@ class PlayerController(
                 ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).language } }
             if (spoken != null && sameLanguage(spoken, r.subLang)) {
                 player?.let { p -> p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setPreferredTextLanguage(null).build() }
+                return
             }
+            wholeSubtitles(tracks)
+        }
+
+        /** The subtitles chosen by language should be whole ones, as on a computer (subBest in subtitles.js): ExoPlayer
+         *  takes the track the file marks as its default, which can be a "forced" one (only the foreign-language lines),
+         *  so a film in English showed next to nothing. Then a whole track in the same language, without SDH if there's
+         *  a choice, is picked instead. */
+        private fun wholeSubtitles(tracks: Tracks) {
+            val p = player ?: return
+            val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+            val on = text.firstOrNull { it.isSelected } ?: return
+            val f = (0 until on.length).firstOrNull { on.isTrackSelected(it) }?.let { on.getTrackFormat(it) } ?: return
+            if (f.selectionFlags and C.SELECTION_FLAG_FORCED == 0) return
+            val same = text.flatMap { g -> (0 until g.length).map { g to it } }.filter { (g, i) ->
+                val o = g.getTrackFormat(i)
+                g.isTrackSupported(i) && o.selectionFlags and C.SELECTION_FLAG_FORCED == 0 && o.language != null && f.language != null && sameLanguage(o.language!!, f.language!!)
+            }
+            val sdh = { g: Tracks.Group, i: Int -> g.getTrackFormat(i).roleFlags and C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND != 0 }
+            val (g, i) = same.firstOrNull { (g, i) -> !sdh(g, i) } ?: same.firstOrNull() ?: return
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -421,7 +456,8 @@ class PlayerController(
         bannerNum.background = GradientDrawable().apply { setColor(controls.accent); cornerRadius = 8 * activity.resources.displayMetrics.density }
     }
 
-    private fun showClock() { clock.text = DateFormat.getTimeFormat(activity).format(Date()) }
+    private var clock24 = true   // the pages' Settings › Appearance › Time format
+    private fun showClock() { clock.text = PlayerControls.time(Date().time, clock24) }
 
     private var bannerUntil = 0L   // the title stays up until then, also when the controls go away meanwhile
     private val hideBanner = Runnable { if (!controls.visible) banner.visibility = View.GONE }
@@ -454,9 +490,9 @@ class PlayerController(
                 if (e.action == KeyEvent.ACTION_UP && !controls.back()) { if (shown && !failed) controls.hide() else close() }
                 return true
             }
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (first && p != null && !failed) { if (p.playWhenReady) p.pause() else p.play(); controls.show() }; return true }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (first && p != null && !failed) { if (p.playWhenReady) p.pause() else p.play(); controls.show(focusPlay = !p.playWhenReady) }; return true }
             KeyEvent.KEYCODE_MEDIA_PLAY -> { if (first && !failed) { p?.play(); controls.show() }; return true }
-            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (first && !failed) { p?.pause(); controls.show() }; return true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (first && !failed) { p?.pause(); controls.show(focusPlay = true) }; return true }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { if (down && !r.live && !failed) { p?.seekForward(); controls.show() }; return true }
             KeyEvent.KEYCODE_MEDIA_REWIND -> { if (down && !r.live && !failed) { p?.seekBack(); controls.show() }; return true }
             KeyEvent.KEYCODE_MEDIA_STOP -> { if (first) close(); return true }
