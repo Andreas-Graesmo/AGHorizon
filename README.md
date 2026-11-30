@@ -125,7 +125,7 @@ The player is the system's own web view (WebView2 on Windows, WebKit on macOS an
 
 ## How it works
 
-The window shows the UI from a small server that runs inside the app on `127.0.0.1`: the Rust server in `server-rs/` (the Tauri app and Android TV), ported from `server.js` (the 2.x Electron app's server), which the tests still hold it to. The server fetches playlists, parses the (often huge, gzipped) XMLTV guide, relays streams and runs ffmpeg, because providers don't allow direct calls from a web page (CORS, custom User-Agents). It only accepts requests from the app itself.
+The window shows the UI from a small server that runs inside the app on `127.0.0.1`: the Rust server in `server-rs/` (the Tauri app and Android TV), tested from the outside by `test/server/`. The server fetches playlists, parses the (often huge, gzipped) XMLTV guide, relays streams and runs ffmpeg, because providers don't allow direct calls from a web page (CORS, custom User-Agents). It only accepts requests from the app itself.
 
 On Android TV it is the same pages and the same server: the app (`android/`) shows the pages in a WebView and runs the Rust server (`server-rs/`, built for Android as `server-rs/jni`) inside the app. The pages notice the TV (`public/js/tv.js`), switch to the remote, and hand what should play to ExoPlayer.
 
@@ -144,9 +144,7 @@ On Android TV it is the same pages and the same server: the app (`android/`) sho
 ```
 src-tauri/              the desktop app (Tauri): windows, updater, keychain, mirror window placement
 server-rs/              the server inside the apps (Rust)
-desktop/                downloads and the sync folder, run by the app's server sidecar (sidecar/)
 public/js/tauri-shell.js  the page's bridge to the desktop app
-server.js               the 2.x server: the reference the Rust server is tested against
 public/index.html       page structure
 public/style.css        styles (dark / light, accent colours)
 public/js/core.js       storage, Xtream / M3U loading, EPG lookups

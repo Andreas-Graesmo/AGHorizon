@@ -1,8 +1,8 @@
 'use strict';
 /*
  * The downloads engine and the folder sync over stdin/stdout (MIGRATION_PLAN.md 3.4 / 3.5 / 8.5), tested from the
- * outside: the same tests run against sidecar/entry.js (server.js + desktop/) and the Rust server.
- *   AGH_PARITY_SERVER=node (default; part of `npm test`) | rust
+ * outside against the Rust server's release build (as test/server/http.test.js; skipped by `npm test` when it isn't
+ * built, required with AGH_SERVER_TESTS=1).
  * A fake provider serves films (with Range, slowly when asked, cut off once when asked), posters and errors.
  */
 const test = require('node:test');
@@ -14,9 +14,14 @@ const os = require('os');
 const path = require('path');
 const readline = require('readline');
 
-const KIND = process.env.AGH_PARITY_SERVER || 'node';
 const root = path.join(__dirname, '..', '..');
 const RUST = path.join(root, 'server-rs', 'target', 'release', `aghorizon-server-rs${process.platform === 'win32' ? '.exe' : ''}`);
+if (!fs.existsSync(RUST)) {
+  const why = `the server isn't built (${RUST}: cd server-rs && cargo build --release)`;
+  if (process.env.AGH_SERVER_TESTS) throw new Error(`the server tests can't run: ${why}`);
+  test('downloads and folder sync', { skip: why }, () => {});
+  return;
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* ───────────── a fake provider ───────────── */
@@ -57,7 +62,7 @@ const provider = http.createServer((req, res) => {
 
 /* ───────────── the server under test ───────────── */
 function startServer(dataDir) {
-  const [cmd, args] = KIND === 'rust' ? [RUST, ['0']] : [process.execPath, [path.join(root, 'sidecar', 'entry.js'), '0']];
+  const [cmd, args] = [RUST, ['0']];
   const child = spawn(cmd, args, {
     env: { ...process.env, AGH_DATA_DIR: dataDir, AGH_DOCUMENTS_DIR: dataDir, PUBLIC_DIR: path.join(root, 'public') },
     stdio: ['pipe', 'pipe', 'inherit'],

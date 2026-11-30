@@ -1,6 +1,6 @@
 'use strict';
 /*
- * The desktop bridge (window.tunerDesktop, the shape the Electron app's preload had) for the Tauri build.
+ * The desktop bridge (window.tunerDesktop) for the Tauri app.
  * MIGRATION_PLAN.md Phase 3. Does nothing on Android TV (tv.js)
  * and in a plain browser (no window.__TAURI__). Defined synchronously: downloads.js reads it as soon as it loads.
  *   downloads.* and sync.*  → the app's `downloads` / `sync` commands (src-tauri/src/main.rs); their engines run in
@@ -40,7 +40,7 @@
   const toB64 = (u8) => { let s = ''; const b = new Uint8Array(u8); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
   const fromB64 = (b64) => { const s = atob(b64 || ''); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
 
-  // Monitors: Tauri has no numeric display id like Electron's, so "name@x,y" stands in (MIGRATION_PLAN.md 3.3).
+  // Monitors: Tauri has no numeric display id, so "name@x,y" stands in (MIGRATION_PLAN.md 3.3).
   async function displays() {
     const [all, primary] = await Promise.all([T.window.availableMonitors(), T.window.primaryMonitor()]);
     const key = (m) => `${m.name}@${m.position.x},${m.position.y}`;
@@ -69,7 +69,7 @@
       openReleases: () => up('open'),
       setChannel: (c) => up('setChannel', c),
       onStatus(cb) { T.event.listen('updater:status', (e) => cb(e.payload)); },
-      // "What's new?": the Markdown written on the version's GitHub release (as in Electron and on Android TV)
+      // "What's new?": the Markdown written on the version's GitHub release (as on Android TV)
       async notes(version) {
         const none = { error: 'No release notes were found for this version.' };
         if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(String(version))) return none;
@@ -176,12 +176,12 @@
   if (platform !== 'darwin') {
     document.addEventListener('fullscreenchange', () => { win().setFullscreen(!!document.fullscreenElement).catch(() => {}); });
   }
-  // Escape leaves fullscreen, as in Electron's Chromium (WebView2 in Tauri doesn't do it by itself: found by e2e)
+  // Escape leaves fullscreen (WebView2 in Tauri doesn't do it by itself: found by e2e)
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   }, true);
 
-  // 4.6 the screen stays on while a video plays (Electron did this by itself). WebView2 grants the Wake Lock API;
+  // 4.6 the screen stays on while a video plays. WebView2 grants the Wake Lock API;
   // WebKit (macOS, Linux) denies it, so there the app holds it natively (keep_awake in main.rs, MIGRATION_PLAN.md 9.6)
   let wake = null, native = false, busy = false;
   const videos = () => [...document.querySelectorAll('video'), ...Object.values(popupsOpen).flatMap((w) => { try { return [...w.document.querySelectorAll('video')]; } catch { return []; } })];
@@ -210,18 +210,6 @@
 
   // for e2e/tauri-windows.js
   window.__aghShell = { wakeLockHeld: () => !!wake || native };
-
-  // MIGRATION_PLAN.md 6.2: the first start imported the Electron app's storage (initialization script from main.rs);
-  // tell the app it went through, so it is never offered again
-  if (window.__aghMigrating) {
-    // not at once: WebKit (macOS, Linux) writes localStorage to disk seconds later, and an app closed before that
-    // would lose the imported playlists for good (found by e2e/tauri-migration-unix.js). Until marked done, the next
-    // start imports again, which leaves what the app already has alone.
-    window.__aghMigrating.then(
-      (result) => new Promise((r) => setTimeout(r, 10000)).then(() => invoke('migration', { op: 'done', result })),
-      (e) => console.error('migration import failed:', e),
-    ).catch(() => {});
-  }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', titleBar); else titleBar();
 })();

@@ -2,9 +2,7 @@
 'use strict';
 /*
  * Fills src-tauri/binaries/ before a Tauri build (MIGRATION_PLAN.md 2.3):
- *   aghorizon-server-<triple>[.exe]   the local server: the Rust one (server-rs/, MIGRATION_PLAN.md 8.5), built here
- *                                     with cargo; or, with --node-server, server.js as a Node single executable
- *                                     (sidecar/build.js), as the app shipped until 8.5
+ *   aghorizon-server-<triple>[.exe]   the local server (server-rs/, MIGRATION_PLAN.md 8.5), built here with cargo
  *   ffmpeg-<triple>[.exe] + ffmpeg.LICENSE
  *       Windows and Linux x64: BtbN's ffmpeg 8.1 GPL build from their October 2026 month-end autobuild (kept by BtbN
  *       until 2028-10), refused unless the archive and the unpacked ffmpeg match their SHA-256 (MIGRATION_PLAN.md
@@ -12,7 +10,7 @@
  *       macOS arm64: our own build of the same FFmpeg commit with BtbN's library pins (scripts/ffmpeg-macos.sh,
  *       MIGRATION_PLAN.md 9.8), from this repository's release, checked the same way.
  *       FFMPEG_PATH overrides it (any system: development only).
- * Usage: node scripts/tauri-prep.js [--skip-server] [--node-server]
+ * Usage: node scripts/tauri-prep.js [--skip-server]
  */
 const { execFileSync } = require('child_process');
 const crypto = require('crypto');
@@ -79,13 +77,7 @@ async function fetchChecked(base, name, want) {
 (async () => {
   fs.mkdirSync(out, { recursive: true });
 
-  if (!process.argv.includes('--skip-server') && process.argv.includes('--node-server')) {
-    execFileSync(process.execPath, [path.join(root, 'sidecar', 'build.js')], { stdio: 'inherit' });
-    const built = path.join(root, 'sidecar', 'dist', `aghorizon-server-${triple}${ext}`);
-    fs.copyFileSync(built, path.join(out, `aghorizon-server-${triple}${ext}`));
-    console.log(`server sidecar (Node) → src-tauri/binaries/aghorizon-server-${triple}${ext}`);
-  } else if (!process.argv.includes('--skip-server')) {
-    // the same name the Node one had: tauri.conf.json's externalBin and src-tauri/src/main.rs don't change
+  if (!process.argv.includes('--skip-server')) {
     const manifest = path.join(root, 'server-rs', 'Cargo.toml');
     if (mac) {
       // both processors (rustup target add aarch64-apple-darwin x86_64-apple-darwin), joined into one program

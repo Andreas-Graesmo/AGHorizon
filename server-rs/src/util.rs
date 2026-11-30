@@ -1,6 +1,5 @@
-//! Responses, errors and requests to providers, as in server.js (send, sendJson, httpError, friendlyError, upstream,
-//! checkUrl). Every answer the page sees must read the same as from server.js: the parity tests (test/parity/)
-//! check both servers against each other.
+//! Responses, errors and requests to providers (send, send_json, ApiError, friendly errors, upstream, check_url).
+//! The answers the page sees are checked by the server tests (test/server/).
 
 use bytes::Bytes;
 use http_body_util::{combinators::BoxBody, BodyExt, Full};
@@ -14,7 +13,7 @@ pub type Resp = Response<Body>;
 
 pub const DEFAULT_UA: &str = "VLC/3.0.20 LibVLC/3.0.20";
 
-/// An error with the status and message the page shows (server.js: httpError / friendlyError).
+/// An error with the status and message the page shows .
 #[derive(Debug, Clone)]
 pub struct ApiError {
     pub status: u16,
@@ -150,7 +149,7 @@ pub async fn send_req(req: reqwest::RequestBuilder, limit: Duration) -> ApiResul
     }
 }
 
-/// Reads a whole body within a time limit (server.js reads these with an AbortSignal.timeout over the request).
+/// Reads a whole body within a time limit .
 pub async fn read_all(r: reqwest::Response, deadline: tokio::time::Instant) -> ApiResult<Bytes> {
     match tokio::time::timeout_at(deadline, r.bytes()).await {
         Err(_) => Err(ApiError::new(504, "The provider took too long to respond")),

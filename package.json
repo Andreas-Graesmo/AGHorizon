@@ -19,9 +19,6 @@
   "engines": {
     "node": ">=18"
   },
-  "devDependencies": {
-    "electron-updater": "^6.8.11"
-  },
   "license": "MIT",
   "private": true,
   "repository": {

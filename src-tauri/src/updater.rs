@@ -1,6 +1,5 @@
 /*
- * In-app updates for the Tauri build (MIGRATION_PLAN.md Phase 5). The page sees the same `updater` as in the
- * Electron app (electron/updater.js): check, download, install, with the same status shapes, pushed as
+ * In-app updates (MIGRATION_PLAN.md Phase 5). The page's `updater` (tauri-shell.js): check, download, install, pushed as
  * `updater:status` events: {state: idle|checking|available|current|downloading|ready|error, version, percent, notes,
  * manual, checkedAt, message}.
  *
@@ -44,7 +43,7 @@ pub struct Updater {
 pub fn init(app: &AppHandle) {
     let st = app.state::<Updater>();
     let version = app.package_info().version.to_string();
-    *st.channel.lock().unwrap() = if version.contains('-') { "test" } else { "stable" }.into();   // as in Electron
+    *st.channel.lock().unwrap() = if version.contains('-') { "test" } else { "stable" }.into();
     *st.status.lock().unwrap() = json!({ "state": "idle" });
 }
 
@@ -180,7 +179,7 @@ async fn check(app: &AppHandle, test_manifest: Option<String>) -> Value {
             send(app, next)
         }
         Ok(None) => send(app, json!({ "state": "current", "checkedAt": now_ms() })),
-        // no latest.json there: the newest release on this channel isn't a Tauri build (e.g. while it's Electron's)
+        // no latest.json there: the newest release on this channel has no build for this app
         Err(e) if e.contains("404") || e.contains("release JSON") || e.contains("ReleaseNotFound") => {
             send(app, json!({ "state": "current", "checkedAt": now_ms() }))
         }
@@ -267,8 +266,8 @@ pub fn auto_for_tests(app: &AppHandle) {
     });
 }
 
-// The app is closing with an update downloaded: install it now, without starting the app again (as Electron's
-// autoInstallOnAppQuit did). Returns only if there was nothing to install, or it failed.
+// The app is closing with an update downloaded: install it now, without starting the app again.
+// Returns only if there was nothing to install, or it failed.
 pub fn install_on_quit(app: &AppHandle) {
     let Some((update, bytes)) = app.state::<Updater>().ready.lock().unwrap().take() else { return };
     if let Err(e) = update.restart_after_install(false).install(&bytes) {

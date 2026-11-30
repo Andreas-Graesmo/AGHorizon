@@ -5,7 +5,7 @@
  * Only one picture plays sound at a time (click a picture, or press 1–4).
  * Each picture has its own small player (hls.js / mpegts.js / native, with the ffmpeg fallback), separate from the single player.
  * Normally every picture uses a provider connection of its own; with the experimental sharing switched on, pictures
- * from the same Xtream playlist take turns on one (server.js, "one connection, several pictures").
+ * from the same Xtream playlist take turns on one (server-rs/src/shared.rs, "one connection, several pictures").
  */
 
 const MV_LAYOUTS = {

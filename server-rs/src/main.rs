@@ -1,9 +1,9 @@
 //! aghorizon-server-rs [port]   (port 0 = any free port; default 47831)
-//! Prints "READY <port>" or "ERROR <code> <message>" (then exits with 1), as sidecar/entry.js does, and exits when
+//! Prints "READY <port>" or "ERROR <code> <message>" (then exits with 1), and exits when
 //! its stdin closes (unless AGH_NO_STDIN_WATCH), so it can't outlive the app that started it.
 //!
 //! With AGH_DATA_DIR (and AGH_DOCUMENTS_DIR) it also runs the downloads engine and the folder sync, and talks to the
-//! app over stdin/stdout, one JSON object per line (the same lines as sidecar/entry.js):
+//! app over stdin/stdout, one JSON object per line:
 //!   in:  {"id": 1, "cmd": "downloads.list", "args": []}
 //!   out: RPC {"id": 1, "ok": true, "result": …}   or   RPC {"id": 1, "ok": false, "error": "…"}
 //!   out: EVENT {"name": "downloads:changed", "payload": …}

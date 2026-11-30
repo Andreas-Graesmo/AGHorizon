@@ -96,7 +96,7 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 /* ── app shell ────────────────────────────────────── */
 #app { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: var(--topbar) minmax(0, 1fr); height: 100vh; height: 100dvh; }
 #topbar { grid-column: 1 / -1; position: relative; z-index: 40; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 8px; background: var(--nav); }
-/* The top bar is the window's title bar (electron/main.js hides the system's): drag it to move the window, and leave
+/* The top bar is the window's title bar (the app hides the system's): drag it to move the window, and leave
    room for the system's window buttons, which sit over its right end (left on a Mac). In a browser both add nothing. */
 #topbar { -webkit-app-region: drag; padding-left: calc(8px + env(titlebar-area-x, 0px)); padding-right: calc(10px + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
 #topbar button, #topbar .top-search { -webkit-app-region: no-drag; }

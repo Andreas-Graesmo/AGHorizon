@@ -10,7 +10,7 @@ const $$ = (s, r) => (r ? [...r.querySelectorAll(s)] : [...document.querySelecto
 const enc = encodeURIComponent;
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
-// keep identical to normName in server.js: the guide matches channels by these names
+// keep identical to norm_name in server-rs/src/epg.rs: the guide matches channels by these names
 const normName = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const uidOf = () => Math.random().toString(36).slice(2, 10);
 // Settings › Appearance › Time format: 24-hour (15:00, the default) or 12-hour (3:00 PM), whatever the device's language
@@ -33,9 +33,6 @@ const LS = {
 /* IndexedDB – used for playlists loaded from a local file (too big for localStorage) */
 const idb = {
   async open() {
-    // The Tauri app's first start brings over the Electron app's data (desktop/migration-import.js): its
-    // IndexedDB part finishes a moment after the page starts, so wait for it. Nothing to wait for anywhere else.
-    if (window.__aghMigrating) await window.__aghMigrating.catch(() => {});
     return new Promise((res, rej) => {
       const r = indexedDB.open('tuner', 1);
       r.onupgradeneeded = () => r.result.createObjectStore('files');

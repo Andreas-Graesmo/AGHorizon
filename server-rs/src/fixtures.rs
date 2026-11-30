@@ -1,5 +1,5 @@
 //! Football fixtures from TheSportsDB: /api/fixtures?q=<team name> -> { id, name, next: [match], last: [match] },
-//! match: { home, away, league, at (kick-off, ms), score ("2-1" once played, else "") }, as server.js does. The team is
+//! match: { home, away, league, at (kick-off, ms), score ("2-1" once played, else "") }. The team is
 //! looked up by name once (kept a week), its matches kept 6 hours. AGH_TSDB_BASE points both servers at the tests' fake.
 
 use crate::util::*;
@@ -14,7 +14,7 @@ static DAYS: LazyLock<Mutex<std::collections::VecDeque<(String, Value, Instant, 
 static MATCHES: LazyLock<Mutex<HashMap<String, (Value, Instant)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// TheSportsDB's free key allows about 30 requests a minute: at most 25 go out in any 60 s (the rest wait their turn),
-/// and a "too many" (HTTP 429) is tried again twice, a few seconds apart, as server.js does. AGH_TSDB_RETRY_MS: the
+/// and a "too many" (HTTP 429) is tried again twice, a few seconds apart. AGH_TSDB_RETRY_MS: the
 /// tests' shorter wait.
 const PER_MIN: usize = 25;
 static SENT: LazyLock<tokio::sync::Mutex<std::collections::VecDeque<Instant>>> = LazyLock::new(|| tokio::sync::Mutex::new(std::collections::VecDeque::new()));

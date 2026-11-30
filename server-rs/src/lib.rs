@@ -1,7 +1,7 @@
-//! AG Horizon's local server in Rust (MIGRATION_PLAN.md Phase 8): the same HTTP API as server.js, so the same pages
+//! AG Horizon's local server in Rust (MIGRATION_PLAN.md Phase 8): the HTTP API the pages
 //! work against either. No Tauri dependency: the Windows app runs it as its sidecar, and Android TV can link it.
 //!
-//! Every route of server.js is here; test/parity/ checks both servers give the same answers.
+//! test/server/ checks its answers from the outside.
 
 mod canon_table;
 pub mod downloads;
@@ -28,7 +28,7 @@ use std::time::Duration;
 use util::*;
 
 pub struct Config {
-    /// the web app (server.js: PUBLIC_DIR)
+    /// the web app (PUBLIC_DIR)
     pub public_dir: PathBuf,
     pub ffmpeg_path: Option<String>,
     pub opensubtitles_key: String,
@@ -39,12 +39,12 @@ pub struct Config {
     /// TheSportsDB (football fixtures): THESPORTSDB_API_KEY / "tsdbApiKey", else the free key; AGH_TSDB_BASE: the tests' fake
     pub tsdb_key: String,
     pub tsdb_base: String,
-    /// finished downloads by id (server.js: setLocalFiles); None: /api/local answers "Not downloaded"
+    /// finished downloads by id; None: /api/local answers "Not downloaded"
     pub local_files: Option<local::LocalFiles>,
 }
 
 impl Config {
-    /// From the environment, as server.js reads it: PUBLIC_DIR, FFMPEG_PATH, OPENSUBTITLES_API_KEY, TMDB_API_KEY
+    /// From the environment: PUBLIC_DIR, FFMPEG_PATH, OPENSUBTITLES_API_KEY, TMDB_API_KEY
     /// (or secrets.json next to the program: { opensubtitlesApiKey, tmdbApiKey }).
     pub fn from_env() -> Config {
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
@@ -291,7 +291,7 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
         ("/api/transcode", &Method::GET) => ffmpeg::transcode(ffmpeg(&cfg).await, &q).await,
         ("/api/shared", &Method::GET) => shared::handle_shared(&q).await,
         ("/api/shared/stats", &Method::GET) => Ok(shared::handle_stats()),
-        // the same order as server.js: a download's subtitles, a conversion's subtitles, then the download itself
+        // in this order: a download's subtitles, a conversion's subtitles, then the download itself
         (p, &Method::GET) if LOCAL_SUBS.is_match(p) => local::handle_local_subs(cfg.local_files.as_ref(), ffmpeg(&cfg).await, p, &q).await,
         (p, &Method::GET) if p.starts_with("/api/tcsubs/") => local::handle_tc_subs(p).await,
         (p, &Method::GET | &Method::HEAD) if p.starts_with("/api/local/") => local::handle_local(cfg.local_files.as_ref(), p, method == Method::HEAD, range.as_deref()).await,
