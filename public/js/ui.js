@@ -124,6 +124,7 @@ function go(route, { push = true } = {}) {
   updateSwitcher();
   if (route === 'ws') renderWsChrome(); else { renderRoute(route); syncTopSearch(); syncNavState(); }
   updateBack();
+  try { renderUpdBanner(); } catch { /* before ui.js has set up the updater */ }   // hidden in Settings, which shows the update itself
   layoutPlayer();
   dlSyncWatching();   // multi view streams count as watching too
 }
@@ -141,7 +142,7 @@ async function goBack() {
 $('#btnBack').addEventListener('click', goBack);
 
 function renderRoute(route) {
-  const fn = { dashboard: renderDashboard, playlists: renderPlaylists, favorites: renderFavorites, recent: renderRecent, search: renderSearch, settings: renderSettings, multiview: renderMultiview, downloads: openDownloads }[route];
+  const fn = { dashboard: renderDashboard, playlists: renderPlaylists, favorites: renderFavorites, recent: renderRecent, search: renderSearch, football: renderFootball, settings: renderSettings, multiview: renderMultiview, downloads: openDownloads }[route];
   if (fn) fn();
 }
 
@@ -317,7 +318,7 @@ document.addEventListener('click', (e) => {
   if (!it) return;
   if (e.target.closest('[data-fav]')) { toggleFavItem(it); return; }
   if (e.target.closest('[data-multi]')) { mvAdd(it); return; }
-  if (e.target.closest('[data-remove]')) { removeRecent(it.uid); return; }
+  if (e.target.closest('[data-remove]')) { removeRecent(it.uid, card); return; }
   openItem(it);
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('card')) e.target.click(); });
@@ -342,7 +343,7 @@ function cardMenuItems(it, host) {
   const favIt = kind === 'episode' ? playerFavItem(it) : it;   // an episode's heart is its series'
   const fav = state.favs.has(favIt.uid);
   items.push({ label: fav ? 'Remove from favorites' : 'Add to favorites', icon: fav ? 'i-heart-fill' : 'i-heart', run: () => toggleFavItem(favIt) });
-  if (host && host.closest('#v-recent, [data-history]')) items.push({ sep: true }, { label: 'Remove from history', icon: 'i-x', danger: true, run: () => removeRecent(it.uid) });
+  if (host && host.closest('#v-recent, [data-history]')) items.push({ sep: true }, { label: 'Remove from history', icon: 'i-x', danger: true, run: () => removeRecent(it.uid, host) });
   return items;
 }
 // Play a film or an episode from a card: an episode plays when opened; a film opens its page, then plays
@@ -495,6 +496,29 @@ function renderHero() {
       <div class="hero-act"><button class="btn white" data-act="hero-open"><svg class="ic"><use href="#i-info"/></svg>Details</button>
         <div class="hero-dots"><button class="hd-pause" data-act="hero-pause" aria-label="${hero.paused ? 'Resume' : 'Pause'} slideshow"><svg class="ic fill"><use href="#${hero.paused ? 'i-play' : 'i-pause'}"/></svg></button>${hero.items.map((_, k) => `<button data-act="hero-go" data-k="${k}" class="${k === hero.i % hero.items.length ? 'on' : ''}" aria-label="Show ${k + 1}"></button>`).join('')}</div></div></div>`;
 }
+// The dashboard's rows, in the order and with the ones shown that Settings › Dashboard sets: [{ id, on }]. A row this
+// version adds (and the list knows nothing of) goes in at its usual place, on.
+const DASH_ROWS = [
+  ['favorites', 'Live now on your favorites', 'Your favorite channels.'],
+  ['football', 'Live football', 'Your teams’ matches while they are on (the Football page). Only shows during a match.'],
+  ['recent-live', 'Recently watched live TV', ''],
+  ['recent-series', 'Recently watched series', ''],
+  ['recent-movies', 'Recently watched movies', ''],
+  ['trending', 'Trending this week', 'Or Recently added, when Trending isn’t available.'],
+];
+function dashRows() {
+  const saved = LS.get('tuner.dashRows', []).filter((r) => DASH_ROWS.some(([id]) => id === r.id));
+  const out = [...saved];
+  DASH_ROWS.forEach(([id], i) => {
+    if (out.some((r) => r.id === id)) return;
+    // after the row that comes before it by default
+    const prev = i ? out.findIndex((r) => r.id === DASH_ROWS[i - 1][0]) : -1;
+    out.splice(prev + 1, 0, { id, on: true });
+  });
+  return out;
+}
+const dashOn = (id) => dashRows().some((r) => r.id === id && r.on);
+
 function renderDashboard() {
   const el = $('#v-dashboard');
   clearInterval(hero.timer);
@@ -522,17 +546,22 @@ function renderDashboard() {
   const recMovies = mine(state.recent).filter((r) => r.kind === 'movie');
   const added = [...allCachedItems().movie].sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, RAIL_MAX);
   const card = (s) => cardHtml(s, { tag: '' });
-  const body = dashRail('Live now on your favorites', favLive, chanCard, 'favorites')
-    + dashRail('Recently watched live TV', recLive, chanCard, 'recent', 'recent-live')
-    + dashRail('Recently watched series', recSeries, card, 'recent', 'recent-series')
-    + dashRail('Recently watched movies', recMovies, card, 'recent', 'recent-movies')
-    + (trending.length >= 5 ? dashRail('Trending this week', trending.map((x) => x.it), (s) => cardHtml(s))   // too few found: the newest instead
-      : dashRail('Recently added', added, (s) => cardHtml(s)));
+  const rows = {
+    favorites: () => dashRail('Live now on your favorites', favLive, chanCard, 'favorites'),
+    // filled in afterwards, when the guide has been searched (football.js): it never holds the dashboard up
+    football: () => `<div id="dashFb">${typeof fbDashHtml === 'function' ? fbDashHtml() : ''}</div>`,
+    'recent-live': () => dashRail('Recently watched live TV', recLive, chanCard, 'recent', 'recent-live'),
+    'recent-series': () => dashRail('Recently watched series', recSeries, card, 'recent', 'recent-series'),
+    'recent-movies': () => dashRail('Recently watched movies', recMovies, card, 'recent', 'recent-movies'),
+    trending: () => (trending.length >= 5 ? dashRail('Trending this week', trending.map((x) => x.it), (s) => cardHtml(s))   // too few found: the newest instead
+      : dashRail('Recently added', added, (s) => cardHtml(s))),
+  };
+  const body = dashRows().filter((r) => r.on).map((r) => rows[r.id]()).join('');
   el.innerHTML = `<div class="dash">
     ${heroWait ? '<div class="hero hero-wait" aria-label="Loading"><div class="spinner"></div></div>'   // same height, so the rails don't jump when it arrives
     : hero.items.length ? '<div class="hero" id="heroBox"></div>'
     : '<div style="height:26px"></div>'}
-    ${body || '<div class="hint-card">Nothing watched yet – open a playlist from the menu above and pick something. Your favorite channels and what you watch appear here.</div>'}
+    ${body.replace(/<div id="dashFb"><\/div>/, '') ? body : '<div id="dashFb"></div><div class="hint-card">Nothing watched yet – open a playlist from the menu above and pick something. Your favorite channels and what you watch appear here.</div>'}
   </div>`;
   renderHero();
   if (hero.items.length > 1) hero.timer = setInterval(() => { if (ui.route !== 'dashboard') { clearInterval(hero.timer); return; } if (!hero.paused) { hero.i = (hero.i + 1) % hero.items.length; renderHero(); } }, 8000);
@@ -546,7 +575,7 @@ const SRC_SORTS = [['added-desc', 'Date added (Newest first)'], ['added-asc', 'D
 const statusOf = (p) => state.status[p.id] || 'unknown';
 const srcKind = (p) => (p.type === 'xtream' ? 'xtream' : 'm3u');
 const fmtShortDate = (ts) => new Date(ts).toLocaleDateString([], { month: 'short', day: 'numeric' });
-const fmtStamp = (ts) => new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const fmtStamp = (ts) => new Date(ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: clock24() ? 'h23' : 'h12' });
 function srcMeta(p) {
   const parts = [typeLabel(p)];
   if (p.added) parts.push('added ' + fmtShortDate(p.added));
@@ -745,12 +774,43 @@ function recentClamp() {
 }
 new ResizeObserver(() => { if (ui.route === 'recent') recentClamp(); }).observe($('#v-recent'));
 // a series card stands for all the episodes of that show
-function removeRecent(uid) {
+// from: the card it was removed with: the page stays where it was, and on a TV the focus goes to the card next to
+// it (else the one before it, else the next row), not back to the top of the page
+function removeRecent(uid, from = null) {
+  const view = $(`#v-${ui.route}`);
+  const top = view ? view.scrollTop : 0;
+  const near = from && cardNeighbor(from);
   const r = state.recent.find((x) => x.uid === uid);
   const show = r && (r.kind === 'episode' || r.kind === 'series') ? showKey(r) : null;
   state.recent = state.recent.filter((x) => (show ? showKey(x) !== show : x.uid !== uid));
   LS.set('tuner.recent', state.recent);
+  if (view) {
+    const back = () => {
+      view.scrollTop = top;
+      if (!TV || !near) return;
+      const row = [...view.querySelectorAll('section')].find((sec) => sec.querySelector('h3')?.firstChild?.textContent === near.row);
+      const el = (row && row.querySelector(`.card[data-uid="${CSS.escape(near.uid)}"]`)) || view.querySelector(`.card[data-uid="${CSS.escape(near.uid)}"]`);
+      if (el) tvFocus(el);
+    };
+    requestAnimationFrame(() => { back(); setTimeout(back, 120); });   // (again once the TV's own focus keeping has run)
+  }
+  // for sync: the show's older episodes, which only the synced records still have, go too (sync.js)
+  if (show) LS.set('tuner.recentGone', [...LS.get('tuner.recentGone', []), { uid: show, ts: Date.now() }].slice(-50));
   renderRoute(ui.route);
+}
+
+// The card to go to when this one goes: the next in its row, else the one before, else the first of the next row
+function cardNeighbor(card) {
+  const sib = (el, dir) => { for (let x = el[dir]; x; x = x[dir]) if (x.matches && x.matches('.card[data-uid]')) return x; return null; };
+  const sec = card.closest('section');
+  const title = (sec) => sec?.querySelector('h3')?.firstChild?.textContent || '';
+  const next = sib(card, 'nextElementSibling') || sib(card, 'previousElementSibling');
+  if (next) return { uid: next.dataset.uid, row: title(sec) };
+  for (let s = sec && sec.nextElementSibling; s; s = s.nextElementSibling) {
+    const c = s.querySelector && s.querySelector('.card[data-uid]');
+    if (c) return { uid: c.dataset.uid, row: title(s) };
+  }
+  return null;
 }
 
 /* ─────────────────────────────── global search ─────────────────────────────── */
@@ -843,6 +903,7 @@ function updatesCard() {
   else if (st.state === 'current') { line = `You have the latest version${st.checkedAt ? ' · checked ' + ago(st.checkedAt) : ''}.`; }
   else if (st.state === 'available') { line = `Version <b>${esc(st.version || '')}</b> is available.`; btn = '<button class="btn" data-act="upd-download"><svg class="ic"><use href="#i-download"/></svg>Download update</button>'; }
   else if (st.state === 'downloading') { line = `Downloading version ${esc(st.version || '')}… ${st.percent || 0}%<div class="bar upd-bar"><i style="width:${st.percent || 0}%"></i></div>`; btn = '<button class="btn" disabled>Downloading…</button>'; }
+  else if (st.state === 'ready' && st.onLeave) { line = `Version <b>${esc(st.version || '')}</b> is downloaded. It installs by itself when you leave the app; the next start is the new version.`; btn = '<button class="btn" data-act="upd-install">Install now</button>'; }
   else if (st.state === 'ready') { line = `Version <b>${esc(st.version || '')}</b> is ready. ${TV ? 'Android asks before it installs it.' : 'It also installs automatically when you close the app.'}`; btn = `<button class="btn" data-act="upd-install">${TV ? 'Install' : 'Restart and install'}</button>`; }
   else if (st.state === 'error') { line = `Couldn’t update: ${esc(st.message || 'unknown error')}`; btn = '<button class="btn" data-act="upd-check">Try again</button>' + (info.releasesUrl ? ' <button class="btn ghost" data-act="upd-open">Open releases page</button>' : ''); }
   const auto = LS.get('tuner.autoUpdate', true);
@@ -865,12 +926,21 @@ function renderUpdBanner() {
   if (st.state === 'available' && st.manual) { line = `AG Horizon <b>${v}</b> is available.`; btn = '<button class="btn" data-act="upd-open"><svg class="ic"><use href="#i-download"/></svg>Download from GitHub</button>'; }
   else if (st.state === 'available') { line = `AG Horizon <b>${v}</b> is available.`; btn = '<button class="btn" data-act="upd-download"><svg class="ic"><use href="#i-download"/></svg>Download update</button>'; }
   else if (st.state === 'downloading') { line = `Downloading AG Horizon ${v}… ${st.percent || 0}%<div class="bar upd-bar"><i style="width:${st.percent || 0}%"></i></div>`; }
+  else if (st.state === 'ready' && st.onLeave) { line = `AG Horizon <b>${v}</b> is downloaded and installs when you leave the app.`; btn = '<button class="btn" data-act="upd-install">Install now</button>'; }
   else if (st.state === 'ready') { line = `AG Horizon <b>${v}</b> is ready.${TV ? '' : ' It also installs when you close the app.'}`; btn = `<button class="btn" data-act="upd-install">${TV ? 'Install' : 'Restart and install'}</button>`; }
   else if (st.state === 'error' && st.version) { line = `Couldn’t download ${v}: ${esc(st.message || 'unknown error')}`; btn = '<button class="btn" data-act="upd-download">Try again</button>' + (upd.info && upd.info.releasesUrl ? '<button class="btn ghost" data-act="upd-open">Open releases page</button>' : ''); }
-  if (!line || LS.get('tuner.updDismissed', '') === st.state + ':' + st.version) { el.hidden = true; return; }
+  // Settings shows the update itself, with the same buttons: no banner over it as well
+  if (!line || ui.route === 'settings' || LS.get('tuner.updDismissed', '') === st.state + ':' + st.version) { el.hidden = true; return; }
   if (st.version) btn = whatsNewBtn + btn;
+  // TV: the focus stays in the banner as it changes (Download → the progress → Install), on its main button, or on
+  // the banner itself while it has none; drawn again, it fell to the nearest thing left (the Dashboard icon)
+  const had = TV && el.contains(document.activeElement);
   el.innerHTML = `<svg class="ic"><use href="#i-download"/></svg><div class="ub-text">${line}</div>${btn}<button class="icon-btn" data-act="upd-dismiss" title="Dismiss" aria-label="Dismiss"><svg class="ic"><use href="#i-x"/></svg></button>`;
   el.hidden = false;
+  if (had) {
+    el.tabIndex = -1;
+    (el.querySelector('.btn:not([data-act="whats-new"])') || el).focus({ preventScroll: true });
+  }
 }
 $('#updBanner').addEventListener('click', (e) => {
   const a = e.target.closest('[data-act]');
@@ -955,11 +1025,20 @@ function renderSettings() {
   $('#v-settings').innerHTML = `<div class="page set-page"><nav class="set-index" id="setIndex" aria-label="Settings pages"></nav><div class="set-main"><div id="setHead"></div>
     ${pane('Appearance', 'i-sun', 'Theme, palettes and accent colour.', `<section class="set-card">
       <div class="set-row"><div><b>Theme</b><p class="muted">Dark, light, or follow your system.</p></div>${seg('theme', theme, [['system', 'System'], ['dark', 'Dark'], ['light', 'Light']])}</div>
+      <div class="set-row"><div><b>Time format</b><p class="muted">How times show: in the guide, on the Football page, in the player.</p></div>${seg('clock', clock24() ? '24' : '12', [['24', '24-hour (15:00)'], ['12', '12-hour (3:00 PM)']])}</div>
       <div class="set-row"><div><b>Dark palette</b><p class="muted">Used when the app is dark. OLED black suits OLED screens and dark rooms.</p></div>${palSeg('dark')}</div>
       <div class="set-row"><div><b>Light palette</b><p class="muted">Used when the app is light. Channel logos get a dark backdrop so white logos stay visible.</p></div>${palSeg('light')}</div>
       ${TV ? `<div class="set-row"><div><b>Size</b><p class="muted">How large everything is on the TV.</p></div>${seg('tvWidth', String(tv.info.width || 1120), [['1280', 'Small'], ['1120', 'Normal'], ['960', 'Large']])}</div>` : ''}
       <div class="set-row"><div><b>Accent colour</b></div><div class="swatches">${Object.entries(ACCENTS).map(([k, [c]]) => `<button class="swatch${accent === k ? ' on' : ''}" data-set="accent" data-val="${k}" style="--c:${c}" title="${k}" aria-label="${k}"></button>`).join('')}</div></div>
     </section>`)}
+    ${pane('Dashboard', 'i-dashboard', 'What the dashboard shows, and in which order.', `<section class="set-card dash-rows">${dashRows().map((r, i, all) => {
+      const [, name, about] = DASH_ROWS.find(([id]) => id === r.id);
+      return `<div class="set-row"><div><b>${esc(name)}</b>${about ? `<p class="muted">${esc(about)}</p>` : ''}</div>
+        <div class="dash-move"><button class="icon-btn sm up" data-dash-move="${r.id}" data-dir="-1" title="Move up" aria-label="Move ${esc(name)} up"${i ? '' : ' disabled'}><svg class="ic"><use href="#i-chev-down"/></svg></button>
+        <button class="icon-btn sm" data-dash-move="${r.id}" data-dir="1" title="Move down" aria-label="Move ${esc(name)} down"${i < all.length - 1 ? '' : ' disabled'}><svg class="ic"><use href="#i-chev-down"/></svg></button></div>
+        <label class="switch"><input type="checkbox" data-dash-on="${r.id}"${r.on ? ' checked' : ''} aria-label="Show ${esc(name)}"><span></span></label></div>`;
+    }).join('')}</section>`)}
+    ${pane('Football', 'i-football', 'Your teams, your main team, and live football on the dashboard.', fbSettingsHtml())}
     ${pane('Playback', 'i-play', TV ? 'What happens when an episode ends.' : 'Compatibility mode, the next episode, Multi view and mirroring.', `<section class="set-card">
       ${TV ? '' : `<div class="set-row"><div><b>Compatibility mode</b><p class="muted">${state.ffmpeg ? 'ffmpeg found. Streams the player can’t handle are converted on the fly: DTS / AC-3 / E-AC-3 sound to AAC, and the picture to H.264 when needed.' : 'ffmpeg was not found, so unsupported streams can’t be converted.'}</p></div>
         <select data-set="compat">${[['auto', 'Automatic (recommended)'], ['always', 'Always convert'], ['off', 'Off']].map(([v, l]) => `<option value="${v}"${compat === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
@@ -1002,9 +1081,27 @@ $('#v-settings').addEventListener('click', (e) => {
   openSettings(b.dataset.setGo);
   $('#v-settings').scrollTop = 0;
 });
+// Settings › Dashboard: a row moved up or down, or shown or hidden
+$('#v-settings').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-dash-move]');
+  if (!b || b.disabled) return;
+  const rows = dashRows(), i = rows.findIndex((r) => r.id === b.dataset.dashMove), j = i + Number(b.dataset.dir);
+  if (j < 0 || j >= rows.length) return;
+  [rows[i], rows[j]] = [rows[j], rows[i]];
+  LS.set('tuner.dashRows', rows);
+  renderSettings();
+  // the focus stays on the same arrow of the row it moved (a TV's remote keeps moving it)
+  const again = $(`#v-settings [data-dash-move="${b.dataset.dashMove}"][data-dir="${b.dataset.dir}"]`);
+  (again && !again.disabled ? again : $(`#v-settings [data-dash-move="${b.dataset.dashMove}"]:not([disabled])`))?.focus();
+});
+$('#v-settings').addEventListener('change', (e) => {
+  const c = e.target.closest('[data-dash-on]');
+  if (!c) return;
+  LS.set('tuner.dashRows', dashRows().map((r) => (r.id === c.dataset.dashOn ? { ...r, on: c.checked } : r)));
+});
 // "Settings › Playback" in a message becomes a link that opens that page. For text that is already HTML-safe.
 function setLinks(html) {
-  return html.replace(/Settings › (Appearance|Playback|Languages|Downloads|Sync|About &amp; updates)/g,
+  return html.replace(/Settings › (Appearance|Dashboard|Football|Playback|Languages|Downloads|Sync|About &amp; updates)/g,
     (text, page) => `<button class="link set-open" data-set-open="${page}">${text}</button>`);
 }
 document.addEventListener('click', (e) => {

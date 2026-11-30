@@ -8,7 +8,6 @@ import android.graphics.drawable.StateListDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.text.format.DateFormat
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -183,13 +182,14 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
         if (visible) update()
     }
 
-    fun show() {
+    /** focusPlay: playback was just paused, so the focus goes to play/pause (to carry on with OK), not the scrub bar. */
+    fun show(focusPlay: Boolean = false) {
         if (!visible) {
             panel.visibility = View.VISIBLE
             update()
-            (if (!live) seek else btnPlay).requestFocus()
+            (if (!live && !focusPlay) seek else btnPlay).requestFocus()
             onVisible(true)
-        }
+        } else if (focusPlay && !picking) btnPlay.requestFocus()
         hideLater()
     }
 
@@ -287,6 +287,7 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
         val p = player ?: return
         if (p.playWhenReady) p.pause() else p.play()   // not isPlaying: that is false while it buffers, and pause would do nothing
         update()
+        if (!p.playWhenReady && !picking) btnPlay.requestFocus()   // paused from the scrub bar: OK on play/pause carries on
         hideLater()
     }
 
@@ -309,6 +310,12 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
         tracksTitle.text = if (audio) "Audio" else "Subtitles"
         tracksList.removeAllViews()
         var focus: View? = null
+        // Appearance… first: the list of subtitles can be long, and it shouldn't have to be scrolled through to get
+        // to it (the focus still starts on the track that is on)
+        if (!audio && look?.optJSONObject("choices") != null) {   // how they look, as CC › Appearance… on a computer (#29)
+            addItem("Appearance…", false) { appearance() }
+            addLine()
+        }
         if (!audio) {
             val off = list.none { it.selected }
             focus = addItem("Off", off) { choose(type, null) }.takeIf { off }
@@ -316,10 +323,6 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
         for (c in list) {
             val item = addItem(trackName(c.format), c.selected) { choose(type, c) }
             if (c.selected && focus == null) focus = item
-        }
-        if (!audio && look?.optJSONObject("choices") != null) {   // how they look, as CC › Appearance… on a computer (#29)
-            addLine()
-            addItem("Appearance…", false) { appearance() }
         }
         level = 0
         pickingFrom = from
@@ -450,43 +453,68 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
         handler.postDelayed(autoHide, HIDE_MS)
     }
 
-    /** The desktop player's looks, with a focus a TV needs: a light circle behind a button, a ring round play / pause. */
+    /** The desktop player's looks, with a focus a TV needs: the icon in the accent colour, a ring round play / pause. */
     private fun restyle() {
-        for (b in listOf(btnAudio, btnSubs, btnBack, btnFwd)) b.background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), oval(0x40ffffff))
-            addState(intArrayOf(), oval(Color.TRANSPARENT))
+        // the sound, subtitle and skip buttons: no circle behind them; the icon (and the skip's "15") turns the
+        // accent colour with the focus (owner's request)
+        // (set by hand as the focus comes and goes: the views inside the skip buttons don't get the button's focused
+        // state when it is asked for after the layout is built, so a colour list for "focused" never applied there)
+        for (b in listOf(btnAudio, btnSubs, btnBack, btnFwd)) {
+            b.background = null
+            if (android.os.Build.VERSION.SDK_INT >= 26) b.defaultFocusHighlightEnabled = false
+            tintIn(b, if (b.hasFocus()) accent else Color.WHITE)
+            b.setOnFocusChangeListener { v, has -> tintIn(v, if (has) accent else Color.WHITE) }
         }
-        // play / pause: white at rest, the accent colour with the focus (#34), as the desktop player
+        // play / pause: white at rest, the accent colour with the focus (#34), as the desktop player; no ring round it
+        if (android.os.Build.VERSION.SDK_INT >= 26) btnPlay.defaultFocusHighlightEnabled = false
         btnPlay.background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), oval(accent).apply { setStroke(dp(3), Color.WHITE) })
+            addState(intArrayOf(android.R.attr.state_focused), oval(accent))
             addState(intArrayOf(), oval(Color.WHITE))
         }
         btnPlay.imageTintList = ColorStateList(
             arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
             intArrayOf(INK, Color.parseColor("#0b0f19")),
         )
-        // the bar: what has played in white; the dot white, and the accent colour and larger with the focus (#35)
-        seek.progressTintList = ColorStateList.valueOf(Color.WHITE)
+        // the bar: what has played and the dot in white; with the focus both in the accent colour, the dot larger (#35;
+        // owner's request: the whole bar, handle included). Set as the focus comes and goes, like the buttons above.
         seek.thumb = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), oval(accent).apply { setSize(dp(22), dp(22)); setStroke(dp(3), Color.WHITE) })
+            addState(intArrayOf(android.R.attr.state_focused), oval(accent).apply { setSize(dp(22), dp(22)) })
             addState(intArrayOf(), oval(Color.WHITE).apply { setSize(dp(22), dp(22)); setStroke(dp(5), Color.TRANSPARENT) })
         }
+        val barColour = { has: Boolean -> seek.progressTintList = ColorStateList.valueOf(if (has) accent else Color.WHITE) }
+        barColour(seek.hasFocus())
+        seek.setOnFocusChangeListener { _, has -> barColour(has) }
         seek.background = null
+        if (android.os.Build.VERSION.SDK_INT >= 26) seek.defaultFocusHighlightEnabled = false
+        // room for half the dot at each end: at the very start (just paused at 0:00) it was cut off on the left
+        seek.setPadding(dp(12), 0, dp(12), 0)
     }
 
     private fun oval(color: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+
+    /** The icons and text in v (the button, or the views it is made of) in this colour. */
+    private fun tintIn(v: View, color: Int) {
+        when (v) {
+            is android.widget.ImageView -> v.imageTintList = ColorStateList.valueOf(color)
+            is TextView -> v.setTextColor(color)
+            is ViewGroup -> for (i in 0 until v.childCount) tintIn(v.getChildAt(i), color)
+        }
+    }
 
     private fun round(color: Int, radiusDp: Float) = GradientDrawable().apply { setColor(color); cornerRadius = radiusDp * res.displayMetrics.density }
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), res.displayMetrics).toInt()
 
-    private fun clock(ms: Long): String = DateFormat.getTimeFormat(panel.context).format(Date(ms))
+    var clock24 = true   // the pages' Settings › Appearance › Time format
+    private fun clock(ms: Long): String = time(ms, clock24)
 
     companion object {
         private const val HIDE_MS = 5000L
         private const val LIVE_BEHIND_MS = 1500L
         private val LOOK_ROWS = listOf("size" to "Size", "color" to "Text colour", "opacity" to "Background", "pos" to "Height")   // from here on, and whenever paused, LIVE becomes GO LIVE
         private val DEFAULT_ACCENT = Color.parseColor("#ff7a59")
+        /** 15:00, or 3:00 PM: the pages' Time format, not the TV's language (often American on a TV set up in Norwegian). */
+        fun time(ms: Long, h24: Boolean): String = java.text.SimpleDateFormat(if (h24) "HH:mm" else "h:mm a", java.util.Locale.US).format(java.util.Date(ms))
         private val INK = Color.parseColor("#06142b")   // --accent-ink: the play / pause sign on the accent
 
         fun parseColor(css: String): Int? = runCatching { Color.parseColor(css.trim()) }.getOrNull()

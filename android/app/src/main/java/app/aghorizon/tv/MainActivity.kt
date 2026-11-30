@@ -9,6 +9,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.graphics.drawable.Animatable
+import android.widget.ImageView
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -38,6 +41,7 @@ class MainActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
     private var pageLoaded = false
     private var destroyed = false
+    private var splashSince = 0L   // when the rising sun started: the start screen stays until it is up
 
     private val prefs by lazy { getSharedPreferences("tv", Context.MODE_PRIVATE) }
     private val debuggable by lazy { (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
@@ -48,6 +52,7 @@ class MainActivity : Activity() {
         web = findViewById(R.id.web)
         splash = findViewById(R.id.splash)
         splashText = findViewById(R.id.splashText)
+        startSplash()
         updater = Updater(this) { sendToPage("tvUpdate", it) }
         player = PlayerController(this, findViewById(R.id.playerLayer), { sendToPage("tvNative", it) }) { playing ->
             // while the player is up the remote belongs to it, not to the page underneath
@@ -137,14 +142,32 @@ class MainActivity : Activity() {
         }, "wait-for-server").start()
     }
 
+    /** The start screen: the logo's sun rises over the horizon, then the name fades in. "Starting…" shows only when
+     *  starting takes long (an error message shows at once, showSplash). */
+    private fun startSplash() {
+        splashSince = SystemClock.uptimeMillis()
+        (findViewById<ImageView>(R.id.splashLogo).drawable as? Animatable)?.start()
+        findViewById<View>(R.id.splashName).animate().alpha(1f).setStartDelay(900).setDuration(500).start()
+        ui.postDelayed({ if (splash.visibility == View.VISIBLE) splashText.visibility = View.VISIBLE }, SPLASH_WORDS_MS)
+    }
+
     private fun showSplash(text: String) {
+        splash.animate().cancel()
+        splash.alpha = 1f
         splashText.text = text
+        if (text != getString(R.string.starting)) splashText.visibility = View.VISIBLE   // a problem: say it at once
         splash.visibility = View.VISIBLE
     }
 
     private fun hideSplash() {
         if (!pageLoaded || splash.visibility != View.VISIBLE) return
-        splash.visibility = View.GONE
+        val left = SPLASH_MIN_MS - (SystemClock.uptimeMillis() - splashSince)
+        if (left > 0) { ui.postDelayed({ hideSplash() }, left); return }   // let the sun finish rising
+        splash.animate().alpha(0f).setDuration(350).withEndAction {
+            if (!pageLoaded) return@withEndAction   // shown again meanwhile (showSplash)
+            splash.visibility = View.GONE
+            splash.alpha = 1f
+        }.start()
         if (!player.visible) web.requestFocus()
     }
 
@@ -157,6 +180,8 @@ class MainActivity : Activity() {
 
     /* ───────────────────────────────── the remote ───────────────────────────────── */
 
+    private var okLongSent = false
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (player.visible) return player.onKey(event) || super.dispatchKeyEvent(event)
         when (event.keyCode) {
@@ -167,6 +192,18 @@ class MainActivity : Activity() {
                     else web.evaluateJavascript("window.tvBack?window.tvBack():false") { handled -> if (handled != "true") finish() }
                 }
                 return true
+            }
+            // OK held: the page opens the menu of what has the focus (a card's, an episode's). The page times it too,
+            // but the WebView doesn't always pass the held key on; the repeats themselves stay here.
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) {
+                    if (!okLongSent && pageLoaded && event.eventTime - event.downTime >= 550) {
+                        okLongSent = true
+                        web.evaluateJavascript("window.tvLongPress&&window.tvLongPress()", null)
+                    }
+                    return true
+                }
+                if (event.action == KeyEvent.ACTION_DOWN) okLongSent = false
             }
             KeyEvent.KEYCODE_MENU -> {
                 if (event.action == KeyEvent.ACTION_UP && pageLoaded) web.evaluateJavascript("window.tvMenu&&window.tvMenu()", null)
@@ -182,6 +219,7 @@ class MainActivity : Activity() {
         super.onResume()
         web.onResume()
         if (!player.visible) web.requestFocus()
+        updater.resumed()
     }
 
     override fun onPause() {
@@ -191,6 +229,9 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         player.close()   // Home, or another app on top: a TV app stops playing when it leaves the screen
+        // a downloaded update that Android lets this app install by itself: now, while nobody is using it (the next
+        // start is the new version)
+        if (updater.installOnLeave) updater.install()
         super.onStop()
     }
 
@@ -253,9 +294,17 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun updateDownload(url: String) { updater.download(url) }
 
-        /** …and open Android's installer with it. False when that can't be done. */
+        /** …and install it now (silently, or after Android's "Update?"). False when that can't be done. */
         @JavascriptInterface
         fun updateInstall(): Boolean = updater.install()
+
+        /** Whether Android lets the app update itself without asking (Android 12+, once it installed itself). */
+        @JavascriptInterface
+        fun updateSilent(): Boolean = updater.canSilent()
+
+        /** Install the downloaded update when the person leaves the app. */
+        @JavascriptInterface
+        fun updateOnLeave(on: Boolean) { updater.installOnLeave = on }
 
         /** Back on the first page: leave the app. */
         @JavascriptInterface
@@ -263,6 +312,8 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val SPLASH_MIN_MS = 1500L     // the sun is up (drawable/logo_rise_anim.xml: 380 + 1000 ms)
+        private const val SPLASH_WORDS_MS = 5000L   // after this long, the start screen also says "Starting…"
         private const val TAG = "AGHorizon"
         private const val WEB_TAG = "AGHorizonWeb"
         private const val CSS_WIDTH = 1120

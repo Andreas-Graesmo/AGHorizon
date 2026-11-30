@@ -129,6 +129,34 @@ test('something removed on one computer is removed on the others, and can come b
   assert.deepStrictEqual(S.applyRecs(db, empty(), A.pidOf, A.pkOf).favs, ['aaa:5']);
 });
 
+test("a show removed from Recently viewed goes with all its episodes, also those this computer didn't have any more", () => {
+  const db = newDb();
+  const ep = (n, ts) => ({ ...snapOf('aaa', `e${n}`), kind: 'episode', seriesUid: 'aaa:s9', ts });
+  S.mergeRecs(db, S.exportLocal({ ...empty(), recent: [ep(1, 10), ep(2, 20), ep(3, 30), { ...snapOf('aaa', 'm1'), ts: 25 }] }, A.pkOf));
+  // this computer only had episode 3 left (the rest fell out of its 60), and removes the show at 40
+  assert.strictEqual(S.markShowsRemoved(db, [{ uid: 'aaa:s9', ts: 40 }], A.pkOf, 50), true);
+  assert.deepStrictEqual(['r|K1|e1', 'r|K1|e2', 'r|K1|e3'].map((k) => !!db.recs[k].del), [true, true, true]);
+  assert.ok(!db.recs['r|K1|m1'].del, 'other things stay');
+  assert.deepStrictEqual(S.applyRecs(db, empty(), A.pidOf, A.pkOf).recent.map((r) => r.uid), ['aaa:m1']);
+  // an episode watched after the removal stays
+  const db2 = newDb();
+  S.mergeRecs(db2, S.exportLocal({ ...empty(), recent: [ep(4, 60)] }, A.pkOf));
+  S.markShowsRemoved(db2, [{ uid: 'aaa:s9', ts: 40 }], A.pkOf, 70);
+  assert.ok(!db2.recs['r|K1|e4'].del);
+});
+
+test("the Football page's teams go to every computer, whatever its playlists, and so does removing one", () => {
+  const db = newDb();
+  const a = { ...empty(), fbTeams: [{ id: 'man-utd', ts: 10 }, { id: 'brann', ts: 20 }] };
+  S.mergeRecs(db, S.exportLocal(a, A.pkOf));
+  const known = Object.keys(S.exportLocal(a, A.pkOf));
+  // B, with no playlists in common, gets them, in the order they were picked
+  assert.deepStrictEqual(S.applyRecs(db, empty(), {}, {}).fbTeams.map((t) => t.id), ['man-utd', 'brann']);
+  // A removes Brann: gone on B too
+  S.markRemoved(db, known, S.exportLocal({ ...empty(), fbTeams: [{ id: 'man-utd', ts: 10 }] }, A.pkOf), new Set(), 50);
+  assert.deepStrictEqual(S.applyRecs(db, empty(), {}, {}).fbTeams.map((t) => t.id), ['man-utd']);
+});
+
 test('removing a playlist does not remove its history on the other computers', () => {
   const db = newDb();
   const a = { ...empty(), recent: [{ ...snapOf('aaa', 'm1'), ts: 10 }] };

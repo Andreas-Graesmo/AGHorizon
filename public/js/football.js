@@ -1,0 +1,341 @@
+'use strict';
+/* AG Horizon – the Football page: your teams' matches, from the TV guide and the channel names (football-core.js
+   finds them), each team on its own; a search for any team or match; and picking the teams. The rail's ball icon. */
+
+const fb = { q: '', picking: false };
+const fbTeamsChosen = () => LS.get('tuner.fbTeams', []).map((id) => FB_TEAMS.find((t) => t.id === id)).filter(Boolean);
+function fbToggleTeam(id) {
+  const ids = LS.get('tuner.fbTeams', []);
+  // when each was picked: sync keeps the newest choice and the order (sync.js)
+  if (!ids.includes(id)) LS.set('tuner.fbTeamsAt', { ...LS.get('tuner.fbTeamsAt', {}), [id]: Date.now() });
+  LS.set('tuner.fbTeams', ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+  fbTeamsChanged(`[data-fb-team="${id}"]`);
+}
+// The teams changed: the page that shows them again, the remote still on what it pressed
+function fbTeamsChanged(sel) {
+  if (ui.route === 'settings') renderSettings(); else if (ui.route === 'football') renderFootball();
+  if (sel) $(`#v-${ui.route} ${sel}`)?.focus();
+}
+// Your main team (Settings › Football): what the Football page opens on, and the dashboard's team. The first picked
+// until one is chosen.
+function fbMainTeam() {
+  const teams = fbTeamsChosen();
+  return teams.find((t) => t.id === LS.get('tuner.fbMain', '')) || teams[0] || null;
+}
+
+// The live channels of every playlist that has loaded; the current one is loaded, with its guide, if it hasn't been.
+function fbChannels() {
+  const pid = curPid();
+  const p = pid && playlistById(pid);
+  if (p && !state.cache[p.id] && !fb.loading) {
+    fb.loading = true;
+    loadPlaylist(p).catch(() => {}).finally(() => { fb.loading = false; if (ui.route === 'football') renderFootball(); });
+  }
+  if (p && state.cache[p.id] && !state.epg[p.id] && !state.epgState[p.id]) loadEpg(p);
+  const out = [];
+  for (const pl of state.playlists) { const info = state.cache[pl.id]; if (info && info.channels) out.push(...info.channels); }
+  return out;
+}
+// The guide and channel names, ready to search: built again when a playlist or its guide changes, a few hundred
+// channels at a time with a pause between (100: a TV does them in well under a tenth of a second), so the page (and a TV's remote) stays responsive while it builds.
+function fbIndex() {
+  const chans = fbChannels();
+  const key = state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
+  if (fb.index && fb.index.key === key) return fb.index.done ? fb.index.data : null;
+  if (fb.index && fb.index.key !== key && fb.index.job) clearTimeout(fb.index.job);
+  const job = { key, data: fbNewIndex(), done: false, job: 0 };
+  fb.index = job;
+  const now = Date.now();
+  let i = 0;
+  const step = () => {
+    if (fb.index !== job) return;
+    const end = Math.min(chans.length, i + 100);
+    for (; i < end; i++) fbIndexAdd(job.data, chans[i], (ch) => programmesFor(ch), now);
+    if (i < chans.length) { job.job = setTimeout(step, 0); return; }
+    job.done = true;
+    if (ui.route === 'football') fbRefresh();
+    else fbDashRefresh();
+  };
+  step();
+  return job.done ? job.data : null;
+}
+// Each team's real matches from TheSportsDB (/api/fixtures), which tell a match from last weekend's replay: kept 6 hours
+// (here and across restarts), a failed lookup 10 minutes. TheSportsDB's name for a team, where it differs from ours:
+const FB_TSDB_NAMES = { brighton: 'Brighton and Hove Albion', athletic: 'Athletic Bilbao', inter: 'Inter Milan', psg: 'Paris SG', atletico: 'Atletico Madrid' };
+const fbFold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ø/g, 'o').replace(/Ø/g, 'O').replace(/æ/g, 'ae').replace(/å/g, 'a');
+fb.fx = LS.get('tuner.fbFixtures', {});
+function fbFixtures(team) {
+  const c = fb.fx[team.id];
+  if (c && Date.now() - c.t < (c.v ? 6 * 3600e3 : c.miss ? 864e5 : 10 * 60e3)) return c.v;
+  if (c && c.busy) return c.v || null;
+  fb.fx[team.id] = { ...(c || {}), busy: true, t: c ? c.t : 0 };
+  const names = [...new Set([FB_TSDB_NAMES[team.id], team.name, fbFold(team.name)].filter(Boolean))];
+  (async () => {
+    let v = null, miss = true;
+    for (const n of names) {
+      const r = await fetch(`/api/fixtures?q=${enc(n)}`).catch(() => null);
+      if (r && r.ok) { v = await r.json().catch(() => null); if (v) break; }
+      if (!r || r.status !== 404) { miss = false; break; }   // TheSportsDB is down: not "no such team"; try again soon
+    }
+    fb.fx[team.id] = { t: Date.now(), v, miss: !v && miss };
+    const keep = {};
+    for (const [id, x] of Object.entries(fb.fx)) if (x.v || x.miss) keep[id] = { t: x.t, v: x.v, miss: x.miss };
+    LS.set('tuner.fbFixtures', keep);
+    if (ui.route === 'football' && v) fbRefresh();
+    else if (v) fbDashRefresh();
+  })();
+  return (c && c.v) || null;
+}
+const fbVs = (f) => `${f.home} – ${f.away}`;
+function fbFixtureLine(team) {
+  const fx = fbFixtures(team);
+  if (!fx) return '';
+  const { next, last } = fbNextLast([...fx.next, ...fx.last], Date.now());
+  const part = (label, f, extra) => f ? `<span><b>${label}</b> ${esc(fbVs(f))}${extra}<small class="muted"> · ${esc(f.league)}</small></span>` : '';
+  const html = part(next && next.at <= Date.now() ? 'Now:' : 'Next:', next, next ? ` <span class="muted">${esc(fbWhen(next.at))}</span>` : '') + part('Last:', last, last ? ` <b class="fb-score">${esc(last.score)}</b>` : '');
+  return html ? `<div class="fb-fx">${html}</div>` : '';
+}
+
+const fbRefresh = () => { if ($('#fbBody')) $('#fbBody').innerHTML = fbBody(); };
+
+const fbGuideState = () => {
+  const pid = curPid();
+  return fb.loading ? 'loading' : String((pid && state.epgState[pid]) || '');
+};
+
+function fbWhen(ms) {
+  const d = new Date(ms), today = new Date();
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(d) - day(today)) / 86400e3);
+  const label = diff === 0 ? '' : diff === 1 ? 'Tomorrow ' : d.toLocaleDateString([], { weekday: 'short' }) + ' ';
+  return label + fmtTime(ms);
+}
+
+const FB_MAX_CHANNELS = 6;
+fb.open = new Set();   // the rows whose channels all show ("+16 more" pressed)
+const fbRowKey = (r) => `${r.p[0]}|${r.p[2]}`;
+function fbRow(r, now, replay = false) {
+  const live = r.p[0] <= now && !replay;
+  const open = fb.open.has(fbRowKey(r));
+  // a match from the fixture list: its English name and competition, and an English description if a channel has one
+  const title = r.fx ? `${r.fx.home} – ${r.fx.away}` : r.p[2] || '';
+  const about = r.fx ? fbEnglishText(r.texts) : r.p[3];
+  const chs = (open ? r.chs : r.chs.slice(0, FB_MAX_CHANNELS)).map((ch) => `<button class="chip-btn fb-ch" data-fb-play="${esc(ch.uid)}" title="Watch on ${esc(ch.name)}">${esc(ch.name)}</button>`).join('');
+  const more = r.chs.length <= FB_MAX_CHANNELS ? ''
+    : `<button class="chip-btn ghost fb-more" data-fb-more="${esc(fbRowKey(r))}">${open ? 'Fewer' : `+${r.chs.length - FB_MAX_CHANNELS} more`}</button>`;
+  const pct = live ? Math.max(0, Math.min(100, ((now - r.p[0]) / (r.p[1] - r.p[0])) * 100)) : 0;
+  return `<div class="fb-row${live ? ' live' : ''}${replay ? ' replay' : ''}">
+    <div class="fb-when">${live ? '<span class="live-badge"><i></i>LIVE</span>' : esc(fbWhen(r.p[0]))}<small>${esc(fmtTime(r.p[0]))} – ${esc(fmtTime(r.p[1]))}</small>${live ? `<div class="bar"><i style="width:${pct.toFixed(0)}%"></i></div>` : ''}</div>
+    <div class="fb-what"><b>${esc(title)}</b>${r.fx ? `<span class="fb-ok" title="Kick-off ${esc(fbWhen(r.fx.at))}: ${esc(fbVs(r.fx))}">✓ ${esc(r.fx.league || 'Match')}</span>` : ''}${about ? `<p class="muted">${esc(String(about).slice(0, 160))}</p>` : ''}</div>
+    <div class="fb-chs">${chs}${more}</div></div>`;
+}
+
+// What the guide and the channel names have for a test (a team, or a text): now, later, and channels named after it.
+function fbResults(test, emptyText, all = false, team = null) {
+  const now = Date.now();
+  const index = fbIndex();
+  if (!index) return '<p class="muted fb-none">Searching the TV guide…</p>';
+  const r = fbSearchIndex(test, index, now, all);
+  const rows = fbGroup([...r.now, ...r.later]);
+  const fx = team && fbFixtures(team);
+  const split = team ? fbSplitTeam(rows, team, fx ? [...fx.next, ...fx.last] : null) : fbSplitReplays(rows);
+  const nowRows = split.main.filter((x) => x.p[0] <= now), later = split.main.filter((x) => x.p[0] > now).slice(0, 30);
+  const replays = split.replays.sort((a, b) => a.p[0] - b.p[0]).slice(0, 30);
+  const named = r.channels.filter((ch) => !r.now.some((h) => h.ch === ch) && !r.later.some((h) => h.ch === ch)).slice(0, 24);
+  if (!nowRows.length && !later.length && !named.length && !replays.length) {
+    const g = fbGuideState();
+    const why = g === 'loading' ? 'Loading the TV guide…' : g === 'none' ? 'This playlist has no TV guide, so only channel names are searched.' : g.startsWith('error') ? `The TV guide could not be loaded (${esc(g.slice(7))}): only channel names are searched.` : '';
+    return `<p class="muted fb-none">${emptyText}${why ? ` ${why}` : ''}</p>`;
+  }
+  // the channels named after a match first (owner's request), then the matches; replays and highlights last
+  return `${named.length ? `<h4 class="fb-sub">Channels</h4><div class="fb-chs wrap">${named.map((ch) => `<button class="chip-btn fb-ch" data-fb-play="${esc(ch.uid)}">${esc(ch.name)}</button>`).join('')}</div>` : ''}
+    ${nowRows.length ? `<h4 class="fb-sub">On now</h4><div class="fb-list">${nowRows.map((x) => fbRow(x, now)).join('')}</div>` : ''}
+    ${later.length ? `<h4 class="fb-sub">Coming up</h4><div class="fb-list">${later.map((x) => fbRow(x, now)).join('')}</div>` : ''}
+    ${replays.length ? `<h4 class="fb-sub">Replays, highlights and shows</h4><div class="fb-list fb-replays">${replays.map((x) => fbRow(x, now, true)).join('')}</div>` : ''}`;
+}
+
+// Settings › Football: your main team, what the dashboard shows, and every team to pick from
+function fbSettingsHtml() {
+  const teams = fbTeamsChosen(), main = fbMainTeam();
+  const dashAll = LS.get('tuner.fbDash', 'main') === 'all';
+  const seg = `<div class="seg">${[['main', 'Main team'], ['all', 'All your teams']].map(([v, l]) => `<button data-fb-dash="${v}" class="${(dashAll ? 'all' : 'main') === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  return `<section class="set-card">
+      <div class="set-row"><div><b>Main team</b><p class="muted">The Football page opens on it.</p></div>${teams.length
+        ? `<select data-fb-main aria-label="Main team">${teams.map((t) => `<option value="${t.id}"${t === main ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`
+        : '<span class="muted">Pick your teams below first.</span>'}</div>
+      <div class="set-row"><div><b>Live football on the dashboard</b><p class="muted">Whose matches the dashboard’s “Live football” row shows while they are on. Show, hide or move the row in Settings › Dashboard.</p></div>${seg}</div>
+    </section>
+    <h3 class="set-sec">Your teams</h3>${fbPicker()}`;
+}
+
+function fbPicker() {
+  const chosen = new Set(LS.get('tuner.fbTeams', []));
+  return `<section class="set-card fb-picker"><p class="muted">Pick as many as you like. On the Football page, choose which one shows; “All live now” shows every one that is playing.</p>
+    ${FB_LEAGUES.map((lg) => `<h4 class="fb-sub">${esc(lg)}</h4><div class="fb-chs wrap">${FB_TEAMS.filter((t) => t.league === lg).map((t) =>
+      `<button class="chip-btn${chosen.has(t.id) ? ' on' : ''}" data-fb-team="${t.id}">${chosen.has(t.id) ? '✓ ' : ''}${esc(t.name)}</button>`).join('')}</div>`).join('')}</section>`;
+}
+
+function fbSearchHtml() {
+  const q = fb.q.trim();
+  if (!q) return '';
+  const teams = fbFindTeams(q).slice(0, 6);
+  const chosen = new Set(LS.get('tuner.fbTeams', []));
+  const t = teams[0];
+  // a team's name: all its names; anything else: the words, anywhere in a title, a description or a channel's name
+  const test = t ? (doc) => fbMatchDoc(t, doc) : fbText(q);
+  const add = teams.length ? `<div class="fb-chs wrap">${teams.map((x) => chosen.has(x.id) ? '' : `<button class="chip-btn" data-fb-team="${x.id}">＋ Add ${esc(x.name)}</button>`).join('')}</div>` : '';
+  return `<section class="sec fb-team"><div class="rail-head"><h3>${t ? esc(t.name) : `“${esc(q)}”`}</h3>${t ? `<span class="muted">${esc(t.league)}</span>` : ''}</div>
+    ${t ? fbFixtureLine(t) : ''}${add}${fbResults(test, `Nothing for ${esc(t ? t.name : q)} in the TV guide or the channel names right now.`, !t, t)}</section>`;
+}
+
+// With several teams, one shows at a time, picked at the top of the page; the one picked last is remembered.
+const fbAllLive = () => LS.get('tuner.fbTeam', '') === '*';
+function fbShownTeams(teams) {
+  if (teams.length < 2) return teams;
+  const id = LS.get('tuner.fbTeam', '');
+  return [teams.find((t) => t.id === id) || fbMainTeam()];
+}
+function fbTeamPick(teams, shown) {
+  if (teams.length < 2) return '';
+  const all = fbAllLive();
+  return `<div class="fb-pick"><span class="muted">Team</span><select id="fbPick" aria-label="Team shown">${teams.map((t) =>
+    `<option value="${t.id}"${t === shown && !all ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}${all ? '<option value="*" selected hidden>All teams, live now</option>' : ''}</select>
+    <button class="chip-btn${all ? ' on' : ''}" data-fb-act="all-live" aria-pressed="${all}"><span class="live-dot"></span>All live now</button></div>`;
+}
+
+function fbBody() {
+  const teams = fbTeamsChosen();
+  if (!teams.length) return fbSearchHtml() + (fb.q.trim() ? '' : `<div class="hint-card fb-start"><b>Pick your teams</b><p class="muted">Choose the teams you follow, and their matches show here: what’s on now, what’s coming up, and the channels showing them.</p><button class="btn" data-fb-act="teams">Pick your teams</button></div>`);
+  const shown = fbShownTeams(teams);
+  if (teams.length > 1 && fbAllLive()) return fbSearchHtml() + fbTeamPick(teams, null) + fbAllLiveHtml(teams);
+  return fbSearchHtml() + fbTeamPick(teams, shown[0]) + shown.map((t) => `<section class="sec fb-team" data-team="${t.id}">
+      <div class="rail-head"><h3>${esc(t.name)}</h3><span class="muted">${esc(t.league)}</span><div class="grow"></div>
+        <button class="icon-btn sm" data-fb-team="${t.id}" title="Remove ${esc(t.name)}" aria-label="Remove ${esc(t.name)}"><svg class="ic"><use href="#i-x"/></svg></button></div>
+      ${fbFixtureLine(t)}
+      ${fbResults((doc) => fbMatchDoc(t, doc), `No ${esc(t.name)} match in the TV guide or the channel names right now. The guide covers about the next day and a half.`, false, t)}</section>`).join('');
+}
+
+// Every one of your teams' matches that is on now, together
+function fbAllLiveHtml(teams) {
+  const index = fbIndex();
+  if (!index) return '<p class="muted fb-none">Searching the TV guide…</p>';
+  const now = Date.now();
+  const rows = fbLiveRows(teams);
+  return `<section class="sec fb-team"><div class="rail-head"><h3>Live now</h3><span class="muted">${esc(teams.map((t) => t.name).join(', '))}</span></div>
+    ${rows.length ? `<div class="fb-list">${rows.map((r) => fbRow(r, now)).join('')}</div>` : '<p class="muted fb-none">None of your teams is playing right now.</p>'}</section>`;
+}
+
+function renderFootball() {
+  const el = $('#v-football');
+  if (!$('#fbBody', el)) {
+    el.innerHTML = `<div class="page">${pageHead('Football', 'Your teams’ matches, from the TV guide and the channel names', '<button class="btn ghost" data-fb-act="teams">Your teams</button>')}
+      <label class="fb-search"><svg class="ic"><use href="#i-search"/></svg><input id="fbInput" type="search" placeholder="Search a team or a match, e.g. Man Utd, mufc, Brann – Molde" spellcheck="false" autocomplete="off"></label>
+      <div id="fbBody"></div></div>`;
+  }
+  $('#fbInput').value = fb.q;
+  $('#fbBody').innerHTML = fbBody();   // only the results: the search box keeps its focus and caret
+}
+
+$('#v-football').addEventListener('input', (e) => {
+  if (e.target.id !== 'fbInput') return;
+  fb.q = e.target.value;
+  clearTimeout(fb.t);
+  fb.t = setTimeout(fbRefresh, 250);
+});
+$('#v-football').addEventListener('change', (e) => {
+  if (e.target.id !== 'fbPick') return;
+  LS.set('tuner.fbTeam', e.target.value);
+  LS.set('tuner.fbTeamLast', e.target.value);
+  fbRefresh();
+  $('#fbPick')?.focus();   // the page was drawn again: the remote stays on the picker
+});
+$('#v-football').addEventListener('click', (e) => {
+  const play = e.target.closest('[data-fb-play]');
+  if (play) {
+    const ch = (fb.index && fb.index.data.chans.find((c) => c.ch.uid === play.dataset.fbPlay) || {}).ch;
+    if (ch) playChannel(ch);
+    return;
+  }
+  const more = e.target.closest('[data-fb-more]');
+  if (more) {
+    const k = more.dataset.fbMore;
+    if (fb.open.has(k)) fb.open.delete(k); else fb.open.add(k);
+    fbRefresh();
+    // the remote stays on the button ("Fewer" now, at the end of the list)
+    $(`#v-football [data-fb-more="${CSS.escape(k)}"]`)?.focus();
+    return;
+  }
+  const team = e.target.closest('[data-fb-team]');
+  if (team) { fbToggleTeam(team.dataset.fbTeam); return; }
+  const act = e.target.closest('[data-fb-act]');
+  if (act && act.dataset.fbAct === 'all-live') {
+    // on: every team's live match; off: back to the team picked before
+    if (!fbAllLive()) LS.set('tuner.fbTeamLast', LS.get('tuner.fbTeam', ''));
+    LS.set('tuner.fbTeam', fbAllLive() ? LS.get('tuner.fbTeamLast', '') : '*');
+    fbRefresh();
+    $('#v-football [data-fb-act="all-live"]')?.focus();
+    return;
+  }
+  // Your teams: Settings › Football (Back comes back here)
+  if (act && act.dataset.fbAct === 'teams') openSettings('Football');
+});
+/* ── The dashboard's "Live football" row: your teams' matches that are on now, with the channels showing them.
+   Never holds the dashboard up: it is worked out after the dashboard shows (the guide searched a few hundred channels
+   at a time, the fixtures fetched in the background), and only when you have teams and the row is on. */
+fb.dash = '';
+function fbDashLive() {
+  const all = LS.get('tuner.fbDash', 'main') === 'all';
+  const teams = all ? fbTeamsChosen() : [fbMainTeam()].filter(Boolean);
+  if (!teams.length || !dashOn('football')) return [];
+  return fbLiveRows(teams);
+}
+// your teams' matches on now, one row each (with its team), from the guide and the fixtures
+function fbLiveRows(teams) {
+  const index = fbIndex();
+  if (!index) return [];
+  const now = Date.now(), out = [];
+  for (const t of teams) {
+    const r = fbSearchIndex((doc) => fbMatchDoc(t, doc), index, now);
+    const fx = fbFixtures(t);
+    const live = fbSplitTeam(fbGroup(r.now), t, fx ? [...fx.next, ...fx.last] : null).main.filter((x) => x.p[0] <= now && x.p[1] > now);
+    for (const m of live) if (!out.some((o) => o.p === m.p || o.chs.some((c) => m.chs.includes(c)))) out.push({ ...m, team: t });
+  }
+  return out;
+}
+function fbDashHtml() {
+  if (!fb.dashReady) return fb.dash;
+  const rows = fbDashLive();
+  fb.dash = rows.map((m) => dashRail(`Live football · ${m.fx ? `${m.fx.home} – ${m.fx.away}` : m.p[2] || m.team.name}`, m.chs, chanCard)).join('');
+  return fb.dash;
+}
+// the row again, in place; not while the remote is on it, unless the matches themselves changed
+function fbDashRefresh() {
+  const slot = $('#dashFb');
+  if (ui.route !== 'dashboard' || !slot) return;
+  const before = fb.dash;
+  const html = fbDashHtml();
+  if (html === slot.innerHTML || (slot.contains(document.activeElement) && html.replace(/style="width:\d+%"/g, '') === before.replace(/style="width:\d+%"/g, ''))) return;
+  slot.innerHTML = html;
+}
+// a few seconds after the app starts, so starting isn't any slower
+setTimeout(() => { fb.dashReady = true; fbDashRefresh(); }, 4000);
+
+// the guide arrived, or the minute changed: what is on now moves on
+setInterval(() => {
+  if (ui.route === 'football' && document.activeElement !== $('#fbInput')) renderFootball();
+  else if (ui.route === 'dashboard') fbDashRefresh();
+}, 60e3);
+
+// Settings › Football: a team picked or removed, the main team, the dashboard's choice
+$('#v-settings').addEventListener('click', (e) => {
+  const team = e.target.closest('[data-fb-team]');
+  if (team) { fbToggleTeam(team.dataset.fbTeam); return; }
+  const d = e.target.closest('[data-fb-dash]');
+  if (d) { LS.set('tuner.fbDash', d.dataset.fbDash); fb.dash = ''; renderSettings(); $(`#v-settings [data-fb-dash="${d.dataset.fbDash}"]`)?.focus(); }
+});
+$('#v-settings').addEventListener('change', (e) => {
+  if (!e.target.matches('[data-fb-main]')) return;
+  LS.set('tuner.fbMain', e.target.value);
+  LS.set('tuner.fbTeam', '');   // the Football page opens on it
+  fb.dash = '';
+});
