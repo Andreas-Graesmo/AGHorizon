@@ -1005,6 +1005,8 @@ html.tv .dt-cast .cast-row { padding-top: 6px; padding-left: 6px; margin-left: -
 html.tv .dt-cast .cast:focus b { color: var(--accent); }
 /* a search box: its own border shows the focus of the text field in it (a button in it, like the scope chip, has its own) */
 html.tv :is(.top-search, .cat-search, .sw-search, .pal-in, .fb-search) input:focus { outline: none; }
+/* a list or a text field: its accent border is the focus (the ring as well made two) */
+html.tv select:focus, html.tv textarea:focus, html.tv input:not([type=checkbox]):not([type=radio]):not([type=range]):focus { outline: none; }
 html.tv .sw-search { border-color: var(--line); }
 html.tv .sw-search:has(input:focus) { border-color: var(--accent); }
 /* keys of a computer keyboard: no use with a remote */
