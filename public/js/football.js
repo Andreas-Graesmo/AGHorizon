@@ -352,7 +352,6 @@ const FB_SCHED_LEAGUES = [['mine', 'Your teams'], ['4328', 'Premier League'], ['
 fb.sched = { day: 0, cache: new Map() };
 const fbSchedLeague = () => LS.get('tuner.fbSchedLeague', fbTeamsChosen().length ? 'mine' : '4328');
 const fbDayStart = (n) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime(); };
-const fbUtcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 function fbSchedDialog() {
   let dlg = $('#fbSchedDlg');
@@ -393,7 +392,9 @@ function fbSchedOpen() {
   $('#fbSchedLeague')?.focus();
 }
 
-// A league's matches on one of the days (local): TheSportsDB's days are UTC, so the one or two that it spans
+// A league's matches on one of the days: TheSportsDB's day of that date (one request; its days are UTC, close enough
+// here: a match just after midnight may show on the day before)
+const fbLocalDate = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function fbSchedEvents(league, day) {
   const from = fbDayStart(day), to = fbDayStart(day + 1);
   const key = `${league}|${from}`;
@@ -403,14 +404,12 @@ function fbSchedEvents(league, day) {
     if (league === 'mine') {
       for (const t of fbTeamsChosen()) { const fx = await fbFixturesReady(t); if (fx) all.push(...fx.next, ...fx.last); }
     } else {
-      for (const d of [...new Set([fbUtcDay(from), fbUtcDay(to - 1)])]) {
-        const r = await fetch(`/api/schedule?league=${league}&d=${d}`);
-        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
-        all.push(...(await r.json()).events);
-      }
+      const r = await fetch(`/api/schedule?league=${league}&d=${fbLocalDate(from)}`);
+      if (!r.ok) { const e = new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`); e.busy = r.status === 503; throw e; }
+      all = (await r.json()).events;
     }
     const seen = new Set();
-    return all.filter((e) => e.at >= from && e.at < to && !seen.has(`${e.home}|${e.away}|${e.at}`) && seen.add(`${e.home}|${e.away}|${e.at}`)).sort((a, b) => a.at - b.at);
+    return all.filter((e) => (league !== 'mine' || (e.at >= from && e.at < to)) && !seen.has(`${e.home}|${e.away}|${e.at}`) && seen.add(`${e.home}|${e.away}|${e.at}`)).sort((a, b) => a.at - b.at);
   })();
   job.catch(() => fb.sched.cache.delete(key));   // a failure is asked again next time
   fb.sched.cache.set(key, job);
@@ -454,7 +453,16 @@ async function fbSchedRender() {
   const list = dlg.querySelector('.fb-sched-list');
   list.innerHTML = '<p class="muted fb-none">Loading the schedule…</p>';
   let evs;
-  try { evs = await fbSchedEvents(league, day); } catch (e) { if (fbSchedLeague() === league && fb.sched.day === day) list.innerHTML = `<p class="muted fb-none">The schedule could not be loaded (${esc(e.message)}).</p>`; return; }
+  try { evs = await fbSchedEvents(league, day); } catch (e) {
+    if (fbSchedLeague() !== league || fb.sched.day !== day) return;
+    if (e.busy) {
+      // TheSportsDB's free key: too many requests this minute. Asked again by itself while the same choice shows.
+      list.innerHTML = '<p class="muted fb-none">TheSportsDB is busy right now. Trying again in a moment…</p>';
+      clearTimeout(fb.sched.retry);
+      fb.sched.retry = setTimeout(() => { if (dlg.open && fbSchedLeague() === league && fb.sched.day === day) fbSchedRender(); }, 20000);
+    } else list.innerHTML = `<p class="muted fb-none">The schedule could not be loaded (${esc(e.message)}).</p>`;
+    return;
+  }
   if (fbSchedLeague() !== league || fb.sched.day !== day) return;   // another choice was made meanwhile
   if (!evs.length) { list.innerHTML = `<p class="muted fb-none">${league === 'mine' ? (fbTeamsChosen().length ? 'None of your teams plays that day.' : 'Pick your teams in Settings › Football.') : 'No matches that day.'}</p>`; return; }
   const now = Date.now(), index = fbIndex();
