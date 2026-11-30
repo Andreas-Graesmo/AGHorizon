@@ -318,7 +318,7 @@ document.addEventListener('click', (e) => {
   if (!it) return;
   if (e.target.closest('[data-fav]')) { toggleFavItem(it); return; }
   if (e.target.closest('[data-multi]')) { mvAdd(it); return; }
-  if (e.target.closest('[data-remove]')) { removeRecent(it.uid); return; }
+  if (e.target.closest('[data-remove]')) { removeRecent(it.uid, card); return; }
   openItem(it);
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('card')) e.target.click(); });
@@ -343,7 +343,7 @@ function cardMenuItems(it, host) {
   const favIt = kind === 'episode' ? playerFavItem(it) : it;   // an episode's heart is its series'
   const fav = state.favs.has(favIt.uid);
   items.push({ label: fav ? 'Remove from favorites' : 'Add to favorites', icon: fav ? 'i-heart-fill' : 'i-heart', run: () => toggleFavItem(favIt) });
-  if (host && host.closest('#v-recent, [data-history]')) items.push({ sep: true }, { label: 'Remove from history', icon: 'i-x', danger: true, run: () => removeRecent(it.uid) });
+  if (host && host.closest('#v-recent, [data-history]')) items.push({ sep: true }, { label: 'Remove from history', icon: 'i-x', danger: true, run: () => removeRecent(it.uid, host) });
   return items;
 }
 // Play a film or an episode from a card: an episode plays when opened; a film opens its page, then plays
@@ -774,14 +774,43 @@ function recentClamp() {
 }
 new ResizeObserver(() => { if (ui.route === 'recent') recentClamp(); }).observe($('#v-recent'));
 // a series card stands for all the episodes of that show
-function removeRecent(uid) {
+// from: the card it was removed with: the page stays where it was, and on a TV the focus goes to the card next to
+// it (else the one before it, else the next row), not back to the top of the page
+function removeRecent(uid, from = null) {
+  const view = $(`#v-${ui.route}`);
+  const top = view ? view.scrollTop : 0;
+  const near = from && cardNeighbor(from);
   const r = state.recent.find((x) => x.uid === uid);
   const show = r && (r.kind === 'episode' || r.kind === 'series') ? showKey(r) : null;
   state.recent = state.recent.filter((x) => (show ? showKey(x) !== show : x.uid !== uid));
   LS.set('tuner.recent', state.recent);
+  if (view) {
+    const back = () => {
+      view.scrollTop = top;
+      if (!TV || !near) return;
+      const row = [...view.querySelectorAll('section')].find((sec) => sec.querySelector('h3')?.firstChild?.textContent === near.row);
+      const el = (row && row.querySelector(`.card[data-uid="${CSS.escape(near.uid)}"]`)) || view.querySelector(`.card[data-uid="${CSS.escape(near.uid)}"]`);
+      if (el) tvFocus(el);
+    };
+    requestAnimationFrame(() => { back(); setTimeout(back, 120); });   // (again once the TV's own focus keeping has run)
+  }
   // for sync: the show's older episodes, which only the synced records still have, go too (sync.js)
   if (show) LS.set('tuner.recentGone', [...LS.get('tuner.recentGone', []), { uid: show, ts: Date.now() }].slice(-50));
   renderRoute(ui.route);
+}
+
+// The card to go to when this one goes: the next in its row, else the one before, else the first of the next row
+function cardNeighbor(card) {
+  const sib = (el, dir) => { for (let x = el[dir]; x; x = x[dir]) if (x.matches && x.matches('.card[data-uid]')) return x; return null; };
+  const sec = card.closest('section');
+  const title = (sec) => sec?.querySelector('h3')?.firstChild?.textContent || '';
+  const next = sib(card, 'nextElementSibling') || sib(card, 'previousElementSibling');
+  if (next) return { uid: next.dataset.uid, row: title(sec) };
+  for (let s = sec && sec.nextElementSibling; s; s = s.nextElementSibling) {
+    const c = s.querySelector && s.querySelector('.card[data-uid]');
+    if (c) return { uid: c.dataset.uid, row: title(s) };
+  }
+  return null;
 }
 
 /* ─────────────────────────────── global search ─────────────────────────────── */
