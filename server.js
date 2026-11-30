@@ -991,10 +991,33 @@ const TSDB_KEY = process.env.THESPORTSDB_API_KEY || (() => { try { return requir
 const TSDB_API = process.env.AGH_TSDB_BASE || 'https://www.thesportsdb.com/api/v1/json';
 const tsdbTeams = new Map();   // name (lower case) -> { id, name, t }
 const tsdbMatches = new Map(); // id -> { v, t }
+// TheSportsDB's free key allows about 30 requests a minute: at most 25 go out in any 60 s (the rest wait their turn),
+// and a "too many" (HTTP 429) is tried again twice, a few seconds apart. AGH_TSDB_RETRY_MS: the tests' shorter wait.
+const TSDB_PER_MIN = 25;
+const TSDB_RETRY_MS = Number(process.env.AGH_TSDB_RETRY_MS) || 5000;
+const tsdbSent = [];
+let tsdbQueue = Promise.resolve();
+const tsdbTurn = () => {
+  const turn = tsdbQueue.then(async () => {
+    for (;;) {
+      const now = Date.now();
+      while (tsdbSent.length && now - tsdbSent[0] >= 60000) tsdbSent.shift();
+      if (tsdbSent.length < TSDB_PER_MIN) { tsdbSent.push(now); return; }
+      await new Promise((r) => setTimeout(r, 60000 - (now - tsdbSent[0]) + 10));
+    }
+  });
+  tsdbQueue = turn.catch(() => {});
+  return turn;
+};
 const tsdbGet = async (path) => {
-  const r = await fetch(`${TSDB_API}/${encodeURIComponent(TSDB_KEY)}/${path}`, { signal: AbortSignal.timeout(15000) });
-  if (!r.ok) throw httpError(502, `TheSportsDB answered HTTP ${r.status}`);
-  return r.json();
+  for (let attempt = 0; ; attempt++) {
+    await tsdbTurn();
+    const r = await fetch(`${TSDB_API}/${encodeURIComponent(TSDB_KEY)}/${path}`, { signal: AbortSignal.timeout(15000) });
+    if (r.status === 429 && attempt < 2) { await new Promise((res) => setTimeout(res, TSDB_RETRY_MS * (attempt + 1))); continue; }
+    if (r.status === 429) throw httpError(503, 'TheSportsDB is busy (too many requests): try again in a minute');
+    if (!r.ok) throw httpError(502, `TheSportsDB answered HTTP ${r.status}`);
+    return r.json();
+  }
 };
 // kick-off, ms: "2026-11-28T15:00:00+00:00", "2026-11-28T15:00:00" (UTC), else the date and time apart; 0: unknown
 const TSDB_TIME = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(Z|[+-]\d{2}:?\d{2})?$/;

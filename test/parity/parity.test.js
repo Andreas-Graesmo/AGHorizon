@@ -186,6 +186,8 @@ function tsdb(req, res, u) {
   const t = u.searchParams.get('t'), id = u.searchParams.get('id');
   if (page === 'searchteams.php') {
     if (t === 'Broken') return json(500, {});
+    if (t === 'Busy') return json(429, {});
+    if (t === 'Busy once') { hits.busy = (hits.busy || 0) + 1; if (hits.busy === 1) return json(429, {}); return json(200, { teams: null }); }
     if (t === 'Nobody') return json(200, { teams: null });
     return json(200, { teams: [
       { idTeam: '1', strTeam: 'Manchester United W.F.C.', strSport: 'Soccer', strGender: 'Female' },
@@ -355,7 +357,7 @@ test.before(async () => {
   const s = await startServer({
     PUBLIC_DIR: path.join(pub, 'public'), FFMPEG_PATH: FFMPEG,
     OPENSUBTITLES_API_KEY: 'parity-os', TMDB_API_KEY: 'parity-tmdb',
-    THESPORTSDB_API_KEY: 'parity-tsdb', AGH_TSDB_BASE: `${P}/tsdb/json`,
+    THESPORTSDB_API_KEY: 'parity-tsdb', AGH_TSDB_BASE: `${P}/tsdb/json`, AGH_TSDB_RETRY_MS: '30',
     AGH_TMDB_BASE: `${P}/tmdb/3`, AGH_OPENSUBTITLES_BASE: `${P}/os/api/v1`,
     AGH_DATA_DIR: path.join(pub, 'data'), AGH_DOCUMENTS_DIR: pub,
     AGH_SHARE_REVISIT: '0.4',   // the real 3 s would make the sharing test take half a minute
@@ -714,7 +716,8 @@ test('fixtures: the men\'s football team, its next and last matches, kept', asyn
   assert.strictEqual(hits.tsdb, before);
   // no alternate name matches: the first men's football team
   assert.deepStrictEqual((await req('/api/fixtures?q=Manchester')).json(), { id: '3', name: 'Wigan', next: [], last: [] });
-  for (const [qs, status, error] of [['q=Nobody', 404, 'Team not found'], ['q=Broken', 502, 'TheSportsDB answered HTTP 500'], ['q=', 400, 'Invalid team'], ['', 400, 'Invalid team'], [`q=${'x'.repeat(81)}`, 400, 'Invalid team']]) {
+  for (const [qs, status, error] of [['q=Nobody', 404, 'Team not found'], ['q=Broken', 502, 'TheSportsDB answered HTTP 500'],
+    ['q=Busy', 503, 'TheSportsDB is busy (too many requests): try again in a minute'], ['q=Busy%20once', 404, 'Team not found'], ['q=', 400, 'Invalid team'], ['', 400, 'Invalid team'], [`q=${'x'.repeat(81)}`, 400, 'Invalid team']]) {
     r = await req(`/api/fixtures?${qs}`);
     assert.deepStrictEqual([r.status, r.json()], [status, { error }], qs);
   }

@@ -13,14 +13,47 @@ static TEAMS: LazyLock<Mutex<HashMap<String, (String, String, Instant)>>> = Lazy
 static DAYS: LazyLock<Mutex<std::collections::VecDeque<(String, Value, Instant, Duration)>>> = LazyLock::new(|| Mutex::new(std::collections::VecDeque::new()));
 static MATCHES: LazyLock<Mutex<HashMap<String, (Value, Instant)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
-async fn get(base: &str, key: &str, path: &str) -> ApiResult<Value> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    let r = send_req(client().get(format!("{base}/{}/{path}", encode_uri_component(key))), Duration::from_secs(15)).await?;
-    if !r.status().is_success() {
-        return Err(ApiError::new(502, format!("TheSportsDB answered HTTP {}", r.status().as_u16())));
+/// TheSportsDB's free key allows about 30 requests a minute: at most 25 go out in any 60 s (the rest wait their turn),
+/// and a "too many" (HTTP 429) is tried again twice, a few seconds apart, as server.js does. AGH_TSDB_RETRY_MS: the
+/// tests' shorter wait.
+const PER_MIN: usize = 25;
+static SENT: LazyLock<tokio::sync::Mutex<std::collections::VecDeque<Instant>>> = LazyLock::new(|| tokio::sync::Mutex::new(std::collections::VecDeque::new()));
+async fn turn() {
+    let mut sent = SENT.lock().await;   // held while waiting: the others queue behind it
+    loop {
+        while sent.front().is_some_and(|t| t.elapsed() >= Duration::from_secs(60)) {
+            sent.pop_front();
+        }
+        if sent.len() < PER_MIN {
+            sent.push_back(Instant::now());
+            return;
+        }
+        let wait = Duration::from_secs(60).saturating_sub(sent.front().map(|t| t.elapsed()).unwrap_or_default()) + Duration::from_millis(10);
+        tokio::time::sleep(wait).await;
     }
-    let body = read_all(r, deadline).await?;
-    serde_json::from_slice(&body).map_err(|e| ApiError::new(502, e.to_string()))
+}
+async fn get(base: &str, key: &str, path: &str) -> ApiResult<Value> {
+    let retry_ms: u64 = std::env::var("AGH_TSDB_RETRY_MS").ok().and_then(|v| v.parse().ok()).filter(|&v| v > 0).unwrap_or(5000);
+    let mut attempt = 0u64;
+    loop {
+        turn().await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        let r = send_req(client().get(format!("{base}/{}/{path}", encode_uri_component(key))), Duration::from_secs(15)).await?;
+        let status = r.status().as_u16();
+        if status == 429 && attempt < 2 {
+            attempt += 1;
+            tokio::time::sleep(Duration::from_millis(retry_ms * attempt)).await;
+            continue;
+        }
+        if status == 429 {
+            return Err(ApiError::new(503, "TheSportsDB is busy (too many requests): try again in a minute"));
+        }
+        if !r.status().is_success() {
+            return Err(ApiError::new(502, format!("TheSportsDB answered HTTP {status}")));
+        }
+        let body = read_all(r, deadline).await?;
+        return serde_json::from_slice(&body).map_err(|e| ApiError::new(502, e.to_string()));
+    }
 }
 
 fn s(e: &Value, k: &str) -> String {
