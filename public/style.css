@@ -1042,9 +1042,22 @@ html.tv .chan-col { width: 300px; }
 .fb-when .bar { height: 3px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
 .fb-when .bar i { display: block; height: 100%; background: var(--accent); }
 .fb-what b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-what .fb-tag { display: inline-block; margin: 3px 6px 0 0; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 650; }
+.fb-tag.live { color: #fff; background: var(--red, #e5484d); }
+.fb-tag.replay { color: var(--text); background: var(--panel-3); }
+.fb-tag.show { color: var(--text); background: color-mix(in srgb, #4c8dff 30%, transparent); }
+.fb-when .fb-onnow { font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .fb-what .fb-ok { display: inline-block; margin-top: 3px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .fb-pick { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
 .fb-pick select { width: auto; min-width: 240px; }
+.fb-pick .chip-btn .ic { width: 14px; height: 14px; }
+dialog.fb-sched { width: min(860px, calc(100vw - 24px)); height: min(720px, calc(100dvh - 24px)); }
+.fb-sched-bar { display: flex; flex-direction: column; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+.fb-sched-bar select { width: auto; max-width: 280px; }
+.fb-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.fb-days .chip-btn.on { background: var(--accent); color: var(--accent-ink); }
+.fb-sched-list { flex: 1; overflow: auto; padding: 12px 18px 18px; display: flex; flex-direction: column; gap: 8px; }
+.fb-sched-row .fb-when b { font-size: 15px; }
 .fb-pick .chip-btn { display: inline-flex; align-items: center; gap: 7px; }
 .fb-pick .chip-btn.on { background: var(--accent); color: #fff; }
 .fb-pick .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #ff4d4f; }

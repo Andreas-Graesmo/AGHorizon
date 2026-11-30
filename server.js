@@ -1012,6 +1012,25 @@ const tsdbMatch = (e) => ({
   home: e.strHomeTeam || '', away: e.strAwayTeam || '', league: e.strLeague || '', at: tsdbTime(e),
   score: e.intHomeScore != null && e.intHomeScore !== '' && e.intAwayScore != null && e.intAwayScore !== '' ? `${e.intHomeScore}-${e.intAwayScore}` : '',
 });
+// GET /api/schedule?league=<TheSportsDB league id>&d=YYYY-MM-DD -> { events: [match] }: the league's matches that day
+// (TheSportsDB's days are UTC; the page asks for the days around a local one). Kept an hour, a past day a day.
+const tsdbDays = new Map();   // "league|day" -> { v, t, ttl }
+async function handleSchedule(req, res, q) {
+  const league = String(q.get('league') || ''), day = String(q.get('d') || '');
+  if (!/^\d{1,6}$/.test(league)) throw httpError(400, 'Invalid league');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw httpError(400, 'Invalid day');
+  const key = `${league}|${day}`;
+  let c = tsdbDays.get(key);
+  if (!c || Date.now() - c.t > c.ttl) {
+    const j = await tsdbGet(`eventsday.php?d=${day}&l=${league}`);
+    const past = Date.parse(day + 'T00:00:00Z') + 2 * 864e5 < Date.now();
+    c = { t: Date.now(), ttl: past ? 864e5 : 3600e3, v: { events: (j.events || []).map(tsdbMatch) } };
+    tsdbDays.set(key, c);
+    if (tsdbDays.size > 300) tsdbDays.delete(tsdbDays.keys().next().value);
+  }
+  sendJson(res, 200, c.v);
+}
+
 async function handleFixtures(req, res, q) {
   const name = String(q.get('q') || '').trim();
   if (!name || name.length > 80) throw httpError(400, 'Invalid team');
@@ -1117,6 +1136,7 @@ const server = http.createServer(async (req, res) => {
     else if (url.pathname === '/api/capabilities' && req.method === 'GET') handleCapabilities(req, res);
     else if (url.pathname === '/api/tmdb' && req.method === 'GET') await handleTmdb(req, res, url.searchParams);
     else if (url.pathname === '/api/fixtures' && req.method === 'GET') await handleFixtures(req, res, url.searchParams);
+    else if (url.pathname === '/api/schedule' && req.method === 'GET') await handleSchedule(req, res, url.searchParams);
     else if (url.pathname === '/api/trending' && req.method === 'GET') await handleTrending(req, res);
     else if (url.pathname === '/api/probe' && req.method === 'GET') handleProbe(req, res, url.searchParams);
     else if (url.pathname === '/api/keyframe' && req.method === 'GET') handleKeyframe(req, res, url.searchParams);

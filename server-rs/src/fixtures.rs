@@ -10,6 +10,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 static TEAMS: LazyLock<Mutex<HashMap<String, (String, String, Instant)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static DAYS: LazyLock<Mutex<std::collections::VecDeque<(String, Value, Instant, Duration)>>> = LazyLock::new(|| Mutex::new(std::collections::VecDeque::new()));
 static MATCHES: LazyLock<Mutex<HashMap<String, (Value, Instant)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 async fn get(base: &str, key: &str, path: &str) -> ApiResult<Value> {
@@ -96,4 +97,36 @@ pub async fn handle_fixtures(base: &str, key: &str, q: &Query) -> ApiResult<Resp
         }
     };
     Ok(send_json(200, &json!({ "id": id, "name": tname, "next": m["next"], "last": m["last"] })))
+}
+
+/// GET /api/schedule?league=<TheSportsDB league id>&d=YYYY-MM-DD -> { events: [match] }: the league's matches that day
+/// (UTC days). Kept an hour, a past day a day.
+pub async fn handle_schedule(base: &str, key: &str, q: &Query) -> ApiResult<Resp> {
+    let league = q.get("league").unwrap_or("");
+    let day = q.get("d").unwrap_or("");
+    if league.is_empty() || league.len() > 6 || !league.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ApiError::new(400, "Invalid league"));
+    }
+    static D: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$").unwrap());
+    if !D.is_match(day) {
+        return Err(ApiError::new(400, "Invalid day"));
+    }
+    let ck = format!("{league}|{day}");
+    if let Some((_, v, at, ttl)) = DAYS.lock().unwrap().iter().find(|(k, ..)| *k == ck) {
+        if at.elapsed() < *ttl {
+            return Ok(send_json(200, v));
+        }
+    }
+    let j = get(base, key, &format!("eventsday.php?d={day}&l={league}")).await?;
+    let start = crate::epg::date_utc(day[0..4].parse().unwrap_or(0), day[5..7].parse::<i64>().unwrap_or(1) - 1, day[8..10].parse().unwrap_or(1), 0, 0, 0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
+    let ttl = if start + 2.0 * 86_400_000.0 < now { Duration::from_secs(86_400) } else { Duration::from_secs(3600) };
+    let v = json!({ "events": list(&j, "events") });
+    let mut d = DAYS.lock().unwrap();
+    d.retain(|(k, ..)| *k != ck);
+    d.push_back((ck, v.clone(), Instant::now(), ttl));
+    while d.len() > 300 {
+        d.pop_front();
+    }
+    Ok(send_json(200, &v))
 }
