@@ -1,11 +1,10 @@
 'use strict';
 /*
- * The local server's HTTP API, tested from the outside (MIGRATION_PLAN.md Phase 8): the same tests run against
- * server.js and against its Rust port (server-rs/), so the page can't tell them apart.
- *   AGH_PARITY_SERVER=node (default; part of `npm test`)   sidecar/entry.js, i.e. server.js
- *   AGH_PARITY_SERVER=rust                                  server-rs/target/release/aghorizon-server-rs[.exe]
- * A fake provider on 127.0.0.1 serves playlists, guides, HLS and MPEG-TS. Routes the Rust server doesn't have yet
- * are not tested here.
+ * The local server's HTTP API (server-rs/), tested from the outside, as the page uses it: the release build
+ * server-rs/target/release/aghorizon-server-rs[.exe] (cd server-rs && cargo build --release). Without it, or without
+ * ffmpeg, `npm test` skips this file; the Rust server workflow (AGH_SERVER_TESTS=1) requires both.
+ * A fake provider on 127.0.0.1 serves playlists, guides, HLS and MPEG-TS, and fakes of TMDB, OpenSubtitles and
+ * TheSportsDB stand in for those.
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -17,18 +16,18 @@ const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
 
-const KIND = process.env.AGH_PARITY_SERVER || 'node';
 const root = path.join(__dirname, '..', '..');
 const RUST = path.join(root, 'server-rs', 'target', 'release', `aghorizon-server-rs${process.platform === 'win32' ? '.exe' : ''}`);
-const FFMPEG = process.env.AGH_PARITY_FFMPEG || 'ffmpeg';   // both servers get the same one
+const FFMPEG = process.env.AGH_TEST_FFMPEG || 'ffmpeg';   // the server gets the same one
 const { spawnSync } = require('child_process');
 const ff = (args) => { const r = spawnSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', ...args]); if (r.status !== 0) throw new Error(`ffmpeg: ${r.stderr}`); };
 
-// The fixtures are made with ffmpeg and both servers run it. Without it, `npm test` skips this file; the parity
-// workflow (AGH_PARITY_SERVER set) requires it.
-if (spawnSync(FFMPEG, ['-version']).status !== 0) {
-  if (process.env.AGH_PARITY_SERVER) throw new Error(`the parity suite needs ffmpeg (${FFMPEG}; set AGH_PARITY_FFMPEG)`);
-  test('server parity suite', { skip: `needs ffmpeg (${FFMPEG} not found; set AGH_PARITY_FFMPEG)` }, () => {});
+// The fixtures are made with ffmpeg and the server runs it
+const missing = !fs.existsSync(RUST) ? `the server isn't built (${RUST}: cd server-rs && cargo build --release)`
+  : spawnSync(FFMPEG, ['-version']).status !== 0 ? `needs ffmpeg (${FFMPEG} not found; set AGH_TEST_FFMPEG)` : '';
+if (missing) {
+  if (process.env.AGH_SERVER_TESTS) throw new Error(`the server tests can't run: ${missing}`);
+  test('the server\'s HTTP API', { skip: missing }, () => {});
   return;
 }
 
@@ -290,7 +289,7 @@ function opensubs(req, res, u) {
 let srv, prov, port, P, pub;
 
 function startServer(env) {
-  const [cmd, args] = KIND === 'rust' ? [RUST, ['0']] : [process.execPath, [path.join(root, 'sidecar', 'entry.js'), '0']];
+  const [cmd, args] = [RUST, ['0']];
   const child = spawn(cmd, args, { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'inherit'] });
   return new Promise((resolve, reject) => {
     let out = '';
@@ -534,6 +533,57 @@ test('guide: errors', async () => {
   await e({ url: 'ftp://x/y' }, 400, 'Only http(s) URLs are supported');
 });
 
+// (from server.js's own tests, which went with it)
+test('guide: two requests for the same guide at once download it once', async () => {
+  let hits = 0;
+  const gz = zlib.gzipSync('<tv><channel id="a"><display-name>A</display-name></channel></tv>');
+  const files = http.createServer((q, res) => { hits++; setTimeout(() => res.end(gz), 50); }).listen(0, '127.0.0.1');
+  await new Promise((r) => files.once('listening', r));
+  try {
+    const url = `http://127.0.0.1:${files.address().port}/same.xml.gz`;
+    const rs = await Promise.all([epg({ url, ids: ['a'] }), epg({ url, ids: ['a'] })]);
+    assert.deepStrictEqual(rs.map((r) => r.status), [200, 200]);
+    assert.strictEqual(hits, 1);
+  } finally { files.close(); }
+});
+
+test('guide: one downloaded again is the newest in the cache, not the next one thrown out', async () => {
+  const hits = {};
+  const gz = zlib.gzipSync('<tv><channel id="a"><display-name>A</display-name></channel></tv>');
+  const files = http.createServer((q, res) => { hits[q.url] = (hits[q.url] || 0) + 1; res.end(gz); }).listen(0, '127.0.0.1');
+  await new Promise((r) => files.once('listening', r));
+  try {
+    const ask = async (name, force = false) => {
+      const r = await epg({ url: `http://127.0.0.1:${files.address().port}/cache-${name}.xml.gz`, ids: ['a'], force });
+      assert.strictEqual(r.status, 200, r.text);
+    };
+    for (const n of ['a', 'b', 'c', 'd', 'e', 'f']) await ask(n);   // the cache keeps six guides
+    await ask('a', true);   // refreshed: a is now the newest
+    await ask('g');         // a seventh: the oldest (b) goes
+    await ask('a');
+    assert.strictEqual(hits['/cache-a.xml.gz'], 2, 'the refreshed guide came from the cache');
+    await ask('b');
+    assert.strictEqual(hits['/cache-b.xml.gz'], 2, 'the oldest guide was the one thrown out');
+  } finally { files.close(); }
+});
+
+test('a request path that cannot be read gets 400, and only from this computer', async () => {
+  assert.strictEqual((await req('//')).status, 400);
+  assert.strictEqual((await req('/%00')).status, 400);            // a null byte in a file name
+  assert.strictEqual((await req('/js/a%00.js')).status, 400);
+  assert.strictEqual((await req('//', { headers: { Host: 'evil.example' } })).status, 403);   // other sites first get no further
+  assert.strictEqual((await req('/')).status, 200);
+});
+
+test('a request body that is not a JSON object is the caller\'s mistake (400), not the provider\'s', async () => {
+  for (const route of ['/api/epg', '/api/subs/login', '/api/subs/search', '/api/subs/download']) {
+    for (const body of ['not json', '{"url":', 'null', '"text"', '42']) {
+      const r = await req(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      assert.strictEqual(r.status, 400, `${route} with ${body}: ${r.text}`);
+    }
+  }
+});
+
 /* ───────────── /api/stream and /api/tracks ───────────── */
 
 test('stream: HLS playlists are rewritten through the proxy', async () => {
@@ -616,7 +666,7 @@ test('local: a download plays with Range and HEAD, and only by its id', async ()
   assert.deepStrictEqual(await range('bytes=-10'), [206, `bytes ${size - 10}-${size - 1}/${size}`, '10', 10]);
   assert.deepStrictEqual(await range(`bytes=${size - 3}-`), [206, `bytes ${size - 3}-${size - 1}/${size}`, '3', 3]);
   assert.deepStrictEqual(await range(`bytes=0-${size + 100}`), [206, `bytes 0-${size - 1}/${size}`, String(size), size]);
-  assert.deepStrictEqual((await range(`bytes=${size}-`)).filter((_, i) => i !== 2), [416, `bytes */${size}`, 0]);   // Content-Length: Node leaves it out, Rust says 0
+  assert.deepStrictEqual(await range(`bytes=${size}-`), [416, `bytes */${size}`, '0', 0]);
   assert.deepStrictEqual(await range('bytes=-'), [200, undefined, String(size), size]);
   assert.deepStrictEqual(await range('items=0-1'), [200, undefined, String(size), size]);
   r = await req('/api/local/aaaaaaaa', { method: 'HEAD', headers: { Range: 'bytes=0-1' } });
@@ -800,9 +850,9 @@ test('opensubtitles: login, search, download (saved next to a download), errors'
   }
   r = await post('/api/subs/other', {});
   assert.deepStrictEqual([r.status, r.text], [404, 'Not found']);
-  // too large: server.js drops the connection, the Rust server answers 413 (either way nothing is read past 64 KB)
-  r = await req('/api/subs/search', { method: 'POST', body: 'x'.repeat(70 * 1024) }).catch(() => null);
-  if (r && r.status) assert.deepStrictEqual([r.status, r.json()], [413, { error: 'Request too large' }]);
+  // too large: 413, nothing read past 64 KB
+  r = await req('/api/subs/search', { method: 'POST', body: 'x'.repeat(70 * 1024) });
+  assert.deepStrictEqual([r.status, r.json()], [413, { error: 'Request too large' }]);
 });
 
 /* ───────────── compatibility mode: ffmpeg ───────────── */

@@ -39,8 +39,7 @@
         "type": "embedBootstrapper"
       },
       "nsis": {
-        "installMode": "currentUser",
-        "installerHooks": "windows/hooks.nsh"
+        "installMode": "currentUser"
       }
     },
     "createUpdaterArtifacts": true

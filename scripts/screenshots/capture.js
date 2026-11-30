@@ -62,9 +62,8 @@ async function main(only) {
   fs.mkdirSync(OUT, { recursive: true });
   const demo = createDemoServer();
   const base = await demo.listen(0);
-  const app = require('../../server.js');
-  const port = await app.start(0);
-  const origin = `http://127.0.0.1:${port}`;
+  const app = await require('../local-server').startLocalServer();   // the Rust server's release build
+  const origin = app.origin;
   console.log('demo provider', base, '· app', origin);
 
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
@@ -257,7 +256,7 @@ async function main(only) {
     try { await fn(); } catch (e) { console.log('  failed:', e.message); }
   }
   await browser.close();
-  app.server.close();
+  app.close();
   demo.server.close();
 }
 

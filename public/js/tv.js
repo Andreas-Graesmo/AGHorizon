@@ -129,8 +129,8 @@ function tvShell() {
   };
 }
 
-// "2.5.0-beta.1" vs "2.4.0": < 0 older, > 0 newer, 0 the same or unreadable. Ordered as in semver, like
-// electron/versions.js (a page script can't load that file): 2.4.0 < 2.5.0-beta.1 < 2.5.0-beta.2 < 2.5.0.
+// "2.5.0-beta.1" vs "2.4.0": < 0 older, > 0 newer, 0 the same or unreadable. Ordered as in semver: numbers part by
+// part, a test version before its release: 2.4.0 < 2.5.0-beta.1 < 2.5.0-beta.2 < 2.5.0.
 function tvVersionCompare(a, b) {
   const parse = (v) => { const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(String(v || '').trim()); return m && { n: [+m[1], +m[2], +m[3]], pre: m[4] ? m[4].split('.') : [] }; };
   const x = parse(a), y = parse(b);
