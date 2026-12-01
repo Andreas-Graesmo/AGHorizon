@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [migration/tauri]
-    paths: ['src-tauri/**', 'scripts/tauri-prep.js', 'scripts/tauri-release.js', 'sidecar/**', 'server-rs/**', 'server.js', 'public/js/tauri-shell.js', 'e2e/tauri-update.js', 'e2e/tauri-update-unix.js', '.github/workflows/tauri-update.yml']
+    paths: ['src-tauri/**', 'scripts/tauri-prep.js', 'scripts/tauri-release.js', 'server-rs/**', 'public/js/tauri-shell.js', 'e2e/tauri-update.js', 'e2e/tauri-update-unix.js', '.github/workflows/tauri-update.yml']
 
 permissions:
   contents: read

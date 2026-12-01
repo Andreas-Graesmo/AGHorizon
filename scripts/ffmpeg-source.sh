@@ -12,6 +12,7 @@ set -euo pipefail
 
 BTBN_COMMIT=5031c6f1082414e53688d39e521849905071070d
 FFMPEG_REF=8dca1586f4                 # n8.1.3-27-g8dca1586f4, on release/8.1
+FFMPEG_REF_TAG=n8.1.3                 # the release tag FFMPEG_REF comes after
 FFMPEG_BRANCH=release/8.1
 TARGETS="win64 linux64"; VARIANT=gpl; ADDIN=8.1
 
@@ -53,7 +54,8 @@ done
 
 echo "== FFmpeg $FFMPEG_REF"
 git init -q "$WORK/ffmpeg"
-git -C "$WORK/ffmpeg" fetch -q --depth 300 https://github.com/FFmpeg/FFmpeg.git "$FFMPEG_BRANCH"
+# everything on the branch since the release tag it builds on (a fixed depth lost the commit once the branch moved on)
+git -C "$WORK/ffmpeg" fetch -q --shallow-exclude="${FFMPEG_REF_TAG}" https://github.com/FFmpeg/FFmpeg.git "$FFMPEG_BRANCH"
 FULL="$(git -C "$WORK/ffmpeg" rev-parse "$FFMPEG_REF")"
 git -C "$WORK/ffmpeg" archive --format=tar --prefix="ffmpeg-$FULL/" "$FULL" | xz -T0 -9 > "$OUT/ffmpeg-$FULL.tar.xz"
 

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use std::sync::{Arc, LazyLock};
 
-/// (id, "video" | "poster") -> the file, or None (server.js: setLocalFiles)
+/// (id, "video" | "poster") -> the file, or None
 pub type LocalFiles = Arc<dyn Fn(&str, &str) -> Option<PathBuf> + Send + Sync>;
 
 fn local_mime(p: &Path) -> &'static str {

@@ -1,4 +1,4 @@
-//! Compatibility mode, as server.js does it: /api/probe, /api/keyframe, /api/transcode (and /api/tcsubs through
+//! Compatibility mode: /api/probe, /api/keyframe, /api/transcode (and /api/tcsubs through
 //! subtitles.rs). Browsers can't decode everything; ffmpeg turns the stream into H.264 + stereo AAC.
 
 use crate::subtitles;
@@ -155,7 +155,7 @@ async fn run_capture(bin: &str, args: &[String], stderr: bool, keep: usize) -> s
         }
     };
     if tokio::time::timeout(Duration::from_secs(15), read).await.is_err() {
-        let _ = child.start_kill(); // what was read so far is the answer, as server.js does after SIGKILL
+        let _ = child.start_kill(); // what was read so far is the answer
     }
     let _ = child.wait().await;
     let text = String::from_utf8_lossy(&out).into_owned();

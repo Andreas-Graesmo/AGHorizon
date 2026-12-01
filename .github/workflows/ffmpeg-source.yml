@@ -1,5 +1,5 @@
 # MIGRATION_PLAN.md 5.9, 9.8: publish the complete corresponding source of the ffmpeg the Windows and Linux apps ship, as one
-# pre-release whose tag is not a version number, so no update channel (Electron, Tauri, Android TV) ever offers it.
+# pre-release whose tag is not a version number, so no update channel (desktop, Android TV) ever offers it.
 # Run by hand (Actions → this workflow → Run workflow) whenever scripts/tauri-prep.js pins a new ffmpeg, after
 # updating the pins in scripts/ffmpeg-source.sh (which also starts it).
 name: ffmpeg source release (GPL)

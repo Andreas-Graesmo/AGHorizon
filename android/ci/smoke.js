@@ -197,7 +197,8 @@ async function main() {
   const epg = await until('the guide', () => ev(`(() => { const s = state.epgState.smoke; return s && s !== 'loading' ? s : ''; })()`), 60000);
   check('the guide loads', epg === 'ready', epg || await ev(`String(state.epgState.smoke)`));
   const now = await ev(`(() => { const c = state.cache.smoke.channels.find((x) => x.epgId === 'one'); const n = c && nowNext(c); return n && n.now ? n.now[2] : ''; })()`);
-  check('a channel shows what is on now', now === 'Show 1 on one', now);
+  // (Show 1 is the hour the test started in; past the hour since, it is Show 2)
+  check('a channel shows what is on now', /^Show [12] on one$/.test(now), now);
   await wait(1000);
   screenshot('live-tv');
 

@@ -1,5 +1,5 @@
 //! /api/shared and /api/shared/stats: several Multi view pictures from one playlist take turns on ONE provider
-//! connection (experimental, Settings › Playback), as server.js does it.
+//! connection (experimental, Settings › Playback).
 //!
 //! A fresh connection to a live MPEG-TS channel opens with a burst: what the provider has buffered, often 10–25 s,
 //! sent as fast as the line allows. A picture takes its burst, hands the connection to the next picture and plays

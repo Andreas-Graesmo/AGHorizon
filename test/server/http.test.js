@@ -1,11 +1,10 @@
 'use strict';
 /*
- * The local server's HTTP API, tested from the outside (MIGRATION_PLAN.md Phase 8): the same tests run against
- * server.js and against its Rust port (server-rs/), so the page can't tell them apart.
- *   AGH_PARITY_SERVER=node (default; part of `npm test`)   sidecar/entry.js, i.e. server.js
- *   AGH_PARITY_SERVER=rust                                  server-rs/target/release/aghorizon-server-rs[.exe]
- * A fake provider on 127.0.0.1 serves playlists, guides, HLS and MPEG-TS. Routes the Rust server doesn't have yet
- * are not tested here.
+ * The local server's HTTP API (server-rs/), tested from the outside, as the page uses it: the release build
+ * server-rs/target/release/aghorizon-server-rs[.exe] (cd server-rs && cargo build --release). Without it, or without
+ * ffmpeg, `npm test` skips this file; the Rust server workflow (AGH_SERVER_TESTS=1) requires both.
+ * A fake provider on 127.0.0.1 serves playlists, guides, HLS and MPEG-TS, and fakes of TMDB, OpenSubtitles and
+ * TheSportsDB stand in for those.
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -17,18 +16,18 @@ const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
 
-const KIND = process.env.AGH_PARITY_SERVER || 'node';
 const root = path.join(__dirname, '..', '..');
 const RUST = path.join(root, 'server-rs', 'target', 'release', `aghorizon-server-rs${process.platform === 'win32' ? '.exe' : ''}`);
-const FFMPEG = process.env.AGH_PARITY_FFMPEG || 'ffmpeg';   // both servers get the same one
+const FFMPEG = process.env.AGH_TEST_FFMPEG || 'ffmpeg';   // the server gets the same one
 const { spawnSync } = require('child_process');
 const ff = (args) => { const r = spawnSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', ...args]); if (r.status !== 0) throw new Error(`ffmpeg: ${r.stderr}`); };
 
-// The fixtures are made with ffmpeg and both servers run it. Without it, `npm test` skips this file; the parity
-// workflow (AGH_PARITY_SERVER set) requires it.
-if (spawnSync(FFMPEG, ['-version']).status !== 0) {
-  if (process.env.AGH_PARITY_SERVER) throw new Error(`the parity suite needs ffmpeg (${FFMPEG}; set AGH_PARITY_FFMPEG)`);
-  test('server parity suite', { skip: `needs ffmpeg (${FFMPEG} not found; set AGH_PARITY_FFMPEG)` }, () => {});
+// The fixtures are made with ffmpeg and the server runs it
+const missing = !fs.existsSync(RUST) ? `the server isn't built (${RUST}: cd server-rs && cargo build --release)`
+  : spawnSync(FFMPEG, ['-version']).status !== 0 ? `needs ffmpeg (${FFMPEG} not found; set AGH_TEST_FFMPEG)` : '';
+if (missing) {
+  if (process.env.AGH_SERVER_TESTS) throw new Error(`the server tests can't run: ${missing}`);
+  test('the server\'s HTTP API', { skip: missing }, () => {});
   return;
 }
 
@@ -186,6 +185,8 @@ function tsdb(req, res, u) {
   const t = u.searchParams.get('t'), id = u.searchParams.get('id');
   if (page === 'searchteams.php') {
     if (t === 'Broken') return json(500, {});
+    if (t === 'Busy') return json(429, {});
+    if (t === 'Busy once') { hits.busy = (hits.busy || 0) + 1; if (hits.busy === 1) return json(429, {}); return json(200, { teams: null }); }
     if (t === 'Nobody') return json(200, { teams: null });
     return json(200, { teams: [
       { idTeam: '1', strTeam: 'Manchester United W.F.C.', strSport: 'Soccer', strGender: 'Female' },
@@ -203,6 +204,14 @@ function tsdb(req, res, u) {
   if (page === 'eventslast.php' && id === '133612') return json(200, { results: [
     { strHomeTeam: 'Chelsea', strAwayTeam: 'Manchester United', strLeague: 'English Premier League', strTimestamp: '2026-11-22T17:30:00Z', intHomeScore: '1', intAwayScore: 2 },
   ] });
+  if (page === 'eventsday.php') {
+    if (u.searchParams.get('l') === '4328' && u.searchParams.get('d') === '2026-12-05') return json(200, { events: [
+      { strHomeTeam: 'Arsenal', strAwayTeam: 'Chelsea', strLeague: 'English Premier League', strTimestamp: '2026-12-05T12:30:00' },
+      { strHomeTeam: 'Everton', strAwayTeam: 'Liverpool', strLeague: 'English Premier League', strTimestamp: '2026-12-05T17:30:00+00:00', intHomeScore: 0, intAwayScore: '1' },
+    ] });
+    if (u.searchParams.get('l') === '500') return json(500, {});
+    return json(200, { events: null });
+  }
   if (page.startsWith('events')) return json(200, { events: null, results: null });
   return json(404, {});
 }
@@ -280,7 +289,7 @@ function opensubs(req, res, u) {
 let srv, prov, port, P, pub;
 
 function startServer(env) {
-  const [cmd, args] = KIND === 'rust' ? [RUST, ['0']] : [process.execPath, [path.join(root, 'sidecar', 'entry.js'), '0']];
+  const [cmd, args] = [RUST, ['0']];
   const child = spawn(cmd, args, { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'inherit'] });
   return new Promise((resolve, reject) => {
     let out = '';
@@ -347,7 +356,7 @@ test.before(async () => {
   const s = await startServer({
     PUBLIC_DIR: path.join(pub, 'public'), FFMPEG_PATH: FFMPEG,
     OPENSUBTITLES_API_KEY: 'parity-os', TMDB_API_KEY: 'parity-tmdb',
-    THESPORTSDB_API_KEY: 'parity-tsdb', AGH_TSDB_BASE: `${P}/tsdb/json`,
+    THESPORTSDB_API_KEY: 'parity-tsdb', AGH_TSDB_BASE: `${P}/tsdb/json`, AGH_TSDB_RETRY_MS: '30',
     AGH_TMDB_BASE: `${P}/tmdb/3`, AGH_OPENSUBTITLES_BASE: `${P}/os/api/v1`,
     AGH_DATA_DIR: path.join(pub, 'data'), AGH_DOCUMENTS_DIR: pub,
     AGH_SHARE_REVISIT: '0.4',   // the real 3 s would make the sharing test take half a minute
@@ -524,6 +533,57 @@ test('guide: errors', async () => {
   await e({ url: 'ftp://x/y' }, 400, 'Only http(s) URLs are supported');
 });
 
+// (from server.js's own tests, which went with it)
+test('guide: two requests for the same guide at once download it once', async () => {
+  let hits = 0;
+  const gz = zlib.gzipSync('<tv><channel id="a"><display-name>A</display-name></channel></tv>');
+  const files = http.createServer((q, res) => { hits++; setTimeout(() => res.end(gz), 50); }).listen(0, '127.0.0.1');
+  await new Promise((r) => files.once('listening', r));
+  try {
+    const url = `http://127.0.0.1:${files.address().port}/same.xml.gz`;
+    const rs = await Promise.all([epg({ url, ids: ['a'] }), epg({ url, ids: ['a'] })]);
+    assert.deepStrictEqual(rs.map((r) => r.status), [200, 200]);
+    assert.strictEqual(hits, 1);
+  } finally { files.close(); }
+});
+
+test('guide: one downloaded again is the newest in the cache, not the next one thrown out', async () => {
+  const hits = {};
+  const gz = zlib.gzipSync('<tv><channel id="a"><display-name>A</display-name></channel></tv>');
+  const files = http.createServer((q, res) => { hits[q.url] = (hits[q.url] || 0) + 1; res.end(gz); }).listen(0, '127.0.0.1');
+  await new Promise((r) => files.once('listening', r));
+  try {
+    const ask = async (name, force = false) => {
+      const r = await epg({ url: `http://127.0.0.1:${files.address().port}/cache-${name}.xml.gz`, ids: ['a'], force });
+      assert.strictEqual(r.status, 200, r.text);
+    };
+    for (const n of ['a', 'b', 'c', 'd', 'e', 'f']) await ask(n);   // the cache keeps six guides
+    await ask('a', true);   // refreshed: a is now the newest
+    await ask('g');         // a seventh: the oldest (b) goes
+    await ask('a');
+    assert.strictEqual(hits['/cache-a.xml.gz'], 2, 'the refreshed guide came from the cache');
+    await ask('b');
+    assert.strictEqual(hits['/cache-b.xml.gz'], 2, 'the oldest guide was the one thrown out');
+  } finally { files.close(); }
+});
+
+test('a request path that cannot be read gets 400, and only from this computer', async () => {
+  assert.strictEqual((await req('//')).status, 400);
+  assert.strictEqual((await req('/%00')).status, 400);            // a null byte in a file name
+  assert.strictEqual((await req('/js/a%00.js')).status, 400);
+  assert.strictEqual((await req('//', { headers: { Host: 'evil.example' } })).status, 403);   // other sites first get no further
+  assert.strictEqual((await req('/')).status, 200);
+});
+
+test('a request body that is not a JSON object is the caller\'s mistake (400), not the provider\'s', async () => {
+  for (const route of ['/api/epg', '/api/subs/login', '/api/subs/search', '/api/subs/download']) {
+    for (const body of ['not json', '{"url":', 'null', '"text"', '42']) {
+      const r = await req(route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      assert.strictEqual(r.status, 400, `${route} with ${body}: ${r.text}`);
+    }
+  }
+});
+
 /* ───────────── /api/stream and /api/tracks ───────────── */
 
 test('stream: HLS playlists are rewritten through the proxy', async () => {
@@ -606,7 +666,7 @@ test('local: a download plays with Range and HEAD, and only by its id', async ()
   assert.deepStrictEqual(await range('bytes=-10'), [206, `bytes ${size - 10}-${size - 1}/${size}`, '10', 10]);
   assert.deepStrictEqual(await range(`bytes=${size - 3}-`), [206, `bytes ${size - 3}-${size - 1}/${size}`, '3', 3]);
   assert.deepStrictEqual(await range(`bytes=0-${size + 100}`), [206, `bytes 0-${size - 1}/${size}`, String(size), size]);
-  assert.deepStrictEqual((await range(`bytes=${size}-`)).filter((_, i) => i !== 2), [416, `bytes */${size}`, 0]);   // Content-Length: Node leaves it out, Rust says 0
+  assert.deepStrictEqual(await range(`bytes=${size}-`), [416, `bytes */${size}`, '0', 0]);
   assert.deepStrictEqual(await range('bytes=-'), [200, undefined, String(size), size]);
   assert.deepStrictEqual(await range('items=0-1'), [200, undefined, String(size), size]);
   r = await req('/api/local/aaaaaaaa', { method: 'HEAD', headers: { Range: 'bytes=0-1' } });
@@ -706,8 +766,26 @@ test('fixtures: the men\'s football team, its next and last matches, kept', asyn
   assert.strictEqual(hits.tsdb, before);
   // no alternate name matches: the first men's football team
   assert.deepStrictEqual((await req('/api/fixtures?q=Manchester')).json(), { id: '3', name: 'Wigan', next: [], last: [] });
-  for (const [qs, status, error] of [['q=Nobody', 404, 'Team not found'], ['q=Broken', 502, 'TheSportsDB answered HTTP 500'], ['q=', 400, 'Invalid team'], ['', 400, 'Invalid team'], [`q=${'x'.repeat(81)}`, 400, 'Invalid team']]) {
+  for (const [qs, status, error] of [['q=Nobody', 404, 'Team not found'], ['q=Broken', 502, 'TheSportsDB answered HTTP 500'],
+    ['q=Busy', 503, 'TheSportsDB is busy (too many requests): try again in a minute'], ['q=Busy%20once', 404, 'Team not found'], ['q=', 400, 'Invalid team'], ['', 400, 'Invalid team'], [`q=${'x'.repeat(81)}`, 400, 'Invalid team']]) {
     r = await req(`/api/fixtures?${qs}`);
+    assert.deepStrictEqual([r.status, r.json()], [status, { error }], qs);
+  }
+});
+
+test('schedule: a league\'s matches on a day, kept', async () => {
+  let r = await req('/api/schedule?league=4328&d=2026-12-05');
+  assert.strictEqual(r.status, 200, r.text);
+  assert.deepStrictEqual(r.json(), { events: [
+    { home: 'Arsenal', away: 'Chelsea', league: 'English Premier League', at: Date.UTC(2026, 11, 5, 12, 30), score: '' },
+    { home: 'Everton', away: 'Liverpool', league: 'English Premier League', at: Date.UTC(2026, 11, 5, 17, 30), score: '0-1' },
+  ] });
+  const before = hits.tsdb;
+  await req('/api/schedule?league=4328&d=2026-12-05');
+  assert.strictEqual(hits.tsdb, before, 'from the cache');
+  assert.deepStrictEqual((await req('/api/schedule?league=4335&d=2026-12-05')).json(), { events: [] });
+  for (const [qs, status, error] of [['league=500&d=2026-12-05', 502, 'TheSportsDB answered HTTP 500'], ['league=x&d=2026-12-05', 400, 'Invalid league'], ['league=4328&d=5.12.2026', 400, 'Invalid day'], ['d=2026-12-05', 400, 'Invalid league']]) {
+    r = await req(`/api/schedule?${qs}`);
     assert.deepStrictEqual([r.status, r.json()], [status, { error }], qs);
   }
 });
@@ -772,9 +850,9 @@ test('opensubtitles: login, search, download (saved next to a download), errors'
   }
   r = await post('/api/subs/other', {});
   assert.deepStrictEqual([r.status, r.text], [404, 'Not found']);
-  // too large: server.js drops the connection, the Rust server answers 413 (either way nothing is read past 64 KB)
-  r = await req('/api/subs/search', { method: 'POST', body: 'x'.repeat(70 * 1024) }).catch(() => null);
-  if (r && r.status) assert.deepStrictEqual([r.status, r.json()], [413, { error: 'Request too large' }]);
+  // too large: 413, nothing read past 64 KB
+  r = await req('/api/subs/search', { method: 'POST', body: 'x'.repeat(70 * 1024) });
+  assert.deepStrictEqual([r.status, r.json()], [413, { error: 'Request too large' }]);
 });
 
 /* ───────────── compatibility mode: ffmpeg ───────────── */

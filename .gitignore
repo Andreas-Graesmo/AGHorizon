@@ -14,7 +14,6 @@ spike/media/fixtures/
 spike/media/tauri/target/
 spike/media/tauri/gen/
 spike/media/results/
-sidecar/dist/
 
 # Tauri app (MIGRATION_PLAN.md Phase 2)
 src-tauri/target/

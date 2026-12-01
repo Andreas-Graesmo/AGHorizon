@@ -36,8 +36,7 @@ function load({ tauri = true, existing = null, tv = false } = {}) {
   return { td: window.tunerDesktop, calls, listeners };
 }
 
-// window.tunerDesktop: the members the pages use, as the Electron app's preload had them (the pages were written for
-// it, and the Android TV shell answers the same names)
+// window.tunerDesktop: the members the pages use (the Android TV shell answers the same names)
 const plain = (x) => JSON.parse(JSON.stringify(x));   // values made in the vm's realm have its prototypes
 const shape = (obj) => Object.keys(obj).sort().map((k) => (obj[k] && typeof obj[k] === 'object' ? `${k}{${shape(obj[k])}}` : k)).join(',');
 const MEMBERS = 'appInfo,displays,downloads{add,adopt,chooseFolder,list,onChange,openFolder,orphans,pause,remove,reorder,resume,reveal,setOption,setWatching},'
@@ -49,7 +48,7 @@ test('the members the pages use', () => {
   assert.strictEqual(shape(td), MEMBERS);
 });
 
-test('inert outside Tauri, in Electron (preload already there) and on Android TV', () => {
+test('inert outside Tauri, where a bridge is already there, and on Android TV', () => {
   assert.strictEqual(load({ tauri: false }).td, undefined);
   const existing = { mine: true };
   assert.strictEqual(load({ existing }).td, existing);
