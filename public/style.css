@@ -96,7 +96,7 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 /* ── app shell ────────────────────────────────────── */
 #app { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: var(--topbar) minmax(0, 1fr); height: 100vh; height: 100dvh; }
 #topbar { grid-column: 1 / -1; position: relative; z-index: 40; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 8px; background: var(--nav); }
-/* The top bar is the window's title bar (electron/main.js hides the system's): drag it to move the window, and leave
+/* The top bar is the window's title bar (the app hides the system's): drag it to move the window, and leave
    room for the system's window buttons, which sit over its right end (left on a Mac). In a browser both add nothing. */
 #topbar { -webkit-app-region: drag; padding-left: calc(8px + env(titlebar-area-x, 0px)); padding-right: calc(10px + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
 #topbar button, #topbar .top-search { -webkit-app-region: no-drag; }
@@ -1004,7 +1004,9 @@ html.tv .dt-cast .cast:focus .av { outline: 2px solid var(--accent); outline-off
 html.tv .dt-cast .cast-row { padding-top: 6px; padding-left: 6px; margin-left: -6px; }
 html.tv .dt-cast .cast:focus b { color: var(--accent); }
 /* a search box: its own border shows the focus of the text field in it (a button in it, like the scope chip, has its own) */
-html.tv :is(.top-search, .cat-search, .sw-search, .pal-in) input:focus { outline: none; }
+html.tv :is(.top-search, .cat-search, .sw-search, .pal-in, .fb-search) input:focus { outline: none; }
+/* a list or a text field: its accent border is the focus (the ring as well made two) */
+html.tv select:focus, html.tv textarea:focus, html.tv input:not([type=checkbox]):not([type=radio]):not([type=range]):focus { outline: none; }
 html.tv .sw-search { border-color: var(--line); }
 html.tv .sw-search:has(input:focus) { border-color: var(--accent); }
 /* keys of a computer keyboard: no use with a remote */
@@ -1042,9 +1044,22 @@ html.tv .chan-col { width: 300px; }
 .fb-when .bar { height: 3px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
 .fb-when .bar i { display: block; height: 100%; background: var(--accent); }
 .fb-what b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-what .fb-tag { display: inline-block; margin: 3px 6px 0 0; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 650; }
+.fb-tag.live { color: #fff; background: var(--red, #e5484d); }
+.fb-tag.replay { color: var(--text); background: var(--panel-3); }
+.fb-tag.show { color: var(--text); background: color-mix(in srgb, #4c8dff 30%, transparent); }
+.fb-when .fb-onnow { font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .fb-what .fb-ok { display: inline-block; margin-top: 3px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .fb-pick { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
 .fb-pick select { width: auto; min-width: 240px; }
+.fb-pick .chip-btn .ic { width: 14px; height: 14px; }
+dialog.fb-sched { width: min(860px, calc(100vw - 24px)); height: min(720px, calc(100dvh - 24px)); }
+.fb-sched-bar { display: flex; flex-direction: column; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+.fb-sched-bar select { width: auto; max-width: 280px; }
+.fb-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.fb-days .chip-btn.on { background: var(--accent); color: var(--accent-ink); }
+.fb-sched-list { flex: 1; overflow: auto; padding: 12px 18px 18px; display: flex; flex-direction: column; gap: 8px; }
+.fb-sched-row .fb-when b { font-size: 15px; }
 .fb-pick .chip-btn { display: inline-flex; align-items: center; gap: 7px; }
 .fb-pick .chip-btn.on { background: var(--accent); color: #fff; }
 .fb-pick .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #ff4d4f; }

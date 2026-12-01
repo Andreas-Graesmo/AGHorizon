@@ -70,7 +70,7 @@ pub fn set_folder(f: &Value) -> Result<Value, String> {
     Ok(json!(js_string(f)))
 }
 
-/// [{ device, updated, blob }]: blob as base64 (JSON can't carry bytes; sidecar/entry.js does the same)
+/// [{ device, updated, blob }]: blob as base64 (JSON can't carry bytes)
 pub async fn list(vault: &Value) -> Result<Value, String> {
     use base64::Engine;
     let dir = vault_dir(vault)?;

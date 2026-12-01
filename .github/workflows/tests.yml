@@ -7,7 +7,7 @@ on:
   pull_request:
   push:
     branches: [main, migration/tauri]
-    paths: ['desktop/**', 'public/js/**', 'scripts/**', 'server.js', 'subtitles.js', 'test/**', 'package.json', '.gitattributes', '!**/*.md', '.github/workflows/tests.yml']
+    paths: ['public/js/**', 'scripts/**', 'test/**', 'package.json', '.gitattributes', '!**/*.md', '.github/workflows/tests.yml']
 
 permissions:
   contents: read

@@ -1,6 +1,6 @@
 // AG Horizon desktop app, Tauri shell (MIGRATION_PLAN.md Phase 2, Windows first).
-// Starts the app's own server (server.js as the `aghorizon-server` sidecar, with the bundled ffmpeg) and shows its
-// page, http://127.0.0.1:47831, in the main window: the same origin as the Electron app, so the page works unchanged.
+// Starts the app's own server (server-rs, the `aghorizon-server` sidecar, with the bundled ffmpeg) and shows its
+// page, http://127.0.0.1:47831, in the main window. The page keeps its data in that origin's storage.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::collections::HashMap;
@@ -32,14 +32,7 @@ const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreen
 
 struct Server(Mutex<Option<CommandChild>>);
 
-// What the first start brings over from the Electron app (MIGRATION_PLAN.md Phase 6), decided before the window opens.
-#[derive(Default)]
-struct Migration {
-    script: Mutex<Option<String>>, // initialization script that imports migration.json into the page
-    notice: Mutex<bool>,           // an Electron profile without migration.json: tell the person once
-}
-
-// Requests to the sidecar over its stdin, answered on its stdout (sidecar/entry.js): id → who waits for the answer.
+// Requests to the sidecar over its stdin, answered on its stdout (server-rs/src/main.rs): id → who waits for the answer.
 #[derive(Default)]
 struct Rpc {
     next: AtomicU64,
@@ -121,10 +114,9 @@ fn main() {
         )
         .manage(Server(Mutex::new(None)))
         .manage(Rpc::default())
-        .manage(Migration::default())
         .manage(updater::Updater::default())
         .manage(KeepAwake::default())
-        .invoke_handler(tauri::generate_handler![downloads, sync, popups, migration, keep_awake, updater::updater])
+        .invoke_handler(tauri::generate_handler![downloads, sync, popups, keep_awake, updater::updater])
         .setup(|app| {
             updater::init(app.handle());
             updater::auto_for_tests(app.handle());
@@ -134,11 +126,11 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building AG Horizon")
         .run(|app, event| match event {
-            // macOS: closing the window leaves the app in the Dock, as the Electron app did (owner's decision,
+            // macOS: closing the window leaves the app in the Dock (owner's decision,
             // MIGRATION_PLAN.md 9.7); Cmd+Q, an update's restart (an exit code) and the other systems quit
             #[cfg(target_os = "macos")]
             RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
-            // clicking the Dock icon brings the window back (a new one, as Electron's 'activate')
+            // clicking the Dock icon brings the window back (a new one)
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => match app.get_webview_window("main") {
                 Some(w) => {
@@ -180,8 +172,6 @@ fn start_server(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // the downloads list and the sync folder setting live in the app's data folder (MIGRATION_PLAN.md 3.4/3.5)
     let data_dir = app.path().app_data_dir().map_err(|e| format!("the data folder: {e}"))?;
     std::fs::create_dir_all(&data_dir).map_err(|e| format!("the data folder {}: {e}", data_dir.display()))?;
-    // before the server reads downloads.json and sync.json
-    from_electron(&app, &data_dir);
     let documents = app.path().document_dir().unwrap_or_else(|_| data_dir.clone());
     let mut envs: Vec<(String, String)> = vec![
         ("PUBLIC_DIR".into(), public.to_string_lossy().into_owned()),
@@ -197,7 +187,7 @@ fn start_server(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         envs.push(("OPENSUBTITLES_API_KEY".into(), k.into()));
     }
 
-    // stdin stays open while the app runs: the server exits when it closes (sidecar/entry.js)
+    // stdin stays open while the app runs: the server exits when it closes
     let (mut rx, child) = app
         .shell()
         .sidecar("aghorizon-server")?
@@ -340,7 +330,7 @@ async fn pick_folder(app: &AppHandle, title: &str, start: Option<String>) -> Opt
 
 /* ───────────────────────── commands for the page (public/js/tauri-shell.js) ───────────────────────── */
 
-// Downloads (electron/preload.js `downloads.*`). The engine runs in the sidecar (desktop/downloads-core.js); the
+// Downloads (the page's `downloads.*`). The engine runs in the server sidecar (server-rs/src/downloads.rs); the
 // folder dialog and Explorer are here. Only these operations exist: the page can't reach anything else.
 #[tauri::command]
 async fn downloads(app: AppHandle, op: String, args: Vec<Value>) -> Result<Value, String> {
@@ -365,14 +355,14 @@ async fn downloads(app: AppHandle, op: String, args: Vec<Value>) -> Result<Value
         }
         "openFolder" => {
             let folder = rpc(&app, "downloads.ensureFolder", json!([])).await?;
-            // as Electron's shell.openPath: '' when it worked, else the error text
+            // '' when it worked, else the error text
             Ok(json!(app.opener().open_path(folder.as_str().unwrap_or_default(), None::<&str>).err().map(|e| e.to_string()).unwrap_or_default()))
         }
         _ => Err(format!("unknown downloads operation {op}")),
     }
 }
 
-// Sync (electron/preload.js `sync.*`): the code in the system's keychain, the folder through the sidecar
+// Sync (the page's `sync.*`): the code in the system's keychain, the folder through the sidecar
 // (desktop/sync-folder.js). The encrypted files travel as base64.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     tauri::async_runtime::spawn_blocking(f).await.expect("a keychain call panicked")
@@ -407,9 +397,9 @@ async fn sync(app: AppHandle, op: String, args: Vec<Value>) -> Result<Value, Str
     }
 }
 
-// The sync code, kept as the Electron app kept it: in the system's keychain (Windows Credential Manager, the macOS
+// The sync code, kept in the system's keychain (Windows Credential Manager, the macOS
 // Keychain, the Secret Service on Linux: GNOME Keyring, KWallet), and on a Linux without one in a file in the app's
-// data folder, as Electron's safeStorage then did too (MIGRATION_PLAN.md 9.10).
+// data folder (MIGRATION_PLAN.md 9.10).
 mod code_store {
     use tauri::AppHandle;
     #[cfg(target_os = "linux")]
@@ -477,7 +467,7 @@ mod code_store {
     }
 }
 
-// As electron/main.js: tell the person, then quit. AGH_NO_DIALOG=1 (tests): just print it.
+// Tell the person, then quit. AGH_NO_DIALOG=1 (tests): just print it.
 // Only once: stopping the server below makes it report its end too.
 static FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn fail(app: &AppHandle, message: &str) {
@@ -506,7 +496,6 @@ fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
     let origin = format!("http://127.0.0.1:{port}");
     let url: Url = format!("{origin}/").parse().expect("valid url");
     let (nav_app, popup_app, nav_origin, popup_origin) = (app.clone(), app.clone(), origin.clone(), origin);
-    let legacy = legacy_bounds(app);
 
     #[allow(unused_mut)]
     let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
@@ -519,7 +508,7 @@ fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
         .shadow(true)
         .visible(false) // shown by the page once it has drawn (tauri-shell.js ready()), or after 5 s
         .disable_drag_drop_handler() // the page reads dropped .m3u files itself (boot.js)
-        // stay on the app's own page; real links go to the system browser (electron/main.js will-navigate)
+        // stay on the app's own page; real links go to the system browser 
         .on_navigation(move |u| {
             let own = u.origin().ascii_serialization() == nav_origin;
             if !own && (u.scheme() == "http" || u.scheme() == "https") {
@@ -538,17 +527,8 @@ fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
             }
             NewWindowResponse::Deny
         });
-    if let Some(script) = app.state::<Migration>().script.lock().unwrap().clone() {
-        builder = builder.initialization_script(&script);
-    }
-    if let Some(b) = &legacy {
-        builder = builder.inner_size(b.width, b.height);
-        if let (Some(x), Some(y)) = (b.x, b.y) {
-            builder = builder.position(x, y);
-        }
-    }
 
-    // 9.7 macOS: the system's traffic lights over the top bar's left end, as in the Electron app (titleBarStyle
+    // 9.7 macOS: the system's traffic lights over the top bar's left end, (titleBarStyle
     // 'hidden'); the top bar stays the title bar (tauri-shell.js leaves room for them and adds no buttons)
     #[cfg(target_os = "macos")]
     {
@@ -571,10 +551,7 @@ fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
     }
 
     let window = builder.build()?;
-    if legacy.map(|b| b.maximized).unwrap_or(false) {
-        let _ = window.maximize();
-    }
-    // closing the app window takes picture-in-picture and the mirror with it (electron/main.js 'closed')
+    // closing the app window takes picture-in-picture and the mirror with it 
     let a = app.clone();
     window.on_window_event(move |e| {
         if let WindowEvent::Destroyed = e {
@@ -585,9 +562,6 @@ fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
             }
         }
     });
-    if *app.state::<Migration>().notice.lock().unwrap() {
-        notice_no_export(app);
-    }
     tauri::async_runtime::spawn(async move {
         tokio_sleep(Duration::from_secs(5)).await;
         let _ = window.show();
@@ -595,132 +569,10 @@ fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
     Ok(())
 }
 
-/* ───────────────────────── the first start after the Electron app (MIGRATION_PLAN.md Phase 6) ───────────────────────── */
-
-const IMPORT_MARKER: &str = "electron-import.json";
-const NOTICE_MARKER: &str = "electron-import-notice";
-
-// The Electron app's data folder: <appData>/Tuner IPTV (Windows %APPDATA%\Tuner IPTV), next to this app's config dir.
-fn electron_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
-    let dir = app.path().app_config_dir().ok()?.parent()?.join("Tuner IPTV");
-    dir.is_dir().then_some(dir)
-}
-
-fn from_electron(app: &AppHandle, data_dir: &std::path::Path) {
-    let Some(old) = electron_dir(app) else { return };
-    // 6.1 plain files, only where this app has none yet; the downloaded films stay where they are
-    for f in ["downloads.json", "sync.json"] {
-        let (from, to) = (old.join(f), data_dir.join(f));
-        if from.is_file() && !to.exists() {
-            if let Err(e) = std::fs::copy(&from, &to) {
-                eprintln!("migration: could not copy {f}: {e}");
-            }
-        }
-    }
-    let export = old.join("migration.json");
-    let Ok(text) = std::fs::read_to_string(&export) else {
-        // 6.4 an Electron profile but no export (the bridge version was never run): say so once
-        let never_imported = !data_dir.join(IMPORT_MARKER).exists() && !data_dir.join(NOTICE_MARKER).exists();
-        if never_imported && old.join("Local Storage").is_dir() {
-            *app.state::<Migration>().notice.lock().unwrap() = true;
-        }
-        return;
-    };
-    let Ok(mut data) = serde_json::from_str::<Value>(&text) else {
-        eprintln!("migration: migration.json is not readable JSON");
-        return;
-    };
-    // 6.3 the sync code, put there by the hand-over: into Credential Manager (unless this app has one), then out of the file
-    if let Some(code) = data.get("syncCode").and_then(|c| c.as_str()).map(String::from) {
-        if !code.is_empty() && code_store::get(app).map(|c| c.is_empty()).unwrap_or(false) {
-            if let Err(e) = code_store::set(app, &code) {
-                eprintln!("migration: could not store the sync code: {e}");
-                return; // keep it in the file: next start tries again
-            }
-        }
-        if let Some(obj) = data.as_object_mut() {
-            obj.remove("syncCode");
-        }
-        let tmp = export.with_extension("json.tmp");
-        if std::fs::write(&tmp, data.to_string()).and_then(|_| std::fs::rename(&tmp, &export)).is_err() {
-            eprintln!("migration: could not remove the sync code from migration.json");
-        }
-    }
-    // 6.2 the page's storage: once, by an initialization script that runs before the page's own scripts
-    if data_dir.join(IMPORT_MARKER).exists() || data.get("format").and_then(|f| f.as_u64()) != Some(1) {
-        return;
-    }
-    let payload = json!({ "localStorage": data["localStorage"], "indexedDB": data["indexedDB"] });
-    let script = format!(
-        "if (location.origin === 'http://127.0.0.1:{}' && !window.__aghMigrating) window.__aghMigrating = {}({});",
-        port(),
-        include_str!("../../desktop/migration-import.js").lines().filter(|l| !l.starts_with("//")).collect::<Vec<_>>().join("\n"),
-        payload
-    );
-    *app.state::<Migration>().script.lock().unwrap() = Some(script);
-}
-
-fn notice_no_export(app: &AppHandle) {
-    if let Ok(dir) = app.path().app_data_dir() {
-        let _ = std::fs::write(dir.join(NOTICE_MARKER), "shown\n");
-    }
-    if std::env::var("AGH_NO_DIALOG").is_ok() {
-        eprintln!("migration: no export from the previous version");
-        return;
-    }
-    app.dialog()
-        .message("Your playlists, favourites and history from the previous version of AG Horizon could not be brought over yet. Start the previous version once (it is still installed), close it, and then start this one again. Or restore them from sync.")
-        .title("AG Horizon")
-        .kind(MessageDialogKind::Info)
-        .show(|_| {});
-}
-
-// The page reports the import (tauri-shell.js): from now on it isn't offered again.
-#[tauri::command]
-fn migration(app: AppHandle, op: String, result: Option<Value>) -> Result<Value, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    match op.as_str() {
-        "done" => {
-            let record = json!({ "importedAt": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0), "result": result });
-            std::fs::write(dir.join(IMPORT_MARKER), record.to_string()).map_err(|e| e.to_string())?;
-            *app.state::<Migration>().script.lock().unwrap() = None;
-            Ok(Value::Null)
-        }
-        "status" => Ok(json!({
-            "imported": dir.join(IMPORT_MARKER).exists(),
-            "noticeShown": dir.join(NOTICE_MARKER).exists(),
-        })),
-        _ => Err(format!("unknown migration operation {op}")),
-    }
-}
-
-// The Electron app's last window bounds (<appData>/Tuner IPTV/window-state.json, logical pixels), used once: until
-// the window-state plugin has its own file (MIGRATION_PLAN.md 4.1).
-struct LegacyBounds {
-    x: Option<f64>,
-    y: Option<f64>,
-    width: f64,
-    height: f64,
-    maximized: bool,
-}
-fn legacy_bounds(app: &AppHandle) -> Option<LegacyBounds> {
-    let config = app.path().app_config_dir().ok()?;
-    if config.join(tauri_plugin_window_state::DEFAULT_FILENAME).exists() {
-        return None;
-    }
-    let text = std::fs::read_to_string(config.parent()?.join("Tuner IPTV").join("window-state.json")).ok()?;
-    let v: Value = serde_json::from_str(&text).ok()?;
-    let (width, height) = (v["width"].as_f64()?, v["height"].as_f64()?);
-    if width < 400.0 || height < 300.0 {
-        return None;
-    }
-    Some(LegacyBounds { x: v["x"].as_f64(), y: v["y"].as_f64(), width, height, maximized: v["maximized"].as_bool() == Some(true) })
-}
-
 /* ───────────────────────── picture-in-picture and the mirror window ───────────────────────── */
 
 // window.open("about:blank", "ag-horizon-pip") and window.open("/mirror.html[?d=<monitor>]", "tuner-mirror"):
-// Tauri windows handed to WebView2, so the page keeps scripting them as before (spike 0.2). As electron/main.js:
+// Tauri windows handed to WebView2, so the page keeps scripting them as before (spike 0.2). As before:
 // frameless; PiP 480x270, on top, bottom right; the mirror floating on top, or fullscreen on the monitor picked.
 fn popup(app: &AppHandle, url: &Url, features: NewWindowFeatures) -> NewWindowResponse<Wry> {
     let pip = url.as_str() == "about:blank";
@@ -751,7 +603,7 @@ fn popup(app: &AppHandle, url: &Url, features: NewWindowFeatures) -> NewWindowRe
             if let Some(key) = display {
                 fullscreen_on(&window, &key);
             }
-            // the floating ones (picture-in-picture, the mirror without a monitor) keep the picture's shape, as in Electron
+            // the floating ones (picture-in-picture, the mirror without a monitor) keep the picture's shape
             if pip || floating {
                 aspect::hold_16_9(&window);   // by the system, while it is dragged (#33)
                 keep_16_9(&window);           // and afterwards, where the system can't (Wayland)
@@ -765,7 +617,7 @@ fn popup(app: &AppHandle, url: &Url, features: NewWindowFeatures) -> NewWindowRe
     }
 }
 
-// bottom right of the work area of the screen the app window is on, 24 px in (electron/main.js float())
+// bottom right of the work area of the screen the app window is on, 24 px in
 fn bottom_right(app: &AppHandle, w: f64, h: f64) -> Option<(f64, f64)> {
     let m = app.get_webview_window("main")?.current_monitor().ok()??;
     let (area, scale) = (m.work_area(), m.scale_factor());
@@ -787,7 +639,7 @@ fn fullscreen_on(window: &WebviewWindow, key: &str) {
     }
 }
 
-// #33 The system keeps a popup at 16:9 while one of its edges is dragged, as Electron's setAspectRatio does. Tauri
+// #33 The system keeps a popup at 16:9 while one of its edges is dragged Tauri
 // has no such setting, so it is set per system. (Before, the window was corrected during the drag, which fought it:
 // dragging the top edge on Windows moved the window up and down, and the bottom edge lagged.)
 mod aspect {

@@ -1,4 +1,4 @@
-//! /api/stream and /api/tracks, as server.js does (rewriteM3u8, tsSniffer, parsePmt, handleStream, handleTracks).
+//! /api/stream and /api/tracks.
 
 use crate::util::*;
 use bytes::Bytes;

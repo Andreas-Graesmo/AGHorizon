@@ -196,3 +196,14 @@ test('multi view: swapping a picture with one that has not loaded yet keeps both
   assert.strictEqual(ctx.mv.pending[1], sport);
   assert.strictEqual(ctx.mv.pending[0], null);
 });
+
+test('every page script parses', () => {
+  // the page scripts run only in the app window, so nothing else would notice a syntax error in them
+  const fs = require('fs');
+  const path = require('path');
+  const vm = require('vm');
+  const dirs = [path.join(__dirname, '..', 'public'), path.join(__dirname, '..', 'public', 'js')];
+  const files = dirs.flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.js')).map((f) => path.join(d, f)));
+  assert.ok(files.length > 5);
+  for (const f of files) assert.doesNotThrow(() => new vm.Script(fs.readFileSync(f, 'utf8'), { filename: f }), f);
+});

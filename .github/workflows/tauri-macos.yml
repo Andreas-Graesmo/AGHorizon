@@ -1,5 +1,5 @@
 # MIGRATION_PLAN.md 9.7 / 9.8: build the Tauri app for macOS, one universal app for Apple silicon and Intel (ad hoc
-# signed like the Electron app), and check it end to end (e2e/tauri-unix.js) on both kinds of Mac, with its pinned
+# signed), and check it end to end (e2e/tauri-unix.js) on both kinds of Mac, with its pinned
 # ffmpeg (our build, scripts/ffmpeg-macos.sh).
 name: Tauri app on macOS (migration, phase 9)
 
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [migration/tauri]
-    paths: ['desktop/**', 'src-tauri/**', 'scripts/tauri-prep.js', 'server-rs/**', 'public/**', 'e2e/tauri-unix.js', 'e2e/tauri-migration-unix.js', 'test/fixtures/**', '!**/*.md', '.github/workflows/tauri-macos.yml']
+    paths: ['src-tauri/**', 'scripts/tauri-prep.js', 'server-rs/**', 'public/**', 'e2e/tauri-unix.js', 'test/fixtures/**', '!**/*.md', '.github/workflows/tauri-macos.yml']
 
 permissions:
   contents: read
@@ -53,11 +53,6 @@ jobs:
       - name: End to end
         timeout-minutes: 12
         run: node e2e/tauri-unix.js src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app src-tauri/binaries/ffmpeg-universal-apple-darwin
-      # 9.10: from the Electron app to this one, as tauri-linux.yml does on Linux: the export 2.6.0 writes (recorded in
-      # test/fixtures/migration), imported once; the sync code goes into the Keychain
-      - name: Electron → Tauri (data and sync code)
-        timeout-minutes: 12
-        run: node e2e/tauri-migration-unix.js src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app
       # the same app for the Apple silicon Mac below (tar keeps its signature and permissions)
       - name: The app, for the Apple silicon run
         run: tar -C src-tauri/target/universal-apple-darwin/release/bundle/macos -cf "$RUNNER_TEMP/app.tar" "AG Horizon.app"

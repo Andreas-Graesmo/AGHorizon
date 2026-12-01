@@ -112,10 +112,12 @@ function fbWhen(ms) {
 }
 
 const FB_MAX_CHANNELS = 6;
+const FB_TAGS = { live: 'Live match', replay: 'Replay', show: 'Show' };
 fb.open = new Set();   // the rows whose channels all show ("+16 more" pressed)
 const fbRowKey = (r) => `${r.p[0]}|${r.p[2]}`;
 function fbRow(r, now, replay = false) {
-  const live = r.p[0] <= now && !replay;
+  const live = r.p[0] <= now && !replay && r.tag !== 'replay' && r.tag !== 'show';
+  const onNow = r.p[0] <= now && r.p[1] > now;
   const open = fb.open.has(fbRowKey(r));
   // a match from the fixture list: its English name and competition, and an English description if a channel has one
   const title = r.fx ? `${r.fx.home} – ${r.fx.away}` : r.p[2] || '';
@@ -123,10 +125,10 @@ function fbRow(r, now, replay = false) {
   const chs = (open ? r.chs : r.chs.slice(0, FB_MAX_CHANNELS)).map((ch) => `<button class="chip-btn fb-ch" data-fb-play="${esc(ch.uid)}" title="Watch on ${esc(ch.name)}">${esc(ch.name)}</button>`).join('');
   const more = r.chs.length <= FB_MAX_CHANNELS ? ''
     : `<button class="chip-btn ghost fb-more" data-fb-more="${esc(fbRowKey(r))}">${open ? 'Fewer' : `+${r.chs.length - FB_MAX_CHANNELS} more`}</button>`;
-  const pct = live ? Math.max(0, Math.min(100, ((now - r.p[0]) / (r.p[1] - r.p[0])) * 100)) : 0;
+  const pct = onNow ? Math.max(0, Math.min(100, ((now - r.p[0]) / (r.p[1] - r.p[0])) * 100)) : 0;
   return `<div class="fb-row${live ? ' live' : ''}${replay ? ' replay' : ''}">
-    <div class="fb-when">${live ? '<span class="live-badge"><i></i>LIVE</span>' : esc(fbWhen(r.p[0]))}<small>${esc(fmtTime(r.p[0]))} – ${esc(fmtTime(r.p[1]))}</small>${live ? `<div class="bar"><i style="width:${pct.toFixed(0)}%"></i></div>` : ''}</div>
-    <div class="fb-what"><b>${esc(title)}</b>${r.fx ? `<span class="fb-ok" title="Kick-off ${esc(fbWhen(r.fx.at))}: ${esc(fbVs(r.fx))}">✓ ${esc(r.fx.league || 'Match')}</span>` : ''}${about ? `<p class="muted">${esc(String(about).slice(0, 160))}</p>` : ''}</div>
+    <div class="fb-when">${live ? '<span class="live-badge"><i></i>LIVE</span>' : onNow && !replay ? '<span class="fb-onnow">On now</span>' : esc(fbWhen(r.p[0]))}<small>${esc(fmtTime(r.p[0]))} – ${esc(fmtTime(r.p[1]))}</small>${onNow && !replay ? `<div class="bar"><i style="width:${pct.toFixed(0)}%"></i></div>` : ''}</div>
+    <div class="fb-what"><b>${esc(title)}</b>${FB_TAGS[r.tag] ? `<span class="fb-tag ${r.tag}">${FB_TAGS[r.tag]}</span>` : ''}${r.fx ? `<span class="fb-ok" title="Kick-off ${esc(fbWhen(r.fx.at))}: ${esc(fbVs(r.fx))}">✓ ${esc(r.fx.league || 'Match')}</span>` : ''}${about ? `<p class="muted">${esc(String(about).slice(0, 160))}</p>` : ''}</div>
     <div class="fb-chs">${chs}${more}</div></div>`;
 }
 
@@ -196,16 +198,17 @@ function fbShownTeams(teams) {
   return [teams.find((t) => t.id === id) || fbMainTeam()];
 }
 function fbTeamPick(teams, shown) {
-  if (teams.length < 2) return '';
+  const sched = '<button class="chip-btn" data-fb-act="schedule"><svg class="ic"><use href="#i-guide"/></svg>Schedule</button>';
+  if (teams.length < 2) return `<div class="fb-pick">${sched}</div>`;
   const all = fbAllLive();
   return `<div class="fb-pick"><span class="muted">Team</span><select id="fbPick" aria-label="Team shown">${teams.map((t) =>
     `<option value="${t.id}"${t === shown && !all ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}${all ? '<option value="*" selected hidden>All teams, live now</option>' : ''}</select>
-    <button class="chip-btn${all ? ' on' : ''}" data-fb-act="all-live" aria-pressed="${all}"><span class="live-dot"></span>All live now</button></div>`;
+    <button class="chip-btn${all ? ' on' : ''}" data-fb-act="all-live" aria-pressed="${all}"><span class="live-dot"></span>All live now</button>${sched}</div>`;
 }
 
 function fbBody() {
   const teams = fbTeamsChosen();
-  if (!teams.length) return fbSearchHtml() + (fb.q.trim() ? '' : `<div class="hint-card fb-start"><b>Pick your teams</b><p class="muted">Choose the teams you follow, and their matches show here: what’s on now, what’s coming up, and the channels showing them.</p><button class="btn" data-fb-act="teams">Pick your teams</button></div>`);
+  if (!teams.length) return fbSearchHtml() + fbTeamPick(teams, null) + (fb.q.trim() ? '' : `<div class="hint-card fb-start"><b>Pick your teams</b><p class="muted">Choose the teams you follow, and their matches show here: what’s on now, what’s coming up, and the channels showing them.</p><button class="btn" data-fb-act="teams">Pick your teams</button></div>`);
   const shown = fbShownTeams(teams);
   if (teams.length > 1 && fbAllLive()) return fbSearchHtml() + fbTeamPick(teams, null) + fbAllLiveHtml(teams);
   return fbSearchHtml() + fbTeamPick(teams, shown[0]) + shown.map((t) => `<section class="sec fb-team" data-team="${t.id}">
@@ -276,6 +279,7 @@ $('#v-football').addEventListener('click', (e) => {
     $('#v-football [data-fb-act="all-live"]')?.focus();
     return;
   }
+  if (act && act.dataset.fbAct === 'schedule') { fbSchedOpen(); return; }
   // Your teams: Settings › Football (Back comes back here)
   if (act && act.dataset.fbAct === 'teams') openSettings('Football');
 });
@@ -339,3 +343,135 @@ $('#v-settings').addEventListener('change', (e) => {
   LS.set('tuner.fbTeam', '');   // the Football page opens on it
   fb.dash = '';
 });
+
+/* ── Schedule: a league's matches (or your teams'), today and the next 6 days, from TheSportsDB; the ones the TV guide
+   has get their channels, to watch from here. A dialog over the page; Back or ✕ closes it. ── */
+const FB_SCHED_LEAGUES = [['mine', 'Your teams'], ['4328', 'Premier League'], ['4329', 'Championship'], ['4358', 'Eliteserien'],
+  ['4335', 'La Liga'], ['4332', 'Serie A'], ['4331', 'Bundesliga'], ['4334', 'Ligue 1'], ['4480', 'Champions League'],
+  ['4481', 'Europa League'], ['5071', 'Conference League'], ['4482', 'FA Cup']];
+fb.sched = { day: 0, cache: new Map() };
+const fbSchedLeague = () => LS.get('tuner.fbSchedLeague', fbTeamsChosen().length ? 'mine' : '4328');
+const fbDayStart = (n) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime(); };
+
+function fbSchedDialog() {
+  let dlg = $('#fbSchedDlg');
+  if (dlg) return dlg;
+  dlg = document.createElement('dialog');
+  dlg.id = 'fbSchedDlg';
+  dlg.className = 'fb-sched';
+  dlg.setAttribute('aria-labelledby', 'fbSchedTitle');
+  dlg.innerHTML = `<div class="dlg-head"><h2 id="fbSchedTitle">Schedule</h2><button class="icon-btn" data-fb-sched="close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="fb-sched-bar"></div><div class="fb-sched-list"></div>`;
+  document.body.appendChild(dlg);
+  dlg.addEventListener('click', (e) => {
+    if (e.target === dlg) { dlg.close(); return; }   // outside it
+    const b = e.target.closest('[data-fb-sched]');
+    if (b && b.dataset.fbSched === 'close') { dlg.close(); return; }
+    if (b && b.dataset.fbSched === 'day') { fb.sched.day = +b.dataset.day; fbSchedRender(); dlg.querySelector(`[data-fb-sched="day"][data-day="${fb.sched.day}"]`)?.focus(); return; }
+    const play = e.target.closest('[data-fb-play]');
+    if (play) {
+      const ch = (fb.index && fb.index.data && fb.index.data.chans.find((c) => c.ch.uid === play.dataset.fbPlay) || {}).ch;
+      if (ch) { dlg.close(); playChannel(ch); }
+    }
+  });
+  // closed: back on the Schedule button (unless a channel is playing)
+  dlg.addEventListener('close', () => { if (ui.route === 'football') setTimeout(() => $('#v-football [data-fb-act="schedule"]')?.focus(), 0); });
+  dlg.addEventListener('change', (e) => {
+    if (e.target.id !== 'fbSchedLeague') return;
+    LS.set('tuner.fbSchedLeague', e.target.value);
+    fbSchedRender();
+    $('#fbSchedLeague')?.focus();
+  });
+  return dlg;
+}
+function fbSchedOpen() {
+  const dlg = fbSchedDialog();
+  fb.sched.day = 0;
+  fbSchedRender();
+  dlg.showModal();
+  $('#fbSchedLeague')?.focus();
+}
+
+// A league's matches on one of the days: TheSportsDB's day of that date (one request; its days are UTC, close enough
+// here: a match just after midnight may show on the day before)
+const fbLocalDate = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function fbSchedEvents(league, day) {
+  const from = fbDayStart(day), to = fbDayStart(day + 1);
+  const key = `${league}|${from}`;
+  if (fb.sched.cache.has(key)) return fb.sched.cache.get(key);
+  const job = (async () => {
+    let all = [];
+    if (league === 'mine') {
+      for (const t of fbTeamsChosen()) { const fx = await fbFixturesReady(t); if (fx) all.push(...fx.next, ...fx.last); }
+    } else {
+      const r = await fetch(`/api/schedule?league=${league}&d=${fbLocalDate(from)}`);
+      if (!r.ok) { const e = new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`); e.busy = r.status === 503; throw e; }
+      all = (await r.json()).events;
+    }
+    const seen = new Set();
+    return all.filter((e) => (league !== 'mine' || (e.at >= from && e.at < to)) && !seen.has(`${e.home}|${e.away}|${e.at}`) && seen.add(`${e.home}|${e.away}|${e.at}`)).sort((a, b) => a.at - b.at);
+  })();
+  job.catch(() => fb.sched.cache.delete(key));   // a failure is asked again next time
+  fb.sched.cache.set(key, job);
+  if (Date.now() - (fb.sched.at || 0) > 3600e3) { fb.sched.at = Date.now(); for (const k of [...fb.sched.cache.keys()]) if (k !== key) fb.sched.cache.delete(k); }
+  return job;
+}
+// a team's fixtures, waiting for them if they are on their way
+async function fbFixturesReady(team) {
+  let v = fbFixtures(team);
+  for (let i = 0; !v && i < 40 && fb.fx[team.id] && fb.fx[team.id].busy; i++) { await new Promise((r) => setTimeout(r, 250)); v = fbFixtures(team); }
+  return v;
+}
+
+// The guide's airings of a match at its kick-off: both teams named, by their names we know or their own words
+const FB_GENERIC = new Set(['real', 'club', 'city', 'united', 'town', 'sporting', 'athletic', 'atletico', 'fc', 'cf', 'ac', 'sc', 'deportivo', 'calcio', 'olympique', 'borussia', 'stade', 'racing', 'union', 'rovers', 'wanderers', 'albion', 'hotspur']);
+function fbSideTest(name) {
+  const t = FB_TEAMS.find((x) => fbMatches(x, name));
+  if (t) return (doc) => fbMatchDoc(t, doc);
+  const words = fbNorm(name).split(' ').filter((w) => w.length >= 4 && !FB_GENERIC.has(w));
+  const all = ` ${fbNorm(name)} `;
+  return (doc) => doc.t.includes(all) || words.some((w) => doc.t.includes(` ${w} `));
+}
+function fbSchedChannels(ev, index, now) {
+  if (!index || ev.at > now + 48 * 3600e3 || ev.at + 3 * 3600e3 < now) return [];
+  const a = fbSideTest(ev.home), b = fbSideTest(ev.away);
+  const r = fbSearchIndex((doc) => a(doc) && b(doc), index, now, true);
+  const chs = [];
+  for (const row of fbGroup([...r.now, ...r.later])) if (fbAtKickoff(row.p, ev.at)) for (const c of row.chs) if (!chs.includes(c)) chs.push(c);
+  return chs;
+}
+
+async function fbSchedRender() {
+  const dlg = fbSchedDialog();
+  const league = fbSchedLeague(), day = fb.sched.day;
+  const days = Array.from({ length: 7 }, (_, n) => {
+    const d = new Date(fbDayStart(n));
+    return [n, n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })];
+  });
+  dlg.querySelector('.fb-sched-bar').innerHTML = `<select id="fbSchedLeague" aria-label="League">${FB_SCHED_LEAGUES.map(([v, l]) => `<option value="${v}"${v === league ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    <div class="fb-days">${days.map(([n, l]) => `<button class="chip-btn${n === day ? ' on' : ''}" data-fb-sched="day" data-day="${n}" aria-pressed="${n === day}">${esc(l)}</button>`).join('')}</div>`;
+  const list = dlg.querySelector('.fb-sched-list');
+  list.innerHTML = '<p class="muted fb-none">Loading the schedule…</p>';
+  let evs;
+  try { evs = await fbSchedEvents(league, day); } catch (e) {
+    if (fbSchedLeague() !== league || fb.sched.day !== day) return;
+    if (e.busy) {
+      // TheSportsDB's free key: too many requests this minute. Asked again by itself while the same choice shows.
+      list.innerHTML = '<p class="muted fb-none">TheSportsDB is busy right now. Trying again in a moment…</p>';
+      clearTimeout(fb.sched.retry);
+      fb.sched.retry = setTimeout(() => { if (dlg.open && fbSchedLeague() === league && fb.sched.day === day) fbSchedRender(); }, 20000);
+    } else list.innerHTML = `<p class="muted fb-none">The schedule could not be loaded (${esc(e.message)}).</p>`;
+    return;
+  }
+  if (fbSchedLeague() !== league || fb.sched.day !== day) return;   // another choice was made meanwhile
+  if (!evs.length) { list.innerHTML = `<p class="muted fb-none">${league === 'mine' ? (fbTeamsChosen().length ? 'None of your teams plays that day.' : 'Pick your teams in Settings › Football.') : 'No matches that day.'}</p>`; return; }
+  const now = Date.now(), index = fbIndex();
+  list.innerHTML = evs.map((ev) => {
+    const live = !ev.score && ev.at <= now && now < ev.at + 2 * 3600e3;
+    const chs = fbSchedChannels(ev, index, now);
+    return `<div class="fb-row fb-sched-row${live ? ' live' : ''}">
+      <div class="fb-when">${live ? '<span class="live-badge"><i></i>LIVE</span>' : `<b>${esc(fmtTime(ev.at))}</b>`}</div>
+      <div class="fb-what"><b>${esc(ev.home)} – ${esc(ev.away)}${ev.score ? ` <span class="fb-score">${esc(ev.score)}</span>` : ''}</b>${league === 'mine' && ev.league ? `<p class="muted">${esc(ev.league)}</p>` : ''}</div>
+      <div class="fb-chs">${chs.slice(0, 4).map((ch) => `<button class="chip-btn fb-ch" data-fb-play="${esc(ch.uid)}">${esc(ch.name)}</button>`).join('')}${chs.length > 4 ? `<span class="muted">+${chs.length - 4}</span>` : ''}</div></div>`;
+  }).join('');
+}

@@ -1,5 +1,5 @@
 //! TMDB, with the app's key: /api/tmdb (runtime and cast of one title) and /api/trending (this week's most
-//! popular), as server.js does. AGH_TMDB_BASE points both servers at the test suite's fake TMDB.
+//! popular). AGH_TMDB_BASE points it at the test suite's fake TMDB.
 
 use crate::util::*;
 use serde_json::{json, Value};

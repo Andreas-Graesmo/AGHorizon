@@ -1,4 +1,4 @@
-//! /api/epg: an XMLTV guide (plain or gzipped) as compact JSON, as server.js does (xmltvParser, loadEpg, filterEpg).
+//! /api/epg: an XMLTV guide (plain or gzipped) as compact JSON.
 
 use crate::util::*;
 use regex::Regex;
@@ -8,7 +8,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
 
-/// normName in server.js / public/js/core.js: lower case, only letters and digits (Unicode).
+/// normName in public/js/core.js: lower case, only letters and digits (Unicode).
 pub fn norm_name(s: &str) -> String {
     static OTHER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}]+").unwrap());
     OTHER.replace_all(&s.to_lowercase(), "").into_owned()

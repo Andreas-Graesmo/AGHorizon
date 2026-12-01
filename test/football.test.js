@@ -167,3 +167,27 @@ test("a word that also means other things doesn't count in another sport (Spurs:
   for (const s of ['San Antonio Spurs vs Boston Celtics', 'NBA: Spurs vs Celtics', 'Spurs @ Celtics', 'Basketball: Spurs - Lakers']) assert.ok(!fbMatches(spurs, s), s);
   for (const s of ['Spurs v Arsenal', 'Premier League: Spurs - Chelsea', 'Tottenham Hotspur v Arsenal']) assert.ok(fbMatches(spurs, s), s);
 });
+
+test('tags: a match on now that was played earlier stays among what is on now, tagged Replay; shows are tagged Show', () => {
+  const { fbSplitTeam } = require('../public/js/football-core');
+  const rm = FB_TEAMS.find((t) => t.id === 'real-madrid');
+  const T = (s) => Date.parse(`2026-${s}:00Z`);
+  const row = (a, b, title, desc = '') => ({ p: [T(a), T(b), title, desc], chs: [{ name: title }] });
+  const fixtures = [
+    { home: 'Real Madrid', away: 'Alavés', league: 'La Liga', at: T('11-29T15:00'), score: '2-0' },
+    { home: 'Girona', away: 'Real Madrid', league: 'La Liga', at: T('12-02T20:00'), score: '' },
+  ];
+  const now = T('11-30T18:30');
+  const s = fbSplitTeam([
+    row('11-30T18:00', '11-30T20:00', 'La Liga EA Sports 2026-27 - Real Madrid x Alavés', 'Assiste ao jogo da LALIGA entre Real Madrid e Alavés.'),
+    row('11-30T18:15', '11-30T19:00', 'Real Madrid TV: Noticias'),
+    row('12-01T10:00', '12-01T12:00', 'Real Madrid - Alavés'),
+    row('12-02T19:45', '12-02T22:00', 'Girona - Real Madrid'),
+  ], rm, fixtures, now);
+  assert.deepStrictEqual(s.main.map((r) => [r.p[2], r.tag]), [
+    ['La Liga EA Sports 2026-27 - Real Madrid x Alavés', 'replay'],
+    ['Real Madrid TV: Noticias', 'show'],
+    ['Girona - Real Madrid', 'live'],
+  ]);
+  assert.deepStrictEqual(s.replays.map((r) => [r.p[2], r.tag]), [['Real Madrid - Alavés', 'replay']]);
+});
