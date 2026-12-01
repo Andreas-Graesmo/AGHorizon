@@ -432,13 +432,31 @@ function fbSideTest(name) {
   const all = ` ${fbNorm(name)} `;
   return (doc) => doc.t.includes(all) || words.some((w) => doc.t.includes(` ${w} `));
 }
-function fbSchedChannels(ev, index, now) {
-  if (!index || ev.at > now + 48 * 3600e3 || ev.at + 3 * 3600e3 < now) return [];
-  const a = fbSideTest(ev.home), b = fbSideTest(ev.away);
-  const r = fbSearchIndex((doc) => a(doc) && b(doc), index, now, true);
-  const chs = [];
-  for (const row of fbGroup([...r.now, ...r.later])) if (fbAtKickoff(row.p, ev.at)) for (const c of row.chs) if (!chs.includes(c)) chs.push(c);
-  return chs;
+// The channels showing each match, found in one pass over the guide's football programmes (not the whole guide once
+// per match: on a TV that took long enough to freeze the remote), a slice at a time, so the list shows at once and
+// the channels arrive as they are found. done(i, channels) for each match that has some.
+function fbSchedChannels(evs, index, now, done, alive) {
+  if (!index) return;
+  const want = evs.map((ev, i) => ({ ev, i, chs: [], a: fbSideTest(ev.home), b: fbSideTest(ev.away) }))
+    .filter((x) => x.ev.at <= now + 48 * 3600e3 && x.ev.at + 3 * 3600e3 >= now);   // only what the guide reaches
+  if (!want.length) return;
+  const progs = index.sport;
+  let k = 0;
+  const step = () => {
+    if (!alive()) return;
+    const end = Math.min(progs.length, k + 1500);
+    for (; k < end; k++) {
+      const h = progs[k];
+      if (h.p[1] <= now) continue;
+      for (const x of want) {
+        if (x.chs.includes(h.ch) || !fbAtKickoff(h.p, x.ev.at)) continue;   // the cheap test first
+        if (x.a(h.doc) && x.b(h.doc)) x.chs.push(h.ch);
+      }
+    }
+    if (k < progs.length) { setTimeout(step, 0); return; }
+    for (const x of want) if (x.chs.length) done(x.i, x.chs);
+  };
+  step();
 }
 
 async function fbSchedRender() {
@@ -466,12 +484,16 @@ async function fbSchedRender() {
   if (fbSchedLeague() !== league || fb.sched.day !== day) return;   // another choice was made meanwhile
   if (!evs.length) { list.innerHTML = `<p class="muted fb-none">${league === 'mine' ? (fbTeamsChosen().length ? 'None of your teams plays that day.' : 'Pick your teams in Settings › Football.') : 'No matches that day.'}</p>`; return; }
   const now = Date.now(), index = fbIndex();
-  list.innerHTML = evs.map((ev) => {
+  const chips = (chs) => `${chs.slice(0, 4).map((ch) => `<button class="chip-btn fb-ch" data-fb-play="${esc(ch.uid)}">${esc(ch.name)}</button>`).join('')}${chs.length > 4 ? `<span class="muted">+${chs.length - 4}</span>` : ''}`;
+  const token = fb.sched.token = (fb.sched.token || 0) + 1;
+  list.innerHTML = evs.map((ev, i) => {
     const live = !ev.score && ev.at <= now && now < ev.at + 2 * 3600e3;
-    const chs = fbSchedChannels(ev, index, now);
-    return `<div class="fb-row fb-sched-row${live ? ' live' : ''}">
+    return `<div class="fb-row fb-sched-row${live ? ' live' : ''}" data-ev="${i}">
       <div class="fb-when">${live ? '<span class="live-badge"><i></i>LIVE</span>' : `<b>${esc(fmtTime(ev.at))}</b>`}</div>
       <div class="fb-what"><b>${esc(ev.home)} – ${esc(ev.away)}${ev.score ? ` <span class="fb-score">${esc(ev.score)}</span>` : ''}</b>${league === 'mine' && ev.league ? `<p class="muted">${esc(ev.league)}</p>` : ''}</div>
-      <div class="fb-chs">${chs.slice(0, 4).map((ch) => `<button class="chip-btn fb-ch" data-fb-play="${esc(ch.uid)}">${esc(ch.name)}</button>`).join('')}${chs.length > 4 ? `<span class="muted">+${chs.length - 4}</span>` : ''}</div></div>`;
+      <div class="fb-chs"></div></div>`;
   }).join('');
+  // the channels, as they are found (a newer choice of league or day stops this one)
+  fbSchedChannels(evs, index, now, (i, chs) => { const el = list.querySelector(`[data-ev="${i}"] .fb-chs`); if (el) el.innerHTML = chips(chs); },
+    () => fb.sched.token === token && dlg.open);
 }

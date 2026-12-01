@@ -274,7 +274,7 @@ async function main() {
   // Android 12+: it doesn't install at once (that closed the app under the person); it waits for them to leave the app
   const updated = () => (adb('shell', 'dumpsys', 'package', PKG).match(/lastUpdateTime=([^\n]+)/) || [])[1] || '';
   const beforeLeave = updated();
-  check('the download waits for the app to be left', await ev(`!!(upd.st && upd.st.onLeave) && /installs when you leave/.test(document.querySelector('#updBanner').textContent)`), await ev(`JSON.stringify(upd.st)`));
+  check('the download waits for the app to be left', await ev(`!!(upd.st && upd.st.onLeave) && /will be installed when you close the app/.test(document.querySelector('#updBanner').textContent)`), await ev(`JSON.stringify(upd.st)`));
   const resumed = () => adb('shell', 'dumpsys', 'activity', 'activities').split('\n').filter((l) => /ResumedActivity/.test(l)).join(' | ').trim();
 
   /* Back walks back through the app, and leaves it from the first page */

@@ -90,10 +90,8 @@ function tvShell() {
       const tag = String(j.tag_name || '');
       const apk = hasApk(j);
       if (!apk || !(tvVersionCompare(tag, tv.info.version || '0.0.0') > 0)) return send({ state: 'current', checkedAt: Date.now() });
-      send({ state: 'available', version: tag.replace(/^v/i, ''), url: apk.browser_download_url || '', manual: !canInstall });
-      // where it installs by itself, it downloads by itself too (Settings › About & updates: "Check for updates…")
-      if (silent() && LS.get('tuner.autoUpdate', true)) return download(false);
-      return upd.st;
+      // nothing downloads by itself: the person presses Download (owner's decision)
+      return send({ state: 'available', version: tag.replace(/^v/i, ''), url: apk.browser_download_url || '', manual: !canInstall });
     } catch (e) { return send({ state: 'error', message: String((e && e.message) || e).slice(0, 200) }); }
   }
   const nothing = async () => null;
