@@ -45,10 +45,14 @@ function tvShell() {
   // Android 12+, once the app installed itself: updates download by themselves and install when you leave the app
   // (Updater.kt). Asked each time: it changes with the first update the app installs.
   const silent = () => { try { return canInstall && typeof window.AGHorizonTV.updateSilent === 'function' && window.AGHorizonTV.updateSilent(); } catch { return false; } };
+  // Android 12+ may install an update without asking even before that (it did on the first one): there a download
+  // never installs at once, which closed the app under the person's hands; it waits for them to leave the app, or
+  // for "Install now"
+  const later = () => canInstall && typeof window.AGHorizonTV.updateOnLeave === 'function' && (tv.info.sdk || 0) >= 31;
   window.tvUpdate = (ev) => {
     const version = upd.st.version;
     if (ev.state === 'downloading') send({ state: 'downloading', version, percent: ev.percent || 0, url: upd.st.url, asked: upd.st.asked });
-    else if (ev.state === 'ready' && silent()) { window.AGHorizonTV.updateOnLeave(true); send({ state: 'ready', version, url: upd.st.url, onLeave: true }); }
+    else if (ev.state === 'ready' && (silent() || later())) { window.AGHorizonTV.updateOnLeave(true); send({ state: 'ready', version, url: upd.st.url, onLeave: true }); }
     else if (ev.state === 'ready') { const asked = upd.st.asked; send({ state: 'ready', version, url: upd.st.url }); if (asked) install(); }
     else send({ state: 'error', version, url: upd.st.url, message: ev.message || 'The download failed.' });
   };
@@ -59,6 +63,8 @@ function tvShell() {
     return upd.st;
   }
   async function install() {
+    // the app closes as the update installs: say so first, so it doesn't look like a crash
+    if (upd.st.onLeave) { toast(`Updating to ${upd.st.version}: AG Horizon closes, then open it again.`); await new Promise((r) => setTimeout(r, 2500)); }
     if (!(canInstall && window.AGHorizonTV.updateInstall())) tvHowToUpdate(upd.st.version);
     return upd.st;
   }
