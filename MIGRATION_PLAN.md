@@ -1,6 +1,16 @@
 # AG Horizon: migration plan from Electron to Tauri v2 (Windows first)
 
-Status: plan only, nothing is migrated yet. Based on an audit of commit `7fe2b6f` (`2.5.0-beta.4`).
+**Status: complete (2026-12-01).** Every system runs the Tauri app with the Rust server, and Electron and `server.js` are gone from the repository. The plan below is kept as the record of how it was done; sections written before the work started say so.
+
+## Outcome
+
+- **Desktop:** Tauri v2 on Windows (NSIS), macOS (one universal app, ad hoc signed) and Linux (AppImage), each with its own pinned ffmpeg and the updater (`latest.json`, signed with the owner's key). Stable since **3.1.0** (2026-11-20), all systems together; latest stable **3.1.2** (2026-11-24); 3.1.3 in beta.
+- **Server:** the Rust server (`server-rs/`), the app's sidecar on the desktop and a JNI library on Android TV (Phase 8). Tested from the outside by `test/server/`.
+- **Android TV:** the same pages and server; the Node.js runtime (nodejs-mobile) is gone with it.
+- **Users' data:** the Electron bridge (2.5.0 Windows, 2.6.0 macOS/Linux) exported it and the Tauri app imported it on first start (Phases 1, 6, 9.10). The import was removed with Electron (10.4, owner's decision), so a 2.x install moved by hand now starts without its playlists (sync restores them, if it was on).
+- **Removed:** `electron/` (10.1–10.3, 2026-11-25), then the bridge feed, the first-start import, `server.js`, `subtitles.js`, `desktop/` and the Node sidecar (10.4, 2026-11-30).
+
+The rest of this document was written at the start, from an audit of commit `7fe2b6f` (`2.5.0-beta.4`).
 
 The audit had three parts:
 1. the IPC, preload and renderer bridge;
@@ -9,7 +19,7 @@ The audit had three parts:
 
 Line references are `file:line` at that commit. Spike results are in [`spike/media/RESULTS.md`](spike/media/RESULTS.md).
 
-## Scope: Windows first
+## Scope: Windows first (as planned; superseded by Phases 8–10)
 
 **Windows moves to Tauri. macOS and Linux keep shipping the Electron build** until Phase 9, when they move too.
 
@@ -20,7 +30,7 @@ Why:
   - WebKitGTK freezing with several MSE players;
   - no `captureStream`, PiP or wake lock on WebKit.
 
-What that means until Phase 9:
+What that meant until Phase 9 (no longer true: every system is on Tauri, and Electron and `server.js` are gone):
 - **Both shells live in the repo.** They share `server.js`, `public/` and the `window.tunerDesktop` bridge, so the cost is small. `electron/` stays, and so do the electron-builder targets for macOS and Linux.
 - **Every renderer or `server.js` change must keep working under Electron** (macOS and Linux) and on Android TV (Node 18).
 - **Write Rust portably.** Only Windows-specific code goes behind `#[cfg(windows)]`, so Phase 9 is mostly packaging plus the WebKit fixes.
@@ -28,7 +38,7 @@ What that means until Phase 9:
 
 ---
 
-## 1. Summary
+## 1. Summary (as audited at the start)
 
 The Electron layer is small: `electron/` holds 941 lines in 6 files. The app's real logic sits in two places that both carry over:
 - the renderer (`public/`);
@@ -42,7 +52,7 @@ The Electron layer is small: `electron/` holds 941 lines in 6 files. The app's r
 | PiP moves the live `<video>` element into an `about:blank` popup (`public/js/player.js:476-496`). Mirror uses `window.opener` plus `video.captureStream()` (`player.js:586,600`, `public/mirror.js:15,85,132`). | These need opener-linked popups (Tauri `on_new_window`, spike 0.2). `captureStream` works in WebView2 (spike 0.1). |
 | The renderer reaches the desktop layer through one object, `window.tunerDesktop`. It has 34 members (`electron/preload.js:6-46`), and `public/js/tv.js:29-127` already re-implements that contract for Android. | Write a `public/js/tauri-shell.js` adapter with the same shape on top of `__TAURI__`. The same renderer then runs under Tauri on Windows, Electron on macOS and Linux, and Android. |
 
-**Recommended server strategy: hybrid (option C in Appendix D).**
+**Recommended server strategy: hybrid (option C in Appendix D).** What happened: `server.js` ran as a Node sidecar for the first betas (Windows), then the whole server was ported to Rust (Phase 8) and `server.js` removed (10.4).
 - At first, run `server.js` unchanged as a Node sidecar binary.
 - Write the shell (window, updater, dialogs, sync, migration) in Rust.
 - Later, and optionally, port routes to a standalone `aghorizon-server` axum crate.
@@ -405,11 +415,13 @@ Done on 2026-11-17; the CI gate passes (`.github/workflows/tauri-migration.yml`)
 - A stable 2.x from `main` doesn't reach Tauri beta users: it's older than 3.x, and has no `latest.json`. Windows Electron users who switch to Test are handed over to the Tauri betas and don't come back, since the Tauri app never downgrades.
 
 - [x] **7.1** Ship Tauri for Windows on the **test channel** first. v3.1.0-beta.0 and v3.1.0-beta.1 (with the Rust server, 8.5) are out, and each passed the owner's manual check.
-- [ ] **7.2** Watch for media regressions on real hardware (HEVC, AC-3, GPUs), WebView2 runtime issues and upgrade problems.
+- [x] **7.2** Watch for media regressions on real hardware (HEVC, AC-3, GPUs), WebView2 runtime issues and upgrade problems.
+  - Closed 2026-12-01: since 3.1.0 the reports were TV and interface bugs, each fixed in a beta; none about desktop media, WebView2 or upgrading. From here on, such reports are ordinary bugs.
 - [x] **7.3** Promoted to stable, all systems together: **3.1.0, published 2026-11-20** ([Andreas-Graesmo/AGHorizon#39](https://github.com/Andreas-Graesmo/AGHorizon/pull/39), tagged from `main`). Checked after publishing: it is GitHub's latest release; `latest.json` and the bridge's three `latest*.yml` answer at `releases/latest/download/`; 2.6.0's own lookup (`handover.findRelease`, Stable) finds 3.1.0 and the right file for Windows, Apple silicon and Linux; 3.1.0 finds nothing newer. How it was done: `migration/tauri` into `main` (a PR), 3.1.0 tagged from `main` (*Tag a release*), the owner presses **Publish**. The stable bridge (2.6.0, and 2.5.0 on Windows) hands over by itself.
   - Found on the way: Electron apps **older** than the bridge (before 2.5.0 on Windows, before 2.6.0 on macOS and Linux) read `latest*.yml` in GitHub's latest release, which a Tauri release doesn't have: once 3.1.0 was the latest release they'd only get an update error and never reach the bridge. So a stable release carries the bridge's three update files, with each download pointing back at 2.6.0 (`scripts/bridge-feed.js`, the `bridge-feed` job in `release.yml`): those apps update to 2.6.0, which hands over. Checked with electron-updater's own parsing and file resolution (`test/bridge-feed.test.js`) and against the real 2.6.0 files (every download resolves).
 - [x] **7.4** `README.md` (built with Tauri from 3.1; the universal Mac download; the Mac updates itself; each system's ffmpeg), `RELEASING.md` (the Mac section; the bridge's files on a stable release) and `docs/` (the universal Mac download, #38; a computer keeps itself up to date).
-- [ ] **Gate:** two weeks of stable with no data-loss reports, on every system (from 2026-11-20, so 2026-12-04 at the earliest). Then Phase 10.
+- [x] **Gate:** two weeks of stable with no data-loss reports, on every system (from 2026-11-20, so 2026-12-04 at the earliest). Then Phase 10.
+  - Superseded: the owner chose to do Phase 10 before the two weeks were up (10.1–10.3 on 2026-11-25, 10.4 on 2026-11-30). No data-loss reports came in.
 
 ### Phase 8: Port the server to Rust (started 2026-11-17, owner's request)
 
@@ -675,23 +687,28 @@ Non-IPC coupling that has to be dealt with:
 
 ## Appendix E: Risk register
 
-| # | Risk | Likelihood / impact | Mitigation |
-|---|---|---|---|
-| 1 | Windows users lose playlists and settings | High / critical | Bridge export (Phase 1), import (6.2), fallback notice (6.4), VM upgrade tests |
-| 2 | A Windows Electron client picks up a Tauri asset, or a macOS/Linux client picks up a Windows asset | Medium / high | Strict asset and manifest separation in the mixed release (5.6); gate tests both updaters |
-| 3 | A shared renderer or `server.js` change breaks the Electron build (macOS/Linux) or Android | Medium / high | Adapter is a no-op outside Tauri (3.2); Electron smoke run in the Phase 2/3 gates; Node 18 CI (`android.yml`) |
-| 4 | PiP and Mirror popups | **Retired by spike 0.2** (works with `on_new_window` → `Create`) / medium | Destroy the popup from Rust on close (4.3, 4.4), or windows are left on screen |
-| 5 | Silent HEVC decode failure (sound, no picture) | Seen in spike / medium | Watchdog (0.7), already useful in Electron |
-| 6 | Screen sleeps during playback | Medium / medium | `navigator.wakeLock` (works in WebView2) plus `keepawake` (4.6) |
-| 7 | Orphaned server or ffmpeg processes; port 47831 still taken on relaunch | Medium / high | Parent-death detection, Job Object, cleanup before `install()` |
-| 8 | Two Windows installs side by side after the upgrade | High / medium | NSIS post-install hook (6.5) |
-| 9 | Website download button breaks because of the Windows asset name | High / low | `assetNamePattern` (5.7) |
-| 10 | Updater signing key lost | Low / critical | Key custody documented in `RELEASING.md` |
-| 11 | No Windows Controls Overlay, `setAspectRatio` or stable monitor id | Certain / low | HTML buttons, resize clamp, name+position key |
-| 12 | `remote.urls` exposes IPC to the origin | Low / high | Minimal capabilities, server serves only `public/`, keep `requestAllowed` |
-| 13 | Phase 9 blockers: WKWebView compatibility mode, WebKitGTK Multiview freeze | Certain / high, **deferred** | 9.2, 9.3; the Electron build keeps serving those users until then |
+As written at the start, with what became of each risk (2026-12-01).
 
-## Appendix F: Baseline
+| # | Risk | Likelihood / impact | Mitigation | Outcome |
+|---|---|---|---|---|
+| 1 | Windows users lose playlists and settings | High / critical | Bridge export (Phase 1), import (6.2), fallback notice (6.4), VM upgrade tests | **Resolved.** Export and import shipped on every system (9.10). The import was removed in 10.4: a 2.x install moved by hand starts empty (sync restores it, if it was on). No data-loss reports. |
+| 2 | A Windows Electron client picks up a Tauri asset, or a macOS/Linux client picks up a Windows asset | Medium / high | Strict asset and manifest separation in the mixed release (5.6); gate tests both updaters | **Resolved.** Separate manifests while both shipped; releases now carry only the Tauri `latest.json`. |
+| 3 | A shared renderer or `server.js` change breaks the Electron build (macOS/Linux) or Android | Medium / high | Adapter is a no-op outside Tauri (3.2); Electron smoke run in the Phase 2/3 gates; Node 18 CI (`android.yml`) | **Retired.** Electron and `server.js` are gone; Android TV runs the Rust server, checked by `android.yml`'s emulator test. |
+| 4 | PiP and Mirror popups | **Retired by spike 0.2** (works with `on_new_window` → `Create`) / medium | Destroy the popup from Rust on close (4.3, 4.4), or windows are left on screen | **Resolved** (4.3, 4.4; macOS and Linux in 9.4, 9.5). |
+| 5 | Silent HEVC decode failure (sound, no picture) | Seen in spike / medium | Watchdog (0.7), already useful in Electron | **Mitigated.** The watchdog stays; on macOS, HEVC is kept as fMP4 (hvc1) and HDR tone-mapped when converted. |
+| 6 | Screen sleeps during playback | Medium / medium | `navigator.wakeLock` (works in WebView2) plus `keepawake` (4.6) | **Resolved** (4.6; native keep-awake on WebKit, 9.6). |
+| 7 | Orphaned server or ffmpeg processes; port 47831 still taken on relaunch | Medium / high | Parent-death detection, Job Object, cleanup before `install()` | **Resolved.** The server exits when the app's pipe closes; the e2e tests kill the app mid-conversion and start it again. |
+| 8 | Two Windows installs side by side after the upgrade | High / medium | NSIS post-install hook (6.5) | **Resolved** for the upgrade by the hook (6.5); the hook went with 10.4, so a 2.x install still left is the person's to uninstall. |
+| 9 | Website download button breaks because of the Windows asset name | High / low | `assetNamePattern` (5.7) | **Resolved** (5.7, and the site's asset names in Phase 9). |
+| 10 | Updater signing key lost | Low / critical | Key custody documented in `RELEASING.md` | **Open, permanent.** Keep the key and its password backed up (`RELEASING.md`). |
+| 11 | No Windows Controls Overlay, `setAspectRatio` or stable monitor id | Certain / low | HTML buttons, resize clamp, name+position key | **Resolved** as planned (HTML title bar buttons; the system keeps popups at 16:9, #33; name+position monitor key). |
+| 12 | `remote.urls` exposes IPC to the origin | Low / high | Minimal capabilities, server serves only `public/`, keep `requestAllowed` | **Mitigated** as planned; the server's same-origin guard is tested in `test/server/`. |
+| 13 | Phase 9 blockers: WKWebView compatibility mode, WebKitGTK Multiview freeze | Certain / high, **deferred** | 9.2, 9.3; the Electron build keeps serving those users until then | **Resolved** in Phase 9 (9.2, 9.3). |
+
+## Appendix F: Baseline (at the start)
+
+Now (2026-12-01): `npm test` runs 85 tests, with the server tests in `test/server/` against the Rust server when it is built (`cd server-rs && cargo build --release`); Electron, `server.js` and the tests that needed them are gone.
+
 
 - **Test run:** `npm test` at `7fe2b6f` in a fresh checkout gives 56 of 57 passing. `test/downloads.test.js` fails only because `node_modules` was not installed (it calls `require.resolve('electron')`). Keep this suite green through every phase. Electron stays until Phase 10, so no tests are removed before then.
 - **Out of scope** for this migration, unaffected apart from the shared release draft and the shared `server.js`/`public/`:
