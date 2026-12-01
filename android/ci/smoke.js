@@ -271,7 +271,10 @@ async function main() {
   await ev(`(() => { const shell = window.tvUpdate; window.__upd = []; window.tvUpdate = (e) => { window.__upd.push(e.state + (e.message ? ': ' + e.message : '')); shell(e); }; AGHorizonTV.updateDownload('http://${HOST}:${PORT}/update.apk'); })()`);
   const got = await until('the update downloaded', async () => { const u = await ev(`window.__upd.join(' ')`); return /ready|error/.test(u) ? u : null; }, 120000);
   check('a new version downloads', got && /downloading.*ready$/.test(got), (got || '').replace(/(downloading )+/, 'downloading … '));
-  // (installed at the end: on Android 12+ it installs silently, and that closes the app)
+  // Android 12+: it doesn't install at once (that closed the app under the person); it waits for them to leave the app
+  const updated = () => (adb('shell', 'dumpsys', 'package', PKG).match(/lastUpdateTime=([^\n]+)/) || [])[1] || '';
+  const beforeLeave = updated();
+  check('the download waits for the app to be left', await ev(`!!(upd.st && upd.st.onLeave) && /installs when you leave/.test(document.querySelector('#updBanner').textContent)`), await ev(`JSON.stringify(upd.st)`));
   const resumed = () => adb('shell', 'dumpsys', 'activity', 'activities').split('\n').filter((l) => /ResumedActivity/.test(l)).join(' | ').trim();
 
   /* Back walks back through the app, and leaves it from the first page */
@@ -287,34 +290,23 @@ async function main() {
 
   page.close();
 
-  /* the downloaded update installs by itself (Android 12+: an app updating itself, no "Update?"), and the app starts
-     again afterwards */
-  const updated = () => (adb('shell', 'dumpsys', 'package', PKG).match(/lastUpdateTime=([^\n]+)/) || [])[1] || '';
-  adb('shell', 'am', 'start', '-n', `${PKG}/.MainActivity`);
-  const again = await connectPage();
-  await until('the page again', () => again.ev(`!!document.querySelector('#v-dashboard')`));
-  // 1. installed by adb: Android may ask the first time ("Update?"; not always, seen both ways on the same image):
-  //    the test answers it if it does
-  let installedAt = updated();
-  check('installed by hand: the app doesn’t count on a silent first update', await again.ev(`AGHorizonTV.updateSilent()`) === false);
-  try { await again.ev(`AGHorizonTV.updateInstall()`); } catch { /* the app may already be on its way out */ }
-  const asked = await until('Android asks, or it is installed', () => /packageinstaller/i.test(resumed()) || updated() !== installedAt, 60000) && /packageinstaller/i.test(resumed());
-  screenshot('installer');
-  // its Update button, found on the screen
+  /* left: the downloaded update installs then (Android 12+: an app updating itself, no "Update?"; installed by adb, it
+     may still ask the first time, and then the test answers it), and the app starts again afterwards */
+  let asked = await until('installed on leaving, or Android asks', () => /packageinstaller/i.test(resumed()) || updated() !== beforeLeave, 90000) && /packageinstaller/i.test(resumed());
   if (asked) {
+    screenshot('installer');
     const ui = (() => { try { adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml'); return adb('shell', 'cat', '/sdcard/ui.xml'); } catch { return ''; } })();
     const m = ui.match(/text="(Update|Install|UPDATE|INSTALL)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
     if (m) adb('shell', 'input', 'tap', String((+m[2] + +m[4]) >> 1), String((+m[3] + +m[5]) >> 1));
   }
-  let after = await until('the first update installed', () => { const u = updated(); return u && u !== installedAt ? u : null; }, 90000);
-  check('the first update installs', !!after, `${asked ? 'after Android’s “Update?”' : 'without asking'} · ${installedAt} → ${after || '(unchanged)'}`);
-  try { again.close(); } catch { /* gone with the app */ }
-  // 2. installed by the app itself now: the next update is silent
+  let after = await until('the update installed', () => { const u = updated(); return u && u !== beforeLeave ? u : null; }, 90000);
+  check('the update installs when the app is left', !!after, `${asked ? 'after Android’s “Update?”' : 'without asking'} · ${beforeLeave} → ${after || '(unchanged)'}`);
+  // installed by the app itself now: "Install now" on the next one is silent
   adb('shell', 'am', 'start', '-n', `${PKG}/.MainActivity`);
   const third = await connectPage();
   await until('the page again', () => third.ev(`!!document.querySelector('#v-dashboard')`));
   check('then it may update itself silently', await third.ev(`AGHorizonTV.updateSilent()`) === true);
-  installedAt = updated();
+  const installedAt = updated();
   // Android allows one silent update of an app per 30 s or so (it asks inside that); real updates are days apart
   await wait(35000);
   try { await third.ev(`AGHorizonTV.updateInstall()`); } catch { /* on its way out */ }
