@@ -17,7 +17,6 @@ pub mod tmdb;
 pub mod fixtures;
 pub mod util;
 
-use bytes::Bytes;
 use http_body_util::{BodyExt, Limited};
 use hyper::body::Incoming;
 use hyper::{Method, Request};
@@ -331,9 +330,4 @@ pub async fn start(cfg: Config, port: u16) -> std::io::Result<(u16, tokio::task:
         }
     });
     Ok((port, task))
-}
-
-/// bytes for callers that build bodies (kept for the next routes)
-pub fn bytes(b: impl Into<Bytes>) -> Bytes {
-    b.into()
 }
