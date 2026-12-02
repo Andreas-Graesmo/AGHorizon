@@ -115,6 +115,9 @@ const FB_MAX_CHANNELS = 6;
 const FB_TAGS = { live: 'Live match', replay: 'Replay', show: 'Show' };
 fb.open = new Set();   // the rows whose channels all show ("+16 more" pressed)
 const fbRowKey = (r) => `${r.p[0]}|${r.p[2]}`;
+// A live match's kick-off: from the fixture list when it confirms the match, else when the broadcast starts.
+const fbKickoff = (r) => fbWhen(r.fx && r.fx.at ? r.fx.at : r.p[0]);
+
 function fbRow(r, now, replay = false) {
   const live = r.p[0] <= now && !replay && r.tag !== 'replay' && r.tag !== 'show';
   const onNow = r.p[0] <= now && r.p[1] > now;
@@ -128,7 +131,7 @@ function fbRow(r, now, replay = false) {
   const pct = onNow ? Math.max(0, Math.min(100, ((now - r.p[0]) / (r.p[1] - r.p[0])) * 100)) : 0;
   return `<div class="fb-row${live ? ' live' : ''}${replay ? ' replay' : ''}">
     <div class="fb-when">${live ? '<span class="live-badge"><i></i>LIVE</span>' : onNow && !replay ? '<span class="fb-onnow">On now</span>' : esc(fbWhen(r.p[0]))}<small>${esc(fmtTime(r.p[0]))} – ${esc(fmtTime(r.p[1]))}</small>${onNow && !replay ? `<div class="bar"><i style="width:${pct.toFixed(0)}%"></i></div>` : ''}</div>
-    <div class="fb-what"><b>${esc(title)}</b>${FB_TAGS[r.tag] ? `<span class="fb-tag ${r.tag}">${FB_TAGS[r.tag]}</span>` : ''}${r.fx ? `<span class="fb-ok" title="Kick-off ${esc(fbWhen(r.fx.at))}: ${esc(fbVs(r.fx))}">✓ ${esc(r.fx.league || 'Match')}</span>` : ''}${about ? `<p class="muted">${esc(String(about).slice(0, 160))}</p>` : ''}</div>
+    <div class="fb-what"><b>${esc(title)}</b>${FB_TAGS[r.tag] ? `<span class="fb-tag ${r.tag}">${FB_TAGS[r.tag]}${r.tag === 'live' ? ` · Kick-off ${esc(fbKickoff(r))}` : ''}</span>` : ''}${r.fx ? `<span class="fb-ok" title="Kick-off ${esc(fbWhen(r.fx.at))}: ${esc(fbVs(r.fx))}">✓ ${esc(r.fx.league || 'Match')}</span>` : ''}${about ? `<p class="muted">${esc(String(about).slice(0, 160))}</p>` : ''}</div>
     <div class="fb-chs">${chs}${more}</div></div>`;
 }
 
