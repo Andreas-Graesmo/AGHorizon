@@ -27,8 +27,8 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, name: windows, bundles: nsis }
-          # an Intel Mac builds the universal app (GitHub's Apple silicon runners were short for hours on 2026-11-18)
-          - { os: macos-15-intel, name: macos, bundles: 'app,dmg', args: '--target universal-apple-darwin', targets: 'aarch64-apple-darwin,x86_64-apple-darwin' }
+          # an Apple silicon Mac builds the universal app; MAC_RUNNER: macos-15-intel switches to Intel (tauri-macos.yml)
+          - { os: "${{ vars.MAC_RUNNER || 'macos-15' }}", name: macos, bundles: 'app,dmg', args: '--target universal-apple-darwin', targets: 'aarch64-apple-darwin,x86_64-apple-darwin' }
           - { os: ubuntu-22.04, name: linux, bundles: appimage }   # the oldest runner: the AppImage's glibc baseline
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -42,13 +42,19 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      # the packages' downloads, kept between runs (scripts/ci-apt.sh): Ubuntu's mirror is slow from GitHub's runners
+      - uses: actions/cache@v4
+        if: runner.os == 'Linux'
+        with:
+          path: ~/apt-debs
+          key: apt-debs-ubuntu-22.04-${{ github.run_id }}
+          restore-keys: apt-debs-ubuntu-22.04-
       # see tauri-linux.yml: GStreamer is bundled, without its libsoup 2 plugins (they kill WebKitGTK 4.1's web process)
       - name: Linux packages (WebKitGTK, GStreamer)
         if: runner.os == 'Linux'
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev file \
+          scripts/ci-apt.sh libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev file \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl
           for p in /usr/lib/x86_64-linux-gnu/gstreamer-1.0/*.so; do ldd "$p" | grep -q 'libsoup-2.4' && sudo rm "$p"; done; true
       - name: Install
