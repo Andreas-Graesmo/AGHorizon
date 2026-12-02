@@ -7,7 +7,7 @@ name: ffmpeg source release, before 3.1 (GPL)
 on:
   workflow_dispatch:
   push:
-    branches: [migration/tauri]
+    branches: [test]   # (publishes: once, from test; not again when it reaches main)
     paths: ['scripts/ffmpeg-legacy-source*', '.github/workflows/ffmpeg-legacy-source.yml']
 
 permissions:

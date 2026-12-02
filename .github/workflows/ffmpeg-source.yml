@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   # also when the script or this file change (re-running is safe: the files are replaced)
   push:
-    branches: [migration/tauri]
+    branches: [test]   # (publishes: once, from test; not again when it reaches main)
     paths: ['scripts/ffmpeg-source.sh', '.github/workflows/ffmpeg-source.yml']
 
 permissions:
