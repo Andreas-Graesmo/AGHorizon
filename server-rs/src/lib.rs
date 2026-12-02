@@ -1,4 +1,4 @@
-//! AG Horizon's local server in Rust (MIGRATION_PLAN.md Phase 8): the HTTP API the pages
+//! AG Horizon's local server in Rust: the HTTP API the pages
 //! work against either. No Tauri dependency: the Windows app runs it as its sidecar, and Android TV can link it.
 //!
 //! test/server/ checks its answers from the outside.

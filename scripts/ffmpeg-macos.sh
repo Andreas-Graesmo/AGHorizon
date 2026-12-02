@@ -1,6 +1,5 @@
 #!/bin/bash
-# ffmpeg for the macOS app (one universal program: Apple silicon and Intel), built from pinned sources (MIGRATION_PLAN.md 9.8, owner's decision
-# 2026-11-18: BtbN/FFmpeg-Builds has no macOS builds). The same FFmpeg commit as the Windows and Linux builds, and
+# ffmpeg for the macOS app (one universal program: Apple silicon and Intel), built from pinned sources (BtbN/FFmpeg-Builds has no macOS builds). The same FFmpeg commit as the Windows and Linux builds, and
 # the libraries the app needs at the exact versions BtbN pins at the same commit (scripts.d/<stage>.sh):
 #   x264    H.264 encoding (compatibility mode converts to H.264)      GPL v2+
 #   dav1d   AV1 decoding                                                BSD-2-Clause

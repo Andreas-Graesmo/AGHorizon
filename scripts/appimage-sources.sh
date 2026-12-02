@@ -1,5 +1,5 @@
 #!/bin/bash
-# The source of every Ubuntu package the Linux AppImage bundles (MIGRATION_PLAN.md 9.8, owner's decision 2026-11-18):
+# The source of every Ubuntu package the Linux AppImage bundles:
 # WebKitGTK, GTK, GLib, GStreamer and its plugins, gst-libav with libavcodec, x264, x265 and the rest. Several are
 # GPL or LGPL, which oblige us to offer their source with the program. It must run on the system that built the
 # AppImage (the same packages, at the same versions, are installed there).

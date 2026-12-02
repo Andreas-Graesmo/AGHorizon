@@ -9,7 +9,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 
 /**
- * The app's own server: the same Rust server as the desktop app (server-rs, MIGRATION_PLAN.md 8.7), inside this
+ * The app's own server: the same Rust server as the desktop app (server-rs), inside this
  * process as libagh_server.so, started over JNI. It serves the pages and talks to the providers. (Until 3.x this was
  * server.js on Node.js, from the nodejs-mobile project; the pages and the player didn't change.)
  */

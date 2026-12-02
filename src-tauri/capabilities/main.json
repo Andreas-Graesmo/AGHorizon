@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The app's page, served by its own server (a remote origin to Tauri). MIGRATION_PLAN.md 2.8.",
+  "description": "The app's page, served by its own server (a remote origin to Tauri).",
   "windows": ["main"],
   "remote": { "urls": ["http://127.0.0.1:47831/*"] },
   "permissions": [

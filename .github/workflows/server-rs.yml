@@ -1,6 +1,6 @@
-# The local server (server-rs/, MIGRATION_PLAN.md Phase 8): its unit tests, then the server tests (test/server/: the
+# The local server (server-rs/): its unit tests, then the server tests (test/server/: the
 # HTTP API, and the downloads / folder sync messages over stdin/stdout) against the release build.
-name: Rust server (migration, phase 8)
+name: Rust server
 
 on:
   workflow_dispatch:

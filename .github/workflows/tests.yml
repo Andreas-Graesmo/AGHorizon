@@ -1,5 +1,5 @@
-# The unit tests (npm test: the page's helpers, the server, the download and sync engines, the Tauri bridge, the bridge
-# release's update files), on Windows and on Linux.
+# The unit tests (npm test: the page's helpers, football, sync, the Tauri bridge; the server tests when the Rust server
+# is built), on Windows and on Linux.
 name: Tests
 
 on:

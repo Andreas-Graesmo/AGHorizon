@@ -1,7 +1,7 @@
 'use strict';
 /*
  * The desktop bridge (window.tunerDesktop) for the Tauri app.
- * MIGRATION_PLAN.md Phase 3. Does nothing on Android TV (tv.js)
+ * Does nothing on Android TV (tv.js)
  * and in a plain browser (no window.__TAURI__). Defined synchronously: downloads.js reads it as soon as it loads.
  *   downloads.* and sync.*  → the app's `downloads` / `sync` commands (src-tauri/src/main.rs); their engines run in
  *                             the server sidecar (desktop/), the folder dialogs, Explorer and the keychain in Rust
@@ -40,7 +40,7 @@
   const toB64 = (u8) => { let s = ''; const b = new Uint8Array(u8); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
   const fromB64 = (b64) => { const s = atob(b64 || ''); const out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
 
-  // Monitors: Tauri has no numeric display id, so "name@x,y" stands in (MIGRATION_PLAN.md 3.3).
+  // Monitors: Tauri has no numeric display id, so "name@x,y" stands in.
   async function displays() {
     const [all, primary] = await Promise.all([T.window.availableMonitors(), T.window.primaryMonitor()]);
     const key = (m) => `${m.name}@${m.position.x},${m.position.y}`;
@@ -60,7 +60,7 @@
       return { version: await T.app.getVersion(), platform, arch: 'x64', ...(await up('info')) };
     },
     ready() { win().show().catch(() => {}); },   // the window starts hidden, so start-up shows no empty frame
-    titleBar() {},                               // HTML caption buttons come in MIGRATION_PLAN.md 4.2
+    titleBar() {},                               // the HTML caption buttons are drawn by the page (titleBar below)
     updater: {
       status: () => up('status'),
       async check() { const ch = (await up('info')).channel; return up('check', ch === 'test' ? await testManifest() : null); },
@@ -97,7 +97,7 @@
     },
   };
 
-  /* ───────────── Windows integration (MIGRATION_PLAN.md Phase 4) ───────────── */
+  /* ───────────── Windows integration ───────────── */
   const cmd = (op, label) => invoke('popups', { op, label }).catch(() => {});
 
   // 4.2 the title bar: the top bar drags the window (double-click maximises), except its buttons and the search box;
@@ -146,7 +146,7 @@
   }
 
   // 4.3 / 4.4 picture-in-picture and the mirror window are Tauri windows handed over on window.open (Rust). Two
-  // things the page can't do itself there: a window it closes stays on screen (spike 0.2), so remove it once closed;
+  // things the page can't do itself there: a window it closes stays on screen, so remove it once closed;
   // and frameless windows are dragged by asking the app (PiP by its top bar, the mirror anywhere but its controls).
   const popupsOpen = {};
   const nativeOpen = window.open.bind(window);
@@ -182,7 +182,7 @@
   }, true);
 
   // 4.6 the screen stays on while a video plays. WebView2 grants the Wake Lock API;
-  // WebKit (macOS, Linux) denies it, so there the app holds it natively (keep_awake in main.rs, MIGRATION_PLAN.md 9.6)
+  // WebKit (macOS, Linux) denies it, so there the app holds it natively (keep_awake in main.rs)
   let wake = null, native = false, busy = false;
   const videos = () => [...document.querySelectorAll('video'), ...Object.values(popupsOpen).flatMap((w) => { try { return [...w.document.querySelectorAll('video')]; } catch { return []; } })];
   async function syncWake() {
