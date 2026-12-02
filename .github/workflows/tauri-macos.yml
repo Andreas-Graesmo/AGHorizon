@@ -1,7 +1,7 @@
-# MIGRATION_PLAN.md 9.7 / 9.8: build the Tauri app for macOS, one universal app for Apple silicon and Intel (ad hoc
+# Builds the app for macOS, one universal app for Apple silicon and Intel (ad hoc
 # signed), and check it end to end (e2e/tauri-unix.js) on both kinds of Mac, with its pinned
 # ffmpeg (our build, scripts/ffmpeg-macos.sh).
-name: Tauri app on macOS (migration, phase 9)
+name: Desktop app on macOS
 
 on:
   workflow_dispatch:
@@ -39,7 +39,7 @@ jobs:
             server-rs -> target
       - name: Sidecars (the Rust server, the pinned ffmpeg)
         run: node scripts/tauri-prep.js
-      # no updater files yet (MIGRATION_PLAN.md 9.9): they need the release signing key
+      # no updater files yet: they need the release signing key
       - name: Build the app and the dmg
         run: |
           echo '{"bundle":{"createUpdaterArtifacts":false}}' > "$RUNNER_TEMP/no-updater.json"

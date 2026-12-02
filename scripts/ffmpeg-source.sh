@@ -1,6 +1,5 @@
 #!/bin/bash
-# The complete corresponding source of the ffmpeg the Windows and Linux apps ship (MIGRATION_PLAN.md 5.9, Option B;
-# 9.8): BtbN/FFmpeg-Builds' ffmpeg 8.1 win64 and linux64 GPL builds from autobuild-2026-10-31-12-59. Everything in them is pinned in
+# The complete corresponding source of the ffmpeg the Windows and Linux apps ship: BtbN/FFmpeg-Builds' ffmpeg 8.1 win64 and linux64 GPL builds from autobuild-2026-10-31-12-59. Everything in them is pinned in
 # BtbN's scripts at that commit, so this fetches exactly those sources:
 #   ffmpeg-builds-<commit>.tar.xz   BtbN's scripts, patches and Dockerfiles at that commit (how it was built)
 #   ffmpeg-<commit>.tar.xz          FFmpeg itself (release/8.1 at that commit)

@@ -3,7 +3,7 @@ name = "aghorizon-server-jni"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "AG Horizon's Rust server inside the Android TV app, started over JNI (MIGRATION_PLAN.md 8.7)"
+description = "AG Horizon's Rust server inside the Android TV app, started over JNI"
 
 [lib]
 name = "agh_server"          # libagh_server.so
