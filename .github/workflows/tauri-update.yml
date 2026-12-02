@@ -70,7 +70,7 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-22.04, bundles: appimage }
-          - { os: macos-15-intel, bundles: app }   # (GitHub's Apple silicon runners were short, 2026-11-18)
+          - { os: "${{ vars.MAC_RUNNER || 'macos-15' }}", bundles: app }   # Apple silicon; MAC_RUNNER: see tauri-macos.yml
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -79,12 +79,18 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with: { node-version: 22 }
+      # the packages' downloads, kept between runs (scripts/ci-apt.sh): Ubuntu's mirror is slow from GitHub's runners
+      - uses: actions/cache@v4
+        if: runner.os == 'Linux'
+        with:
+          path: ~/apt-debs
+          key: apt-debs-ubuntu-22.04-${{ github.run_id }}
+          restore-keys: apt-debs-ubuntu-22.04-
       - name: Linux packages (WebKitGTK, GStreamer without its libsoup 2 plugins, Xvfb; see tauri-linux.yml)
         if: runner.os == 'Linux'
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev file xvfb \
+          scripts/ci-apt.sh libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev file xvfb \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl
           for p in /usr/lib/x86_64-linux-gnu/gstreamer-1.0/*.so; do ldd "$p" | grep -q 'libsoup-2.4' && sudo rm "$p"; done; true
       - name: npm ci

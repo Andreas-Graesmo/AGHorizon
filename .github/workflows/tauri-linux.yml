@@ -24,13 +24,18 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with: { node-version: 22 }
+      # the packages' downloads, kept between runs (scripts/ci-apt.sh): Ubuntu's mirror is slow from GitHub's runners
+      - uses: actions/cache@v4
+        with:
+          path: ~/apt-debs
+          key: apt-debs-ubuntu-22.04-${{ github.run_id }}
+          restore-keys: apt-debs-ubuntu-22.04-
       # GStreamer: base and good (containers, playback), bad (the H.264 parser), libav (the H.264/AAC/AC-3 decoders);
       # whatever is installed here goes into the AppImage
       - name: Linux packages (WebKitGTK, GStreamer, a virtual display)
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev file xvfb \
+          scripts/ci-apt.sh libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev file xvfb \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl
       # Ubuntu 22.04's GStreamer HTTP plugins link libsoup 2; WebKitGTK 4.1 uses libsoup 3, and both in one process
       # kills the web process ("Using libsoup2 and libsoup3 in the same process is not supported"). WebKit fetches
