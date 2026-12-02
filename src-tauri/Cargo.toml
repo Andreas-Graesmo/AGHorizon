@@ -3,7 +3,7 @@ name = "ag-horizon"
 version = "0.0.0"   # the app's version comes from ../package.json (tauri.conf.json)
 edition = "2021"
 publish = false
-description = "AG Horizon desktop app (Tauri shell; MIGRATION_PLAN.md)"
+description = "AG Horizon desktop app (Tauri)"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

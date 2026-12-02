@@ -1,4 +1,4 @@
-//! The Android TV app's server (MIGRATION_PLAN.md 8.7): the same Rust server as the desktop app's sidecar
+//! The Android TV app's server: the same Rust server as the desktop app's sidecar
 //! (server-rs), inside the app's process, started by the Kotlin shell (AppServer.kt) over JNI. It replaced Node.js
 //! (nodejs-mobile) running server.js; the HTTP API, and so the pages and the player, are the same.
 //!

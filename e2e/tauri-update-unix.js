@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * MIGRATION_PLAN.md 9.9 gate, on Linux (the AppImage) and macOS (the .app): the Tauri app updates itself from N to N+1.
+ * On Linux (the AppImage) and macOS (the .app): the Tauri app updates itself from N to N+1.
  * Both versions are built with a throwaway signing key (.github/workflows/tauri-update.yml); a local server stands in
  * for GitHub (AGH_UPDATER_ENDPOINT; test builds allow http). WebKit has no DevTools protocol for a test to drive the
  * page, so AGH_UPDATER_AUTO=1 makes the app check, download and install at start as the page would, and log each

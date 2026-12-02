@@ -1,5 +1,5 @@
-# MIGRATION_PLAN.md Phase 2 gate: build the Tauri app on Windows and drive it end to end (e2e/tauri-windows.js).
-name: Tauri app on Windows (migration, phase 2)
+# Builds the app on Windows and drives it end to end (e2e/tauri-windows.js).
+name: Desktop app on Windows
 
 on:
   workflow_dispatch:

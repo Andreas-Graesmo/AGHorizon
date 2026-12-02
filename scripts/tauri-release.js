@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * After `tauri build` (MIGRATION_PLAN.md 5.6 / 5.7, 9.9): the files a release carries for the Tauri app, for the
+ * After `tauri build`: the files a release carries for the Tauri app, for the
  * system it ran on, under the names the website and README link to:
  *   Windows  AG-Horizon-Setup-<version>.exe (+ .sig)       the installer, which is also the update
  *   Linux    AG-Horizon-<version>.AppImage (+ .sig)         the AppImage, which is also the update

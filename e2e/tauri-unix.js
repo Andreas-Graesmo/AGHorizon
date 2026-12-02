@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * MIGRATION_PLAN.md 9.8: the Tauri app on Linux (the AppImage) and macOS (the .app) starts; its server answers with
+ * The Tauri app on Linux (the AppImage) and macOS (the .app) starts; its server answers with
  * the bundled ffmpeg; video plays in its WebKit (WebKitGTK with the GStreamer the AppImage bundles, or WKWebView), as
  * a plain <video> and through Media Source Extensions (the path hls.js and mpegts.js take); the native keep-awake
  * (9.6) answers the page; and closing it leaves nothing running.

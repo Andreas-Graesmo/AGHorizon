@@ -1,4 +1,4 @@
-// AG Horizon desktop app, Tauri shell (MIGRATION_PLAN.md Phase 2, Windows first).
+// AG Horizon desktop app, the Tauri shell.
 // Starts the app's own server (server-rs, the `aghorizon-server` sidecar, with the bundled ffmpeg) and shows its
 // page, http://127.0.0.1:47831, in the main window. The page keeps its data in that origin's storage.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -23,7 +23,7 @@ use tauri_plugin_shell::ShellExt;
 const DEFAULT_PORT: u16 = 47831;
 const START_TIMEOUT: Duration = Duration::from_secs(20);
 
-// WebView2 flags, as tested in the media spike (MIGRATION_PLAN.md 0.1). Tauri's own defaults come first, because
+// WebView2 flags (tested before the move to Tauri). Tauri's own defaults come first, because
 // setting additional_browser_args replaces them.
 #[cfg(windows)]
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
@@ -45,7 +45,7 @@ fn port() -> u16 {
 
 mod updater;
 
-// MIGRATION_PLAN.md 9.6: the screen stays on while a video plays. tauri-shell.js asks for the Wake Lock API first
+// the screen stays on while a video plays. tauri-shell.js asks for the Wake Lock API first
 // (WebView2 grants it); WebKit (macOS, Linux) denies it, so the page falls back to this. Held until released or quit.
 #[derive(Default)]
 struct KeepAwake(#[cfg(not(windows))] Mutex<Option<keepawake::KeepAwake>>);
@@ -105,7 +105,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        // size, position and maximised (MIGRATION_PLAN.md 4.1); not VISIBLE: the page shows the window when drawn
+        // size, position and maximised; not VISIBLE: the page shows the window when drawn
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
@@ -126,8 +126,8 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building AG Horizon")
         .run(|app, event| match event {
-            // macOS: closing the window leaves the app in the Dock (owner's decision,
-            // MIGRATION_PLAN.md 9.7); Cmd+Q, an update's restart (an exit code) and the other systems quit
+            // macOS: closing the window leaves the app in the Dock (owner's decision);
+            // Cmd+Q, an update's restart (an exit code) and the other systems quit
             #[cfg(target_os = "macos")]
             RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
             // clicking the Dock icon brings the window back (a new one)
@@ -169,7 +169,7 @@ fn start_server(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let exe_dir = std::env::current_exe().map_err(|e| format!("the program's path: {e}"))?.parent().map(|p| p.to_path_buf()).unwrap_or_default();
     let ffmpeg = exe_dir.join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
 
-    // the downloads list and the sync folder setting live in the app's data folder (MIGRATION_PLAN.md 3.4/3.5)
+    // the downloads list and the sync folder setting live in the app's data folder
     let data_dir = app.path().app_data_dir().map_err(|e| format!("the data folder: {e}"))?;
     std::fs::create_dir_all(&data_dir).map_err(|e| format!("the data folder {}: {e}", data_dir.display()))?;
     let documents = app.path().document_dir().unwrap_or_else(|_| data_dir.clone());
@@ -399,7 +399,7 @@ async fn sync(app: AppHandle, op: String, args: Vec<Value>) -> Result<Value, Str
 
 // The sync code, kept in the system's keychain (Windows Credential Manager, the macOS
 // Keychain, the Secret Service on Linux: GNOME Keyring, KWallet), and on a Linux without one in a file in the app's
-// data folder (MIGRATION_PLAN.md 9.10).
+// data folder.
 mod code_store {
     use tauri::AppHandle;
     #[cfg(target_os = "linux")]
@@ -503,7 +503,7 @@ fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
         .inner_size(1280.0, 800.0)
         .min_inner_size(760.0, 520.0)
         .background_color(tauri::window::Color(0x0c, 0x0e, 0x12, 0xff))
-        // the app's own top bar is the title bar, with HTML window buttons (MIGRATION_PLAN.md 0.5 / 4.2)
+        // the app's own top bar is the title bar, with HTML window buttons
         .decorations(false)
         .shadow(true)
         .visible(false) // shown by the page once it has drawn (tauri-shell.js ready()), or after 5 s
@@ -516,7 +516,7 @@ fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
             }
             own
         })
-        // window.open: picture-in-picture and the mirror window (MIGRATION_PLAN.md 4.3 / 4.4);
+        // window.open: picture-in-picture and the mirror window;
         // other web links (trailers) open in the system browser
         .on_new_window(move |u, features| {
             if u.as_str() == "about:blank" || (u.origin().ascii_serialization() == popup_origin && u.path() == "/mirror.html") {
@@ -572,12 +572,12 @@ fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
 /* ───────────────────────── picture-in-picture and the mirror window ───────────────────────── */
 
 // window.open("about:blank", "ag-horizon-pip") and window.open("/mirror.html[?d=<monitor>]", "tuner-mirror"):
-// Tauri windows handed to WebView2, so the page keeps scripting them as before (spike 0.2). As before:
+// Tauri windows handed to WebView2, so the page keeps scripting them as before. As before:
 // frameless; PiP 480x270, on top, bottom right; the mirror floating on top, or fullscreen on the monitor picked.
 fn popup(app: &AppHandle, url: &Url, features: NewWindowFeatures) -> NewWindowResponse<Wry> {
     let pip = url.as_str() == "about:blank";
     let label = if pip { "pip" } else { "mirror" };
-    // window.close() from the page leaves the Tauri window up (spike 0.2): a leftover would block the label
+    // window.close() from the page leaves the Tauri window up: a leftover would block the label
     if let Some(old) = app.get_webview_window(label) {
         let _ = old.destroy();
     }

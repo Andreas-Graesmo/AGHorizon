@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * MIGRATION_PLAN.md Phase 5 gate, on Windows: the installed Tauri app updates itself from N to N+1.
+ * On Windows: the installed Tauri app updates itself from N to N+1.
  * Both versions are built with a throwaway signing key (.github/workflows/tauri-update.yml); a local server stands
  * in for GitHub (AGH_UPDATER_ENDPOINT, test builds only allow http), and plays three parts in turn:
  *   1. a latest.json for the version already installed          → "current"

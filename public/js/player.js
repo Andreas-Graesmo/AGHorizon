@@ -26,7 +26,7 @@ function tcUrl(ch, p, start) {
   return `${location.origin}/api/transcode?url=${enc(ch.url)}${uaParam(p)}&video=${tcState.video}${fmt}${hdr}${start > 0 ? `&start=${start.toFixed(3)}` : ''}${audio}${subs}`;
 }
 /* WebKit's own player on macOS (the Tauri app's WKWebView, and Safari) refuses the conversion as <video src>: it is a
-   stream with no length and no byte ranges (MIGRATION_PLAN.md 9.2). There the same fragmented MP4 is fetched and fed
+   stream with no length and no byte ranges. There the same fragmented MP4 is fetched and fed
    to MSE instead; everywhere else the element reads the address itself, as before. */
 const tcViaMse = (() => {
   const ua = navigator.userAgent;
@@ -645,7 +645,7 @@ async function openPipWindow() {
   layoutPlayer();
 
   // closed: by its own ×, "go to this video", stop, or the app. Chromium fires pagehide; WKWebView (the macOS app)
-  // doesn't (popup spike on CI), so also notice that the window is closed, whichever comes first
+  // doesn't (found on CI), so also notice that the window is closed, whichever comes first
   let done = false;
   const closed = () => {
     if (done) return;
@@ -702,7 +702,7 @@ let mirrorWin = null;
 let mirrorMuteSaved = null;          // our own mute state, restored when "sound on mirror window only" ends
 const mirrorOpen = () => !!mirrorWin && !mirrorWin.closed;
 // WebKit (the Tauri app on macOS and Linux) has no video.captureStream(): the mirror then gets the picture drawn on a
-// canvas (canvas.captureStream), and the sound stays in this window (MIGRATION_PLAN.md 9.4)
+// canvas (canvas.captureStream), and the sound stays in this window
 const mirrorViaCanvas = !HTMLMediaElement.prototype.captureStream && !!HTMLCanvasElement.prototype.captureStream;
 const mirrorSound = () => (mirrorViaCanvas ? 'main' : LS.get('tuner.mirrorSound', 'main')); // 'main' | 'mirror' | 'both'
 

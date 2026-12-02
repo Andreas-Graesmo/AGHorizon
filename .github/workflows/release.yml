@@ -1,6 +1,4 @@
-# MIGRATION_PLAN.md 5.6 / 9.10: every desktop system is the Tauri app; the Android TV app as before.
-# Before the first tag with this file: the bridge release that hands over on macOS and Linux (MIGRATION_PLAN.md 9.10)
-# must be out, as the Windows one (1.4) was before Windows moved.
+# The release build: the desktop app (Tauri) for Windows, macOS and Linux, and the Android TV app.
 name: Release
 
 on:
@@ -14,8 +12,8 @@ permissions:
   contents: write
 
 jobs:
-  # The Tauri app (MIGRATION_PLAN.md 5.6, 9.8, 9.9), signed for its updater with the release key (repository secrets
-  # TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD, MIGRATION_PLAN.md 1.0). scripts/tauri-release.js
+  # The Tauri app, signed for its updater with the release key (repository secrets
+  # TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD). scripts/tauri-release.js
   # names the files as the website and README link to them:
   #   Windows  AG-Horizon-Setup-<version>.exe (+ .sig)
   #   macOS    AG-Horizon-<version>-universal.dmg, AG-Horizon-<version>-universal.app.tar.gz (+ .sig, the update):
@@ -81,7 +79,7 @@ jobs:
       - name: The signing key is there
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "::error title=Signing key::The repository secret TAURI_SIGNING_PRIVATE_KEY is missing (MIGRATION_PLAN.md 1.0). Without it the app can't be updated."
+            echo "::error title=Signing key::The repository secret TAURI_SIGNING_PRIVATE_KEY is missing. Without it the app can't be updated."
             exit 1
           fi
         env:
@@ -172,7 +170,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      # the app's server: the Rust server for Android (server-rs/jni, MIGRATION_PLAN.md 8.7), built by the app's
+      # the app's server: the Rust server for Android (server-rs/jni), built by the app's
       # Gradle build with cargo-ndk and the runner's NDK
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: 'aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android' }

@@ -1,5 +1,5 @@
 'use strict';
-// public/js/tauri-shell.js: the Tauri build's window.tunerDesktop (MIGRATION_PLAN.md 3.2 / 3.7).
+// public/js/tauri-shell.js: the Tauri build's window.tunerDesktop.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');

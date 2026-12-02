@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * MIGRATION_PLAN.md Phase 2 gate, on Windows: the built Tauri app (src-tauri/target/release) starts its server and
+ * On Windows: the built Tauri app (src-tauri/target/release) starts its server and
  * ffmpeg sidecars, shows the dashboard, plays a live channel whose AC-3 sound WebView2 can't decode (so the app
  * converts it with ffmpeg), and leaves nothing running after being killed or closed.
  * Phase 3: downloads (a real one, played back through /api/local, kept across a restart), the sync code in Windows

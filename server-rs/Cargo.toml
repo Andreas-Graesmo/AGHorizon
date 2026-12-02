@@ -3,7 +3,7 @@ name = "aghorizon-server"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "AG Horizon's local server in Rust (MIGRATION_PLAN.md Phase 8): the HTTP API the pages use, no Tauri dependency, so the desktop app (sidecar) and Android TV (JNI) both use it"
+description = "AG Horizon's local server in Rust: the HTTP API the pages use, no Tauri dependency, so the desktop app (sidecar) and Android TV (JNI) both use it"
 
 [lib]
 name = "aghorizon_server"

@@ -1,4 +1,4 @@
-# MIGRATION_PLAN.md 9.8: ffmpeg for the macOS app from pinned sources (scripts/ffmpeg-macos.sh), one universal
+# ffmpeg for the macOS app from pinned sources (scripts/ffmpeg-macos.sh), one universal
 # program for Apple silicon and Intel (owner's decision 2026-11-19: one app for both), published with its complete
 # source as a pre-release whose tag is not a version number (no update channel ever offers it).
 #   Intel half:          built here, natively, on an Intel Mac
