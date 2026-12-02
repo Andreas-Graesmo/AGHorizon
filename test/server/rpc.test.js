@@ -30,6 +30,7 @@ const bytes = (n) => { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) b[
 const FILM = bytes(SIZE);
 const seen = [];   // { path, range }
 const cutOnce = new Set();
+const stallOnce = new Set();
 let P;
 const provider = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
@@ -41,17 +42,20 @@ const provider = http.createServer((req, res) => {
   if (u.pathname === '/hls.m3u8') { res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' }); return res.end('#EXTM3U'); }
   if (u.pathname === '/page.mp4') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<html>login</html>'); }
   if (!u.pathname.endsWith('.mp4')) { res.writeHead(404); return res.end(); }
-  // a film: Range; ?slow=1 trickles it; ?cut=<key> drops the connection halfway, once
+  // a film: Range; ?slow=1 trickles it; ?cut=<key> drops the connection halfway, once; ?stall=<key> goes silent
+  // halfway (the connection stays open), once
   const r = /^bytes=(\d+)-$/.exec(req.headers.range || '');
   const from = r ? Number(r[1]) : 0;
   if (from >= SIZE) { res.writeHead(416, { 'Content-Range': `bytes */${SIZE}` }); return res.end(); }
   res.writeHead(r ? 206 : 200, { 'Content-Type': 'video/mp4', 'Content-Length': SIZE - from, ...(r ? { 'Content-Range': `bytes ${from}-${SIZE - 1}/${SIZE}` } : {}) });
   const cut = u.searchParams.get('cut');
   const slow = u.searchParams.get('slow');
+  const stall = u.searchParams.get('stall');
   let o = from;
   const step = () => {
     if (res.destroyed) return;
     if (cut && !cutOnce.has(cut) && o >= SIZE / 2) { cutOnce.add(cut); res.destroy(); return; }
+    if (stall && !stallOnce.has(stall) && o >= SIZE / 2) { stallOnce.add(stall); return; }
     const n = Math.min(slow ? 8192 : 65536, SIZE - o);
     res.write(FILM.subarray(o, o + n));
     o += n;
@@ -64,7 +68,7 @@ const provider = http.createServer((req, res) => {
 function startServer(dataDir) {
   const [cmd, args] = [RUST, ['0']];
   const child = spawn(cmd, args, {
-    env: { ...process.env, AGH_DATA_DIR: dataDir, AGH_DOCUMENTS_DIR: dataDir, PUBLIC_DIR: path.join(root, 'public') },
+    env: { ...process.env, AGH_DL_STALL_MS: '1500', AGH_DATA_DIR: dataDir, AGH_DOCUMENTS_DIR: dataDir, PUBLIC_DIR: path.join(root, 'public') },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   const pending = new Map();
@@ -203,6 +207,10 @@ test('downloads: pause and resume carry on from the same byte; a dropped connect
   assert.ok(seen.some((v) => v.path === '/film.mp4' && /^bytes=\d+-$/.test(v.range) && v.range !== `bytes=${have}-`), 'resumed with Range');
   assert.ok(fs.readFileSync(savedList(tmp).items.find((x) => x.title === 'Dropped').file).equals(FILM));
   assert.strictEqual(savedList(tmp).items.find((x) => x.title === 'Dropped').tries, 0);
+  // the provider goes silent halfway with the connection open: after the stall limit it is tried again, and resumed
+  await sc.call('downloads.add', [film({ title: 'Stalled', q: 'stall=a' })]);
+  await sc.until((x) => by(x, 'Stalled').state === 'done', 'the stalled one', 30000);
+  assert.ok(fs.readFileSync(savedList(tmp).items.find((x) => x.title === 'Stalled').file).equals(FILM));
 });
 
 test('downloads: held while a video plays, reordered, one at a time', async () => {
