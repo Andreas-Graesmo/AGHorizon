@@ -1,7 +1,8 @@
 # Tags a release and starts its build, for when no computer with git is at hand (Actions → Tag a release → Run
 # workflow). The same as `git tag v<version> && git push origin v<version>` after `npm run release:*` has set the
 # version: it tags the newest commit of the branch, refuses a version package.json doesn't have or a tag that exists,
-# and refuses a stable version from any branch but main (test versions also come from migration/tauri).
+# a stable version from any branch but main, and a test version (with a dash, e.g. 3.2.0-beta.1) from any branch but
+# test. main: the stable releases; test: the betas (RELEASING.md).
 # A tag pushed by a workflow starts no other workflow, so this starts release.yml on the tag itself.
 name: Tag a release
 
@@ -9,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version: { description: 'Version, as in package.json (e.g. 2.6.0 or 3.2.0-beta.1)', required: true }
-      branch: { description: 'Branch to tag (its newest commit)', required: true, default: main }
+      branch: { description: 'Branch to tag (its newest commit): main for a stable version, test for a beta', required: true, default: main }
 
 permissions:
   contents: write   # the tag
@@ -32,7 +33,10 @@ jobs:
           echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "::error::'$VERSION' is not a version"; exit 1; }
           have="$(node -p "require('./package.json').version")"
           [ "$have" = "$VERSION" ] || { echo "::error::package.json on $BRANCH has $have, not $VERSION: set the version first"; exit 1; }
-          case "$VERSION" in *-*) ;; *) [ "$BRANCH" = main ] || { echo "::error::a stable version ($VERSION) is tagged from main only"; exit 1; } ;; esac
+          case "$VERSION" in
+            *-*) [ "$BRANCH" = test ] || { echo "::error::a test version ($VERSION) is tagged from test only"; exit 1; } ;;
+            *) [ "$BRANCH" = main ] || { echo "::error::a stable version ($VERSION) is tagged from main only"; exit 1; } ;;
+          esac
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then echo "::error::$tag exists already"; exit 1; fi
           echo "tagging $tag at $(git rev-parse --short HEAD) ($(git log -1 --format=%s)) on $BRANCH"
       - name: Tag

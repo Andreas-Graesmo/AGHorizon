@@ -13,7 +13,7 @@ name: ffmpeg for macOS (GPL)
 on:
   workflow_dispatch:
   push:
-    branches: [migration/tauri]
+    branches: [test]   # (publishes: once, from test; not again when it reaches main)
     paths: ['scripts/ffmpeg-macos.sh', '.github/workflows/ffmpeg-macos.yml']
 
 permissions:

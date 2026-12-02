@@ -5,7 +5,7 @@ name: Rust server (migration, phase 8)
 on:
   workflow_dispatch:
   push:
-    branches: [migration/tauri]
+    branches: [main, test]
     paths: ['server-rs/**', 'test/server/**', 'scripts/tauri-prep.js', 'package.json', '.github/workflows/server-rs.yml']
 
 permissions:
