@@ -4,7 +4,7 @@ name: Tauri app on Windows (migration, phase 2)
 on:
   workflow_dispatch:
   push:
-    branches: [migration/tauri]
+    branches: [main, test]
     paths: ['src-tauri/**', 'scripts/tauri-prep.js', 'server-rs/**', 'public/**', 'e2e/**', '!**/*.md', '.github/workflows/tauri-windows.yml']
 
 permissions:

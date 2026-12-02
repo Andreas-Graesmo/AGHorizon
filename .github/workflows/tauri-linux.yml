@@ -6,7 +6,7 @@ name: Tauri app on Linux (migration, phase 9)
 on:
   workflow_dispatch:
   push:
-    branches: [migration/tauri]
+    branches: [main, test]
     paths: ['src-tauri/**', 'scripts/tauri-prep.js', 'server-rs/**', 'public/**', 'e2e/tauri-unix.js', 'test/fixtures/**', 'scripts/appimage-sources.sh', '!**/*.md', '.github/workflows/tauri-linux.yml']
 
 permissions:
