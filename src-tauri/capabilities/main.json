@@ -22,7 +22,6 @@
     "allow-downloads",
     "allow-sync",
     "allow-popups",
-    "allow-migration",
     "allow-updater",
     "allow-keep-awake"
   ]
