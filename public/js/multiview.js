@@ -124,11 +124,11 @@ class MvTile {
 
   play(ch, { retry = false } = {}) {
     this.ch = ch;
-    if (!retry) this.retryLeft = 1;   // one automatic second try per start (MIGRATION_PLAN.md 4.8)
+    if (!retry) this.retryLeft = 1;   // one automatic second try per start
     const token = ++this.token;
     pushRecent(ch);
     loadShortEpg(ch);
-    // Linux's WebKit can freeze its whole page with several MSE players at once (MIGRATION_PLAN.md 9.3): there every
+    // Linux's WebKit can freeze its whole page with several MSE players at once: there every
     // picture plays the server's conversion (copied H.264 is cheap), which it plays as a plain video
     const plan = mvNoMse && state.ffmpeg ? ['tc'] : playPlan(ch);
     // sharing first; if the provider won't play along the picture falls back to a connection of its own

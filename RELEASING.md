@@ -157,7 +157,7 @@ The build copies `public/` into the app and builds the app's server, the Rust se
 
 ## 8. Windows: the Tauri app's update key
 
-The desktop app (Windows, macOS, Linux) is the Tauri app (`MIGRATION_PLAN.md`). Its updates are accepted only if they are signed with **your** update key. The release workflow signs them; installed apps check the signature against the public key built into them.
+The desktop app (Windows, macOS, Linux) is built with Tauri. Its updates are accepted only if they are signed with **your** update key. The release workflow signs them; installed apps check the signature against the public key built into them.
 
 - **The public key** is in the repository: `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` (key ID `F074C66F1E88511B`). 
 - **The private key** (`aghorizon.key`, made with `npx @tauri-apps/cli signer generate`) and its password are kept by you, with a copy somewhere other than your PC. They are the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the file's content) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The Windows release build stops with an error if the key is missing.

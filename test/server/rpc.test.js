@@ -1,6 +1,6 @@
 'use strict';
 /*
- * The downloads engine and the folder sync over stdin/stdout (MIGRATION_PLAN.md 3.4 / 3.5 / 8.5), tested from the
+ * The downloads engine and the folder sync over stdin/stdout, tested from the
  * outside against the Rust server's release build (as test/server/http.test.js; skipped by `npm test` when it isn't
  * built, required with AGH_SERVER_TESTS=1).
  * A fake provider serves films (with Range, slowly when asked, cut off once when asked), posters and errors.

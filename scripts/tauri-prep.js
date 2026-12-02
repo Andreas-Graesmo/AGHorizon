@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 'use strict';
 /*
- * Fills src-tauri/binaries/ before a Tauri build (MIGRATION_PLAN.md 2.3):
- *   aghorizon-server-<triple>[.exe]   the local server (server-rs/, MIGRATION_PLAN.md 8.5), built here with cargo
+ * Fills src-tauri/binaries/ before a Tauri build:
+ *   aghorizon-server-<triple>[.exe]   the local server (server-rs/), built here with cargo
  *   ffmpeg-<triple>[.exe] + ffmpeg.LICENSE
  *       Windows and Linux x64: BtbN's ffmpeg 8.1 GPL build from their October 2026 month-end autobuild (kept by BtbN
- *       until 2028-10), refused unless the archive and the unpacked ffmpeg match their SHA-256 (MIGRATION_PLAN.md
- *       5.9, Option B: every library in it is pinned in BtbN's public scripts, so its source can be published).
- *       macOS arm64: our own build of the same FFmpeg commit with BtbN's library pins (scripts/ffmpeg-macos.sh,
- *       MIGRATION_PLAN.md 9.8), from this repository's release, checked the same way.
+ *       until 2028-10), refused unless the archive and the unpacked ffmpeg match their SHA-256 (every library in it is pinned in BtbN's public scripts, so its source can be published).
+ *       macOS arm64: our own build of the same FFmpeg commit with BtbN's library pins (scripts/ffmpeg-macos.sh), from this repository's release, checked the same way.
  *       FFMPEG_PATH overrides it (any system: development only).
  * Usage: node scripts/tauri-prep.js [--skip-server]
  */
@@ -35,11 +33,11 @@ const MAC_TRIPLES = ['aarch64-apple-darwin', 'x86_64-apple-darwin'];
 const names = (prog) => (mac ? ['universal-apple-darwin', ...MAC_TRIPLES] : [triple]).map((t) => path.join(out, `${prog}-${t}${ext}`));
 const place = (file, prog) => { for (const n of names(prog)) { fs.copyFileSync(file, n); fs.chmodSync(n, 0o755); } };
 
-// MIGRATION_PLAN.md 5.9 (Option B). The matching source: scripts/ffmpeg-source.sh and the release FFMPEG.sourceTag.
+// ffmpeg is GPL: the matching source is published: scripts/ffmpeg-source.sh and the release FFMPEG.sourceTag.
 const BTBN = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59';
 const OWN = 'https://github.com/Andreas-Graesmo/AGHorizon/releases/download';
 const FFMPEG = {
-  // Windows and Linux: the same BtbN autobuild (MIGRATION_PLAN.md 9.8), one source release for both.
+  // Windows and Linux: the same BtbN autobuild, one source release for both.
   // macOS: our build (scripts/ffmpeg-macos.sh), its release carrying its own complete source.
   builds: {
     'win32-x64': { base: BTBN, archive: 'ffmpeg-n8.1.3-27-g8dca1586f4-win64-gpl-8.1.zip', sha256: '401dffcf14c301082e1fc03b0bc876b92ea676bfc521fc56e80a1537d137034f', exe: 'bin/ffmpeg.exe', exeSha256: 'c46215f8889634396f0ac0acac738ef2145175e5b6caf28b3daa8ac9a9980c5f', license: 'LICENSE.txt' },

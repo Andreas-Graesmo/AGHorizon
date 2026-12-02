@@ -1,5 +1,5 @@
 /*
- * In-app updates (MIGRATION_PLAN.md Phase 5). The page's `updater` (tauri-shell.js): check, download, install, pushed as
+ * In-app updates. The page's `updater` (tauri-shell.js): check, download, install, pushed as
  * `updater:status` events: {state: idle|checking|available|current|downloading|ready|error, version, percent, notes,
  * manual, checkedAt, message}.
  *
@@ -9,7 +9,7 @@
  *           the Android TV app does) and passes its latest.json here. Only a latest.json from this repository's
  *           releases is accepted; anything else falls back to Stable.
  * Whatever is found, the installer is installed only if it carries a valid signature from the release key
- * (plugins.updater.pubkey in tauri.conf.json, MIGRATION_PLAN.md 1.0), and only if it is newer than this version.
+ * (plugins.updater.pubkey in tauri.conf.json), and only if it is newer than this version.
  * AGH_UPDATER_ENDPOINT replaces the endpoint, for e2e/tauri-update.js and e2e/tauri-update-unix.js only (their test
  * builds have their own key); AGH_UPDATER_AUTO (auto_for_tests) is for the latter.
  */
@@ -47,7 +47,7 @@ pub fn init(app: &AppHandle) {
     *st.status.lock().unwrap() = json!({ "state": "idle" });
 }
 
-// why updates can't be installed here ("" = they can). MIGRATION_PLAN.md 9.9.
+// why updates can't be installed here ("" = they can).
 fn reason() -> String {
     #[cfg(windows)]
     return String::new();

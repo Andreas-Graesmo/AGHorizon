@@ -20,7 +20,7 @@ android {
 
     defaultConfig {
         applicationId = "app.aghorizon.tv"
-        minSdk = 24            // Android 7, as with Node.js before (MIGRATION_PLAN.md 8.7)
+        minSdk = 24            // Android 7, as with Node.js before
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersion
@@ -72,7 +72,7 @@ dependencies {
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:$media3+1")
 }
 
-/* ── the app's own server: the Rust server (server-rs/jni, MIGRATION_PLAN.md 8.7) and the desktop app's pages ── */
+/* ── the app's own server: the Rust server (server-rs/jni) and the desktop app's pages ── */
 val serverAssets by tasks.registering(Sync::class) {
     from(rootProject.file("..")) {
         include("secrets.json")

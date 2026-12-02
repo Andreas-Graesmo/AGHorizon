@@ -102,7 +102,7 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 #topbar button, #topbar .top-search { -webkit-app-region: no-drag; }
 /* a drag region takes the mouse even under a dialog's backdrop: switch it off while one is open */
 body:has(dialog[open]) #topbar { -webkit-app-region: no-drag; }
-/* The Tauri app on Windows (public/js/tauri-shell.js, MIGRATION_PLAN.md 4.2): no system title bar at all, so the
+/* The Tauri app on Windows (public/js/tauri-shell.js): no system title bar at all, so the
    window's own minimise / maximise / close buttons sit at the top bar's right end, in the theme's colours. */
 html.tauri-shell #topbar { padding-right: 0; }
 /* The Tauri app on macOS: the system's traffic lights over the top bar's left end (src-tauri/src/main.rs); room for them */

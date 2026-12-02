@@ -1,6 +1,6 @@
-# MIGRATION_PLAN.md Phase 5 / 9.9 gates: the installed Tauri app updates itself from N to N+1, on Windows
+# The installed app updates itself from N to N+1, on Windows
 # (e2e/tauri-update.js), Linux (the AppImage) and macOS (the .app) (e2e/tauri-update-unix.js). Both versions are built here with a throwaway signing key, never the release key.
-name: Tauri self-update (migration, phase 5)
+name: Desktop app updates itself
 
 on:
   workflow_dispatch:
