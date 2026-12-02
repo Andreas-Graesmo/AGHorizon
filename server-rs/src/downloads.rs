@@ -389,8 +389,13 @@ async fn run(id: String, stop: Arc<Notify>, stopped: Arc<AtomicBool>) {
             let mut body = r.bytes_stream();
             use futures_util::StreamExt;
             loop {
+                // a provider that keeps the connection open but stops sending: after a minute of silence, try again
+                // (from where it got to) instead of waiting forever
                 let chunk = tokio::select! {
-                    c = body.next() => c,
+                    c = tokio::time::timeout(stall(), body.next()) => match c {
+                        Ok(c) => c,
+                        Err(_) => { let _ = out.flush(); return Err(Fail::Msg(LOST.into(), true)); }
+                    },
                     _ = stop.notified() => { let _ = out.flush(); return Ok(()); }
                 };
                 let Some(chunk) = chunk else { break };
@@ -459,6 +464,14 @@ async fn run(id: String, stop: Arc<Notify>, stopped: Arc<AtomicBool>) {
         }
     }
     pump();
+}
+
+/// how long a download may receive nothing before it counts as a lost connection (AGH_DL_STALL_MS: the tests')
+fn stall() -> Duration {
+    static D: LazyLock<Duration> = LazyLock::new(|| {
+        Duration::from_millis(std::env::var("AGH_DL_STALL_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(60_000))
+    });
+    *D
 }
 
 /// the first one waiting starts, unless one is running or playback holds them
