@@ -21,6 +21,7 @@ set -euo pipefail
 FFMPEG_COMMIT=8dca1586f4                     # n8.1.3-27-g8dca1586f4, on release/8.1 (= scripts/tauri-prep.js)
 FFMPEG_VERSION=n8.1.3-27-g8dca1586f4        # what `git describe` gives with the tags (a shallow checkout has none)
 FFMPEG_BRANCH=release/8.1
+FFMPEG_REF_TAG=n8.1.3                       # the release tag FFMPEG_COMMIT comes after
 BTBN_COMMIT=5031c6f1082414e53688d39e521849905071070d
 X264_COMMIT=0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee   # BtbN scripts.d/50-x264.sh
 DAV1D_COMMIT=b8b2d726b4b78a2fb174cb45baff441b5969672c  # BtbN scripts.d/50-dav1d.sh
@@ -82,7 +83,8 @@ fetch x264 https://code.videolan.org/videolan/x264.git "$X264_COMMIT"
 fetch dav1d https://code.videolan.org/videolan/dav1d.git "$DAV1D_COMMIT"
 # FFmpeg: the branch, then the commit on it (a short hash can't be fetched by itself)
 git init -q "$WORK/ffmpeg"
-git -C "$WORK/ffmpeg" fetch -q --depth 300 https://github.com/FFmpeg/FFmpeg.git "$FFMPEG_BRANCH"
+# (everything on the branch since the release tag: a fixed depth lost the commit once the branch moved on)
+git -C "$WORK/ffmpeg" fetch -q --shallow-exclude="$FFMPEG_REF_TAG" https://github.com/FFmpeg/FFmpeg.git "$FFMPEG_BRANCH"
 FFMPEG_FULL="$(git -C "$WORK/ffmpeg" rev-parse "$FFMPEG_COMMIT")"
 git -C "$WORK/ffmpeg" checkout -q "$FFMPEG_FULL"
 # ffmpeg -version names this, as the Windows and Linux builds do (ffbuild/version.sh reads a VERSION file first)
