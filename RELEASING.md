@@ -39,6 +39,12 @@ Install this first version by hand from the release page (`.exe` for Windows, `.
 
 ## 3. Releasing a new version
 
+**Two branches, always:**
+- **`test`**: everyday work goes here; the **test versions** (betas, the Test update channel) are tagged from it.
+- **`main`**: the **stable versions** come from here. When a beta is good, merge `test` into `main` (a pull request), set the stable version on `main` and tag it from `main`.
+
+The automatic checks (tests, the Rust server, the three desktop builds, Android TV) run on both. *Tag a release* refuses a stable version from any branch but `main`, and a test version from any branch but `test`.
+
 1. Make your changes, then commit and push them as usual:
    ```
    git add .
@@ -54,7 +60,7 @@ Install this first version by hand from the release page (`.exe` for Windows, `.
    (This runs `npm version`, which edits `package.json`, commits, tags `vX.Y.Z`, and then pushes both. Your working folder must have no uncommitted changes.)
 3. Wait for the Action to finish, open **Releases**, edit the new draft's notes and **Publish release**.
 
-**Without a computer (or where tags can't be pushed):** once `package.json` has the new version on the branch (for example committed from the GitHub website, or by Claude), open **Actions → Tag a release → Run workflow**, enter the version (`2.6.0`, or `3.2.0-beta.1`) and the branch (`main`; test versions may also come from `migration/tauri`). It tags the branch's newest commit and starts the release build. It refuses a version `package.json` doesn't have, a tag that exists, and a stable version from any branch but `main`.
+**Without a computer (or where tags can't be pushed):** once `package.json` has the new version on the branch (for example committed from the GitHub website, or by Claude), open **Actions → Tag a release → Run workflow**, enter the version (`2.6.0`, or `3.2.0-beta.1`) and the branch (`main` for a stable version, `test` for a test version). It tags the branch's newest commit and starts the release build. It refuses a version `package.json` doesn't have, a tag that exists, a stable version from any branch but `main` and a test version from any branch but `test`.
 
 ## 4. Test versions (the Test update channel)
 
@@ -63,7 +69,7 @@ There are two update channels, chosen in the app under **Settings → About & up
 - **Stable** (the default) gets only releases you published with **Publish release**.
 - **Test** also gets *test versions*, for example `2.5.0-beta.1`. Use it on your own computer, or give it to a few people who want to try things first.
 
-To put out a test version, commit and push your changes as usual, then:
+To put out a test version, commit and push your changes to `test` as usual, then (on `test`):
 ```
 npm run release:test-minor   # 2.4.0 → 2.5.0-beta.0   (start testing the next feature version)
 npm run release:test         # 2.5.0-beta.0 → 2.5.0-beta.1   (the next test build of it)
@@ -71,7 +77,7 @@ npm run release:test-major   # 2.4.0 → 3.0.0-beta.0
 ```
 The Action builds it the same way, and when all three systems are done it **publishes it as a GitHub pre-release by itself**, so you don't have to publish it. (Writing notes on the release is still nice: "What's new?" shows them.) Apps on the Test channel see it; apps on Stable don't.
 
-When the test version is good, release it to everyone with `npm run release:minor` (2.5.0-beta.1 → 2.5.0; use `release:patch` for a 2.4.1-beta.x) and publish the draft as usual. Apps on Test get that too, since 2.5.0 is newer than 2.5.0-beta.1.
+When the test version is good, merge `test` into `main` (a pull request), and on `main` release it to everyone with `npm run release:minor` (2.5.0-beta.1 → 2.5.0; use `release:patch` for a 2.4.1-beta.x) and publish the draft as usual. Apps on Test get that too, since 2.5.0 is newer than 2.5.0-beta.1.
 
 - Test versions must use `beta` after the dash (the scripts do this). The updater ignores other names.
 - Switching from Test back to Stable never downgrades: someone on 2.5.0-beta.1 stays there until a stable version newer than it is released.
@@ -151,7 +157,7 @@ The build copies `public/` into the app and builds the app's server, the Rust se
 
 ## 8. Windows: the Tauri app's update key
 
-On the `migration/tauri` branch, Windows is built as the Tauri app (`MIGRATION_PLAN.md`). Its updates are accepted only if they are signed with **your** update key. The release workflow signs them; installed apps check the signature against the public key built into them.
+The desktop app (Windows, macOS, Linux) is the Tauri app (`MIGRATION_PLAN.md`). Its updates are accepted only if they are signed with **your** update key. The release workflow signs them; installed apps check the signature against the public key built into them.
 
 - **The public key** is in the repository: `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` (key ID `F074C66F1E88511B`). 
 - **The private key** (`aghorizon.key`, made with `npx @tauri-apps/cli signer generate`) and its password are kept by you, with a copy somewhere other than your PC. They are the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the file's content) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The Windows release build stops with an error if the key is missing.
