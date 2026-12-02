@@ -210,7 +210,8 @@ function renderLive() {
   $('#liveGridCount').textContent = ws.loading ? '' : `${ws.chans.length.toLocaleString()} items`;
   renderLiveStatus();
   syncTopSearch();
-  if (grid) renderLiveGrid(); else { renderLiveList(true); renderLiveInfo(); if (TV) tvLiveCard(); }
+  // the channel grid isn't drawn while the TV guide shows it is hidden (every way back to the channels draws it)
+  if (grid) { if (ws.lv === 'guide') { $('#liveGrid').innerHTML = ''; ws.liveShown = 0; } else renderLiveGrid(); } else { renderLiveList(true); renderLiveInfo(); if (TV) tvLiveCard(); }
   layoutPlayer();
 }
 
