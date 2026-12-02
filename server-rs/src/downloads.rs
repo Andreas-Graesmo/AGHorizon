@@ -144,12 +144,15 @@ impl Engine {
 
     /// targetFile(): never overwrite a file that was already there, or one another download is about to write
     fn target_file(&self, m: &Item) -> String {
-        static EXT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^[a-z0-9]{2,5}$").unwrap());
+        // the provider's container: a video one, else mp4 (never one Windows would run, such as "bat" or "exe")
+        static EXT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(mp4|m4v|mkv|ts|m2ts|mts|avi|mov|webm|flv|wmv|mpg|mpeg|3gp|ogv|vob|divx|asf)$").unwrap());
+        static YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(1[89]\d\d|2\d\d\d)\b").unwrap());
         static SE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)S\d+\s*E\d+").unwrap());
         let ext = { let e = s(m, "ext"); if EXT.is_match(&e) { e.to_lowercase() } else { "mp4".into() } };
         let (dir, base) = if s(m, "kind") == "movie" {
             let mut name = clean(m.get("title"));
-            let year = m.get("year").filter(|v| truthy(Some(v))).map(js_string);
+            // only a year from it: it goes into the folder name too
+            let year = m.get("year").filter(|v| truthy(Some(v))).map(js_string).and_then(|y| YEAR.find(&y).map(|x| x.as_str().to_string()));
             if let Some(y) = year.filter(|y| !name.contains(y.as_str())) {
                 name.push_str(&format!(" ({y})"));
             }
@@ -218,9 +221,17 @@ fn clean(v: Option<&Value>) -> String {
     }
     n
 }
+/// a season or episode number, two digits at least. Digits only: the provider's text goes into folder and file
+/// names ("Season 01"), and "1/../../.." would otherwise write outside the download folder.
 fn pad(v: Option<&Value>) -> String {
     let s = js_string(&js_or(v, json!(0)));
-    if s.encode_utf16().count() < 2 { format!("{s:0>2}") } else { s }
+    let s = s.trim();
+    let n = if !s.is_empty() && s.len() <= 6 && s.bytes().all(|b| b.is_ascii_digit()) {
+        s.trim_start_matches('0').to_string()
+    } else {
+        String::new()
+    };
+    format!("{n:0>2}")
 }
 
 /* ───────────── telling the page: now, or once within half a second while downloading ───────────── */
@@ -938,6 +949,27 @@ pub fn quitting() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn provider_numbers_and_containers_stay_in_the_folder() {
+        assert_eq!(pad(Some(&json!(1))), "01");
+        assert_eq!(pad(Some(&json!("7"))), "07");
+        assert_eq!(pad(Some(&json!(12))), "12");
+        assert_eq!(pad(Some(&json!(100))), "100");
+        assert_eq!(pad(Some(&json!("1/../../../Startup"))), "00");
+        assert_eq!(pad(Some(&json!("..\\x"))), "00");
+        let e = Engine { data_dir: String::new(), documents_dir: String::new(), folder: "/dl".into(), pause_while_watching: true, watching: false, items: Vec::new(), active: None };
+        let mut m = Item::new();
+        for (k, v) in [("kind", json!("episode")), ("seriesName", json!("Show")), ("season", json!("1/../../../../AppData/Startup")), ("episode", json!("../x")), ("ext", json!("bat"))] {
+            m.insert(k.into(), v);
+        }
+        assert_eq!(e.target_file(&m), pjoin(&["/dl", "Series", "Show", "Season 00", "Show - S00E00.mp4"]));
+        let mut m = Item::new();
+        for (k, v) in [("kind", json!("movie")), ("title", json!("Film")), ("year", json!("2019/../../../x")), ("ext", json!("MKV"))] {
+            m.insert(k.into(), v);
+        }
+        assert_eq!(e.target_file(&m), pjoin(&["/dl", "Movies", "Film (2019)", "Film (2019).mkv"]));
+    }
+
     #[test]
     fn names_are_safe() {
         assert_eq!(clean(Some(&json!("  A: B / C?  "))), "A B C");
