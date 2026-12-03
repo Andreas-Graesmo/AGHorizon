@@ -408,7 +408,7 @@ function syncCtl() {
     $('#pcCur').textContent = fmtClock(curTime());
   }
   $('#pcDur').textContent = hasDur ? fmtClock(dur) : '--:--';
-  $('#pcLiveTime').textContent = fmtClock(video.currentTime || 0);
+  if (!vod) liveProgInfo(c);
   $('#pcPlay').innerHTML = ICON(video.paused ? 'i-play' : 'i-pause');
   const muted = video.muted || video.volume === 0;
   $('#pcMute').innerHTML = ICON(muted ? 'i-mute' : 'i-volume');
@@ -488,6 +488,23 @@ function liveTick() {
   else liveClock.lag = lag;
 }
 const liveBehind = () => !!state.current && !isVod(state.current) && !!liveClock.wall && (video.paused || liveClock.lag >= LIVE_BEHIND);
+// Live TV: the programme on now (its times and how far in), and what comes next, instead of the time since tuning in
+let liveProgKey = '', liveProgAt = 0, liveProgUid = '';
+function liveProgInfo(c) {
+  if (c.uid === liveProgUid && Date.now() - liveProgAt < 5000) return;   // the controls redraw many times a second
+  liveProgUid = c.uid; liveProgAt = Date.now();
+  const el = $('#pcLiveTime');
+  const { now, next } = nowNext(c);
+  const t = Date.now();
+  const pct = now ? Math.max(0, Math.min(100, ((t - now[0]) / (now[1] - now[0])) * 100)) : 0;
+  const key = now ? `${c.uid}|${now[0]}|${Math.round(pct)}|${next ? next[0] : ''}|${clock24()}` : `${c.uid}|-`;
+  if (key === liveProgKey) return;
+  liveProgKey = key;
+  el.hidden = !now;
+  if (!now) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="lp-now"><b>${esc(now[2] || 'On now')}</b><span>${esc(fmtTime(now[0]))} – ${esc(fmtTime(now[1]))}</span></div>
+    <div class="lp-bar"><i style="width:${pct.toFixed(1)}%"></i></div>${next ? `<div class="lp-next">Next ${esc(fmtTime(next[0]))} · ${esc(next[2] || '')}</div>` : ''}`;
+}
 function liveRender() {
   liveTick();
   const behind = liveBehind();

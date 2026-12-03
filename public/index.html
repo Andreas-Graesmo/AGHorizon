@@ -151,6 +151,7 @@
             <div id="mvLayouts" class="mv-layouts" role="group" aria-label="Layout"></div>
             <span class="grow"></span>
             <span id="mvCount" class="muted"></span>
+            <button class="pill-btn" id="mvFull" title="All pictures in full screen, nothing else (Esc leaves)"><svg class="ic"><use href="#i-full"/></svg><span>Full screen</span></button>
             <button class="pill-btn" id="mvMute" title="Mute all (M)"><svg class="ic"><use href="#i-volume"/></svg><span>Mute</span></button>
             <button class="pill-btn" id="mvClear" title="Remove all channels"><svg class="ic"><use href="#i-trash"/></svg><span>Clear</span></button>
           </div>
@@ -286,7 +287,7 @@
     <div class="p-ctl" id="pCtl">
       <div class="pc-seekrow" id="pcSeekRow"><span id="pcCur" class="pc-time">0:00</span><input id="pcSeek" type="range" min="0" max="0" step="1" value="0" aria-label="Seek"><span id="pcDur" class="pc-time">0:00</span></div>
       <div class="pc-row">
-        <span id="pcLiveTime" class="pc-time pc-livetime">0:00</span>
+        <div id="pcLiveTime" class="pc-livetime" hidden></div>
         <button class="p-btn" id="pcMute" title="Mute (M)" aria-label="Mute"><svg class="ic"><use href="#i-volume"/></svg></button>
         <input id="pcVol" class="pc-vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
         <button class="p-btn" id="pAudio" title="Audio language" aria-label="Audio language" hidden><svg class="ic"><use href="#i-audio"/></svg></button>

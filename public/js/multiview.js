@@ -401,7 +401,8 @@ async function renderMultiview() {
 }
 function mvLeave() {
   mv.tiles.forEach((t) => t.stop());
-  if (document.fullscreenElement && document.fullscreenElement.classList.contains('mv-tile')) document.exitFullscreen().catch(() => {});
+  const fs = document.fullscreenElement;
+  if (fs && (fs.classList.contains('mv-tile') || fs.id === 'mvGrid')) document.exitFullscreen().catch(() => {});
 }
 
 /* ── provider connection limits ── */
@@ -481,9 +482,26 @@ $('#mvGrid').addEventListener('dblclick', (e) => {
 });
 function mvFullscreen(i) {
   const el = mv.tiles[i].root;
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  // from all the pictures in full screen: this one alone (leaving it goes back to all of them)
+  if (document.fullscreenElement && document.fullscreenElement !== $('#mvGrid')) document.exitFullscreen().catch(() => {});
   else el.requestFullscreen().catch(() => {});
 }
+
+// All the pictures in full screen, nothing of the app around them. The pictures' own buttons show while the mouse moves.
+$('#mvFull').addEventListener('click', () => {
+  const g = $('#mvGrid');
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else g.requestFullscreen().catch(() => {});
+});
+let mvIdle = 0;
+const mvWake = () => {
+  const g = $('#mvGrid');
+  g.classList.remove('idle');
+  clearTimeout(mvIdle);
+  if (document.fullscreenElement === g) mvIdle = setTimeout(() => g.classList.add('idle'), 2500);
+};
+$('#mvGrid').addEventListener('mousemove', mvWake);
+document.addEventListener('fullscreenchange', mvWake);
 
 /* ── channel picker ── */
 const pick = { i: -1, items: [], sel: 0 };

@@ -244,6 +244,12 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .hero::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(90deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 72%, transparent) 28%, transparent 60%),
     linear-gradient(0deg, var(--bg) 3%, color-mix(in srgb, var(--bg) 45%, transparent) 30%, transparent 58%); }
+/* light theme: a half-light veil over a dark picture turned it a muddy grey. The text side is cleanly light, the
+   change to the picture is short, and the picture a touch brighter, so it stays a picture, not a grey wash */
+:root[data-theme=light] .hero::after {
+  background: linear-gradient(90deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 92%, transparent) 30%, color-mix(in srgb, var(--bg) 35%, transparent) 48%, transparent 62%),
+    linear-gradient(0deg, var(--bg) 4%, color-mix(in srgb, var(--bg) 70%, transparent) 18%, transparent 40%); }
+:root[data-theme=light] .hero-img:not(.poster) { filter: brightness(1.1) saturate(1.12); }
 .hero-in { position: relative; z-index: 2; width: 100%; padding: 0 0 76px; }
 .dash > .hero + .rail, .dash > .hero + #dashFb > .rail:first-child, .dash > .hero + #dashFb:empty + .rail { position: relative; z-index: 2; margin-top: -44px; }   /* the first rail overlaps the picture, so content shows without scrolling */
 .hero-eyebrow { font-size: 10.5px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: color-mix(in srgb, var(--text) 80%, transparent); margin-bottom: 10px; }
@@ -489,7 +495,15 @@ html.has-mini .view:not(.ws):not(.mv), html.has-mini .grid-scroll, html.has-mini
 .player.ctl-on .p-ctl, .player.paused .p-ctl { opacity: 1; pointer-events: auto; }
 .pc-row { display: flex; align-items: center; gap: 6px; min-height: 44px; }
 .pc-time { color: #f1f3f8; font-size: 12.5px; font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; min-width: 38px; text-align: center; }
-.pc-livetime { position: absolute; left: 22px; bottom: 58px; min-width: 0; font-weight: 700; text-shadow: 0 1px 6px rgba(0, 0, 0, .7); }
+.pc-livetime { position: absolute; left: 22px; bottom: 58px; width: min(46%, 440px); color: #f1f3f8; text-shadow: 0 1px 6px rgba(0, 0, 0, .7); display: grid; gap: 5px; }
+.pc-livetime .lp-now { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.pc-livetime .lp-now b { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pc-livetime .lp-now span { font-size: 12.5px; opacity: .85; white-space: nowrap; font-variant-numeric: tabular-nums; flex: none; }
+/* live: the shade under the controls reaches up behind the programme line, so it reads on a bright picture */
+.player.is-live:not(.mini) .p-ctl { padding-top: 104px; background: linear-gradient(transparent, rgba(0, 0, 0, .62) 38%, rgba(0, 0, 0, .86)); }
+.pc-livetime .lp-bar { height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .25); overflow: hidden; }
+.pc-livetime .lp-bar i { display: block; height: 100%; background: var(--accent); }
+.pc-livetime .lp-next { font-size: 12px; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pc-seekrow { display: flex; align-items: center; gap: 10px; }
 .p-ctl input[type=range] { appearance: none; -webkit-appearance: none; height: 4px; padding: 0; border: 0; border-radius: 2px; background: rgba(255, 255, 255, .3); cursor: pointer; width: auto; }
 .p-ctl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 0; }
@@ -561,6 +575,8 @@ html.has-mini .view:not(.ws):not(.mv), html.has-mini .grid-scroll, html.has-mini
 #toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 200; display: grid; gap: 8px; justify-items: center; pointer-events: none; }
 .toast { background: var(--panel-3); color: var(--text); border: 1px solid var(--line); padding: 10px 18px; border-radius: 12px; box-shadow: var(--shadow); max-width: min(560px, 92vw); transition: opacity .4s, transform .4s; }
 .toast.err { border-color: var(--red); }
+/* in Multi view at the top right, beside the layout buttons, not over the pictures */
+html[data-route="multiview"] #toasts { top: 56px; bottom: auto; left: auto; right: 22px; transform: none; justify-items: end; }
 .toast { pointer-events: auto; }   /* a toast can hold a link to a Settings page */
 /* "Settings › Playback" inside a sentence: reads as part of it, opens that page */
 .set-open { padding: 0; font: inherit; color: inherit; text-decoration: underline; }
@@ -675,6 +691,7 @@ body.dropping::after { content: "Drop an .m3u playlist to add it"; position: fix
 .src-f.on { background: var(--panel-3); color: var(--accent); font-weight: 650; }
 .src-f.on .ic { color: var(--accent); }
 .src-main { flex: 1; min-width: 0; overflow: auto; padding: 22px 22px 60px 20px; }
+.src-page.few .src-main { padding: 34px max(24px, calc((100% - 1100px) / 2)) 60px; }
 .src-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .src-head h1 { font-size: 27px; letter-spacing: -.3px; display: flex; align-items: baseline; gap: 8px; }
 .src-head h1 small { font-size: 13px; color: var(--accent); font-weight: 600; }
@@ -799,6 +816,12 @@ dialog.switch-dlg::backdrop { background: rgba(4, 6, 12, .5); backdrop-filter: b
 .mv-tc[hidden] { display: none; }
 .mv-tile:fullscreen { border: 0; border-radius: 0; }
 .mv-tile:fullscreen .mv-top { opacity: 1; }
+/* Multi view in full screen: the pictures only, edge to edge on black; their buttons and the pointer hide when still */
+#mvGrid:fullscreen { background: #000; padding: 0; gap: 2px; }
+#mvGrid:fullscreen .mv-tile { border-radius: 0; border-color: transparent; }
+#mvGrid:fullscreen .mv-tile.empty > * { visibility: hidden; }
+#mvGrid.idle { cursor: none; }
+#mvGrid.idle .mv-top { opacity: 0 !important; pointer-events: none !important; }
 @media (max-width: 760px) { .mv-lay-t { display: none; } }
 /* ── downloads ────────────────────────────────────── */
 .dl-btn.on { color: var(--accent); }
@@ -1101,3 +1124,14 @@ dialog.fb-sched { width: min(860px, calc(100vw - 24px)); height: min(720px, calc
 .fb-none { margin: 6px 0; }
 .fb-row.replay { opacity: .72; }
 @media (max-width: 760px) { .fb-row { grid-template-columns: 1fr; gap: 8px; } .fb-chs { justify-content: flex-start; } }
+.empty-state .es-more { margin-top: 26px; max-width: 460px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+/* search: a row per kind; "On TV" as a list of airings */
+.gs-sec { margin-bottom: 18px; }
+.gs-progs { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; }
+.gs-prog { appearance: none; display: flex; align-items: center; gap: 14px; text-align: left; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; min-width: 0; font: inherit; }
+.gs-prog:hover { background: var(--panel-2); }
+.gs-prog.on { border-color: color-mix(in srgb, var(--red) 45%, var(--line)); }
+.gs-when { flex: none; width: 92px; font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums; }
+.gs-what { min-width: 0; display: grid; gap: 2px; }
+.gs-what b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gs-what small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

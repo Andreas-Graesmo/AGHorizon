@@ -119,6 +119,7 @@ function go(route, { push = true } = {}) {
   }
   if (ui.route === 'multiview' && route !== 'multiview') mvLeave();
   ui.route = route;
+  document.documentElement.dataset.route = route;   // for style.css (e.g. notifications away from Multi view's pictures)
   $$('#views > .view').forEach((v) => { v.hidden = v.id !== 'v-' + route; });
   $$('#nav [data-route]').forEach((b) => b.classList.toggle('on', b.dataset.route === route));
   updateSwitcher();
@@ -561,7 +562,9 @@ function renderDashboard() {
   const el = $('#v-dashboard');
   clearInterval(hero.timer);
   if (!state.playlists.length) {
-    el.innerHTML = `<div class="page">${emptyState('i-logo', 'Welcome to AG Horizon', 'Add an Xtream Codes login or an M3U playlist to start watching live TV, movies and series.', addBtn)}</div>`;
+    // already using it elsewhere: sync brings the history, progress and favorites (never playlists or logins)
+    const more = '<p class="es-more">Using AG Horizon on another device? <button class="link set-open" data-set-open="Sync">Set up sync</button> to bring your history, progress and favorites here. Playlists and logins aren’t synced: add the same playlist here too.</p>';
+    el.innerHTML = `<div class="page">${emptyState('i-logo', 'Welcome to AG Horizon', 'Add an Xtream Codes login or an M3U playlist to start watching live TV, movies and series.', addBtn + more)}</div>`;
     return;
   }
   trendRefresh();
@@ -639,14 +642,18 @@ function renderPlaylists() {
   const all = state.playlists;
   if (!all.length) { el.innerHTML = `<div class="page">${emptyState('i-list', 'No playlists yet', 'Add your Xtream Codes login or an M3U link or file.', addBtn)}</div>`; return; }
   const n = (f) => all.filter(f).length;
+  // a few playlists: just the list (filters by type and status help from 4 on; one left on would hide rows here)
+  const few = all.length <= 3;
+  if (few) { src.type = 'all'; src.status = 'any'; }
+  const down = n((p) => statusOf(p) === 'down');
   const filt = (grp, val, label, count, extra = '') => `<button class="src-f${src[grp] === val ? ' on' : ''}" data-act="src-${grp}" data-val="${val}">${extra}<span>${label}</span><em>${count}</em></button>`;
   const dot = (c) => `<i class="dot ${c}"></i>`;
   const list = srcVisible();
   const cur = curPid();
   const sortLabel = (SRC_SORTS.find(([k]) => k === src.sort) || SRC_SORTS[0])[1];
-  const title = { all: 'All playlists', xtream: 'Xtream playlists', m3u: 'M3U playlists' }[src.type];
-  el.innerHTML = `<div class="src-page">
-    <aside class="src-side">
+  const title = few ? 'Playlists' : { all: 'All playlists', xtream: 'Xtream playlists', m3u: 'M3U playlists' }[src.type];
+  el.innerHTML = `<div class="src-page${few ? ' few' : ''}">
+    ${few ? '' : `<aside class="src-side">
       <div class="src-title"><div><h2>Playlists</h2><small>${all.length} playlist${all.length === 1 ? '' : 's'}</small></div><button class="icon-btn" data-act="add-pl" title="Add playlist" aria-label="Add playlist"><svg class="ic"><use href="#i-plus"/></svg></button></div>
       <h4>Type</h4>
       ${filt('type', 'all', 'All', all.length, '<svg class="ic"><use href="#i-layers"/></svg>')}
@@ -655,12 +662,13 @@ function renderPlaylists() {
       <h4>Status</h4>
       ${filt('status', 'any', 'Any', all.length, dot('unknown'))}
       ${filt('status', 'ok', 'Responding', n((p) => statusOf(p) === 'ok'), dot('ok'))}
-      ${filt('status', 'down', 'Not responding', n((p) => statusOf(p) === 'down'), dot('down'))}
-    </aside>
+      ${filt('status', 'down', 'Not responding', down, dot('down'))}
+    </aside>`}
     <section class="src-main">
       <div class="src-head"><h1>${title}<small>${list.length}</small></h1><span class="grow"></span>
-        <button class="pill-btn" data-act="src-cleanup"><svg class="ic"><use href="#i-broom"/></svg>Remove playlists that don't respond…</button>
-        <button class="pill-btn" data-act="src-sort"><svg class="ic"><use href="#i-sort"/></svg>${esc(sortLabel)}<svg class="ic chev"><use href="#i-chev-down"/></svg></button>
+        ${few && !down ? '' : `<button class="pill-btn" data-act="src-cleanup"><svg class="ic"><use href="#i-broom"/></svg>Remove playlists that don't respond…</button>`}
+        ${few && all.length < 2 ? '' : `<button class="pill-btn" data-act="src-sort"><svg class="ic"><use href="#i-sort"/></svg>${esc(sortLabel)}<svg class="ic chev"><use href="#i-chev-down"/></svg></button>`}
+        ${few ? '<button class="btn" data-act="add-pl"><svg class="ic"><use href="#i-plus"/></svg>Add playlist</button>' : ''}
       </div>
       <div class="src-list">${list.length ? list.map((p) => `<div class="src-row${p.id === cur ? ' on' : ''}" data-pid="${esc(p.id)}" tabindex="0" role="button">
         ${srcIcon(p)}
@@ -852,7 +860,7 @@ function cardNeighbor(card) {
 }
 
 /* ─────────────────────────────── global search ─────────────────────────────── */
-const searchState = { q: '', indexing: false, done: 0, total: 0 };
+const searchState = { q: '', indexing: false, done: 0, total: 0, open: new Set(), progs: null, progHits: [] };
 function renderSearch() {
   const el = $('#v-search');
   el.innerHTML = `<div class="page"><div id="gsStatus" class="muted"></div><div id="gsResults"></div></div>`;
@@ -877,14 +885,80 @@ function runSearch() {
   if (!box) return;
   const q = searchState.q.trim().toLowerCase();
   $('#gsStatus').textContent = searchState.indexing ? `Indexing your playlists… (${searchState.done} of ${searchState.total})` : '';
-  if (q.length < 2) { box.innerHTML = state.playlists.length ? '<div class="hint-card">Type at least two letters. Results come from all your playlists.</div>' : emptyState('i-search', 'No playlists', 'Add a playlist first.'); return; }
+  if (q.length < 2) { box.innerHTML = state.playlists.length ? '<div class="hint-card">Type at least two letters. Results come from all your playlists and their TV guides.</div>' : emptyState('i-search', 'No playlists', 'Add a playlist first.'); return; }
   const all = allCachedItems();
-  const sec = (title, list) => {
+  // a row per kind, "Show all" opens it into a grid (up to 48)
+  const sec = (key, title, list) => {
     const hits = list.filter((i) => i.name.toLowerCase().includes(q));
-    return hits.length ? `<section class="sec"><h3>${title} <span class="muted">${hits.length.toLocaleString()}</span></h3><div class="grid">${hits.slice(0, 48).map((i) => cardHtml(i)).join('')}</div>${hits.length > 48 ? `<p class="muted">Showing the first 48 – refine your search to narrow it down.</p>` : ''}</section>` : '';
+    if (!hits.length) return '';
+    const open = searchState.open.has(key);
+    const head = `<div class="rail-head"><h3>${title} <span class="muted">${hits.length.toLocaleString()}</span></h3>${hits.length > 12 ? `<button class="link" data-gs-more="${key}">${open ? 'Fewer' : 'Show all'}</button>` : ''}</div>`;
+    return open
+      ? `<section class="rail gs-sec">${head}<div class="grid">${hits.slice(0, 48).map((i) => cardHtml(i)).join('')}</div>${hits.length > 48 ? `<p class="muted">Showing the first 48 – type more to narrow it down.</p>` : ''}</section>`
+      : `<section class="rail gs-sec">${head}<div class="rail-row">${hits.slice(0, 12).map((i) => cardHtml(i)).join('')}</div></section>`;
   };
-  box.innerHTML = sec('Live TV', all.live) + sec('Movies', all.movie) + sec('Series', all.series) || '<div class="hint-card">No matches yet.</div>';
+  const html = sec('live', 'Live TV', all.live) + gsProgsHtml(q) + sec('movie', 'Movies', all.movie) + sec('series', 'Series', all.series);
+  box.innerHTML = html || `<div class="hint-card">${searchState.progs && !searchState.progs.done ? 'Searching the TV guides…' : 'No matches yet.'}</div>`;
 }
+
+/* "On TV": programmes in the guides whose title matches, now and over the next day. The titles are gathered once per
+   guide, a slice at a time (a TV's big guide in one go held up the remote), then each search runs over that list. */
+function gsProgIndex() {
+  const key = state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
+  const cur = searchState.progs;
+  if (cur && cur.key === key && (cur.done || cur.busy)) return cur.done ? cur.list : null;
+  const job = { key, list: [], done: false, busy: true };
+  searchState.progs = job;
+  const chans = state.playlists.flatMap((p) => (state.cache[p.id] ? state.cache[p.id].channels : []));
+  const now = Date.now(), until = now + 30 * 3600e3;
+  let i = 0;
+  const step = () => {
+    if (searchState.progs !== job) return;
+    for (const end = Math.min(chans.length, i + 300); i < end; i++) {
+      const ch = chans[i], list = programmesFor(ch);
+      if (!list) continue;
+      for (const p of list) if (p[1] > now && p[0] < until && p[2]) job.list.push({ ch, p, t: String(p[2]).toLowerCase() });
+    }
+    if (i < chans.length) { setTimeout(step, 0); return; }
+    job.done = true; job.busy = false;
+    if (ui.route === 'search') runSearch();
+  };
+  step();
+  return null;
+}
+function gsProgsHtml(q) {
+  const list = gsProgIndex();
+  if (!list) return '';
+  const now = Date.now();
+  const hits = list.filter((x) => x.t.includes(q)).sort((a, b) => a.p[0] - b.p[0] || collator.compare(a.ch.name, b.ch.name));
+  searchState.progHits = hits;
+  if (!hits.length) return '';
+  const open = searchState.open.has('prog');
+  const shown = hits.slice(0, open ? 60 : 8);
+  const when = (ms) => (new Date(ms).toDateString() === new Date(now).toDateString() ? fmtTime(ms) : `${fmtDay(ms)} ${fmtTime(ms)}`);
+  return `<section class="rail gs-sec"><div class="rail-head"><h3>On TV <span class="muted">${hits.length.toLocaleString()}</span></h3>${hits.length > 8 ? `<button class="link" data-gs-more="prog">${open ? 'Fewer' : 'Show all'}</button>` : ''}</div>
+    <div class="gs-progs">${shown.map((x, i) => {
+      const on = x.p[0] <= now;
+      return `<button class="gs-prog${on ? ' on' : ''}" data-gs-prog="${i}" title="${on ? 'Watch now' : 'Show in the TV guide'}">
+        <span class="gs-when">${on ? '<span class="live-badge"><i></i>LIVE</span>' : esc(when(x.p[0]))}</span>
+        <span class="gs-what"><b>${esc(x.p[2])}</b><small>${esc(x.ch.name)} · ${esc(fmtTime(x.p[0]))} – ${esc(fmtTime(x.p[1]))}</small></span></button>`;
+    }).join('')}</div></section>`;
+}
+$('#v-search').addEventListener('click', (e) => {
+  const more = e.target.closest('[data-gs-more]');
+  if (more) { const k = more.dataset.gsMore; if (searchState.open.has(k)) searchState.open.delete(k); else searchState.open.add(k); runSearch(); return; }
+  const b = e.target.closest('[data-gs-prog]');
+  if (!b) return;
+  const x = searchState.progHits[Number(b.dataset.gsProg)];
+  if (!x) return;
+  if (x.p[0] <= Date.now()) { openItem(x.ch); return; }
+  // later: the TV guide at that time, all channels
+  openWorkspace(x.ch.pid, 'guide').then(() => {
+    ws.cat = '*'; guideState.dirty = true;
+    guideState.t0 = Math.floor((x.p[0] - 30 * 60e3) / 1800e3) * 1800e3;
+    renderGuide();
+  });
+});
 async function indexForSearch() {
   if (searchState.indexing) return;
   const jobs = [];
