@@ -377,14 +377,31 @@ video.addEventListener('ended', () => {
   state.progress[c.uid] = { t: 0, d: durTime() || 0, w: 1, ts: Date.now() };
   persistProgress();
   if (c.kind === 'episode' && LS.get('tuner.autonext', true)) {
-    const eps = allEpisodes((state.detail[c.seriesUid] || {}).seasons || {});
-    const i = eps.findIndex((e) => e.uid === c.uid);
-    if (i >= 0 && eps[i + 1]) { playChannel(eps[i + 1]); return; }
-    const next = dlNextEpisode(c);   // offline: the series details aren't loaded, but the next episode may be downloaded
-    if (next && i < 0) { playChannel(next); return; }
+    const next = nextEpisodeOf(c);
+    if (next) { playChannel(next); return; }
   }
   uiPlayback();
 });
+// The episode after this one: from the series' episodes, or (offline: the series details aren't loaded) the next one
+// that is downloaded
+function nextEpisodeOf(c) {
+  if (!c || c.kind !== 'episode') return null;
+  const eps = allEpisodes((state.detail[c.seriesUid] || {}).seasons || {});
+  const i = eps.findIndex((e) => e.uid === c.uid);
+  if (i >= 0) return eps[i + 1] || null;
+  return dlNextEpisode(c) || null;
+}
+// The credits: the last 5 minutes, or the last tenth of a short episode. "Next episode" shows then, with the controls.
+const nearEnd = (t, d) => d > 60 && d - t <= Math.min(300, d * 0.1);
+// "Next episode": this one counts as watched, and the next plays
+function playNextEpisode() {
+  const c = state.current, next = nextEpisodeOf(c);
+  if (!next) return;
+  state.progress[c.uid] = { t: 0, d: durTime() || 0, w: 1, ts: Date.now() };
+  persistProgress();
+  playChannel(next);
+}
+$('#pcNextEp').addEventListener('click', playNextEpisode);
 /* ───────────────────────────── custom controls (every kind of playback) ───────────────────────────── */
 const fmtClock = (sec) => fmtDur(sec);
 const playerEl = $('#player');
@@ -409,6 +426,10 @@ function syncCtl() {
   }
   $('#pcDur').textContent = hasDur ? fmtClock(dur) : '--:--';
   if (!vod) liveProgInfo(c);
+  const next = hasDur && nearEnd(curTime(), dur) ? nextEpisodeOf(c) : null;
+  const nb = $('#pcNextEp');
+  nb.hidden = !next;
+  if (next) nb.querySelector('small').textContent = `S${String(next.season || 1).padStart(2, '0')}E${String(next.num || 0).padStart(2, '0')}`;
   $('#pcPlay').innerHTML = ICON(video.paused ? 'i-play' : 'i-pause');
   const muted = video.muted || video.volume === 0;
   $('#pcMute').innerHTML = ICON(muted ? 'i-mute' : 'i-volume');

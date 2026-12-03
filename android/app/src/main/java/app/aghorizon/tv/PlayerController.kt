@@ -95,6 +95,8 @@ class PlayerController(
         playerView.isFocusable = true
         playerView.isFocusableInTouchMode = true
         playerView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        // "Next episode" in the credits: the page marks this one watched and plays the next
+        controls.onNextEpisode = { req?.let { r -> controls.hide(); emit(event("next", r)) } }
         // CC › Appearance… (#29): the subtitles on screen change at once, and the page keeps the choice (Settings)
         controls.onLook = { l ->
             subLook(l)
@@ -140,6 +142,7 @@ class PlayerController(
         clock24 = json.optBoolean("clock24", true)
         controls.clock24 = clock24
         controls.programme(json.optJSONArray("now"), json.optJSONArray("next"))
+        controls.nextEpisode = json.optString("nextEp").ifBlank { null }
         subLook(json.optJSONObject("subLook"))
         setBanner(r.title, r.sub, json.optString("num"))
         showBanner()

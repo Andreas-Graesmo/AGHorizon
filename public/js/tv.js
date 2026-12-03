@@ -181,6 +181,15 @@ function tvSubLang(ch) {
   return picked === 'off' ? '' : picked || subNorm(LS.get('tuner.subLang', ''));
 }
 
+// The episode after this one, as "Next episode · S01E05 · Title" in the player says it; '' when there is none
+function tvNextLabel(ch) {
+  const n = nextEpisodeOf(ch);
+  if (!n) return '';
+  const se = `S${String(n.season || 1).padStart(2, '0')}E${String(n.num || 0).padStart(2, '0')}`;
+  const t = n.title && !/^S\d+E\d+$/i.test(n.title) ? n.title : '';
+  return t ? `${se} · ${t}` : se;
+}
+
 // playChannel() ends up here instead of in this page's player.
 function tvPlay(ch, token) {
   if (!tv.away) tv.playFrom = document.activeElement && document.activeElement !== document.body ? tvSig(document.activeElement) : '';
@@ -194,6 +203,8 @@ function tvPlay(ch, token) {
     audioLang: audRemembered(ch) || audPrefLang(), subLang: tvSubLang(ch), subLook: subLookForTv(),   // how subtitles look (#29)
     clock24: clock24(),   // Settings › Appearance › Time format: the player's clock and programme times
     accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),   // the player's controls follow the theme
+    nextEp: tvNextLabel(ch),   // "Next episode" in the credits
+
     ...tvTitles(ch),
   }));
 }
@@ -272,6 +283,12 @@ if (TV) {
         if (isVod(c)) { state.progress[c.uid] = { t: 0, d: ev.dur || 0, w: 1, ts: Date.now() }; persistProgress(); }
         if (!(LS.get('tuner.autonext', true) && tvEpisode(c, 1))) { stopPlayback(); tvBackFromPlayer(); }
         break;
+      case 'next': {   // "Next episode" in the credits: this one is watched, the next plays
+        if (isVod(c)) { state.progress[c.uid] = { t: 0, d: ev.dur || 0, w: 1, ts: Date.now() }; persistProgress(); }
+        const n = nextEpisodeOf(c);
+        if (n) playChannel(n);
+        break;
+      }
       case 'zap': zap(ev.delta > 0 ? 1 : -1); break;
       case 'skip': tvEpisode(c, ev.delta > 0 ? 1 : -1); break;
       case 'digit': tvDigit(ev.n); break;
