@@ -265,6 +265,7 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .cats-col { width: 242px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--side); border-right: 1px solid var(--line); }
 .ws-body[data-side=off] .cats-col { display: none; }
 .cats-head, .list-head { display: flex; align-items: center; gap: 4px; padding: 12px 10px 8px 14px; min-height: 46px; flex: none; }
+.cat-sep { height: 1px; background: var(--line); margin: 6px 8px; }
 .cats-head b { font-size: 13.5px; font-weight: 650; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cats-head .icon-btn { color: var(--text); opacity: .85; }
 .cats-head .icon-btn.on { background: var(--sel); color: var(--accent); opacity: 1; }
@@ -362,6 +363,7 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 
 /* guide grid */
 .guide { display: flex; flex-direction: column; }
+.g-cat { width: auto; max-width: 220px; padding: 6px 30px 6px 10px; font-size: 13px; margin-right: 4px; }
 .guide-bar { display: flex; align-items: center; gap: 8px; padding: 0 16px; height: 46px; border-bottom: 1px solid var(--line); background: var(--head); flex-wrap: nowrap; flex: none; }
 .gb-title { font-size: 14.5px; margin-right: 8px; }
 .check { display: inline-flex; align-items: center; gap: 7px; margin-left: 8px; color: var(--muted); cursor: pointer; font-weight: 500; }
@@ -997,6 +999,9 @@ dialog.acct-dlg { width: min(960px, calc(100vw - 24px)); overflow: hidden; }
 html.tv #btnKeys, html.tv #btnPalette, html.tv #nav [data-route="multiview"], html.tv #nav [data-route="downloads"],
 html.tv [data-multi], html.tv .multi-btn, html.tv [data-dl], html.tv .ep-dl, html.tv [data-act="dl-season"], html.tv [data-act="copy"], html.tv [data-act="trailer"],
 html.tv #typeTiles [data-type="file"], html.tv #player, html.tv [data-copy], html.tv [data-sync="copy"], html.tv .card .c-remove { display: none !important; }
+/* the top bar on a TV: the playlist and search only. Adding a playlist is on the Playlists page (and the welcome page),
+   the theme in Settings › Appearance, reloading on the Playlists page; the categories always show; the remote has Back */
+html.tv #btnAdd, html.tv #btnTheme, html.tv #wsRefresh, html.tv #wsSideToggle, html.tv #btnBack, html.tv [data-act="cats-collapse"] { display: none !important; }
 html.tv #topbar { -webkit-app-region: no-drag; }
 html.tv, html.tv body { cursor: default; }
 /* the focus ring: what the remote is on */
@@ -1010,6 +1015,14 @@ html.tv .ep:focus { background: var(--panel); border-color: var(--line); }
 /* What is selected (the page in the rail, the category, the channel that plays, the playlist type, the Settings section)
    shows by its colour and background, not an accent outline: on a TV an accent outline means the focus (owner's request) */
 html.tv .nav-item.on, html.tv .set-link[aria-current] { box-shadow: none; }
+/* The rail opens while the remote is in it: a panel slides out behind the icons, with their names beside them. The
+   icons themselves stay where they are (the remote's ← → ↑ ↓ go by where things are on screen). */
+.nav-lbl { display: none; }
+html.tv #nav { overflow: visible; position: relative; z-index: 35; }
+html.tv #nav::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 100%; background: var(--nav); z-index: -1; transition: width .14s ease, box-shadow .14s ease; }
+html.tv #nav:focus-within::before { width: 232px; box-shadow: 16px 0 44px rgba(0, 0, 0, .5); }
+html.tv #nav:focus-within .nav-lbl { display: block; position: absolute; left: calc(100% + 16px); top: 50%; transform: translateY(-50%); white-space: nowrap; font-size: 15px; font-weight: 600; color: var(--muted); pointer-events: none; }
+html.tv #nav .nav-item:focus .nav-lbl, html.tv #nav .nav-item.on .nav-lbl { color: var(--text); }
 html.tv .cat.on, html.tv .row.active { border-color: transparent; }
 html.tv .type-tiles button.on { border-color: var(--line); }
 html.tv .dt-cast .cast:focus { outline: none; }
