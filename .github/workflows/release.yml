@@ -12,6 +12,27 @@ permissions:
   contents: write
 
 jobs:
+  # The draft, made once, before the builds: each build only adds its files to it. (Each build made it when it found
+  # none, and two that finished at the same moment made two drafts of 3.2.0, one of them empty.) A draft for the tag
+  # already there (a build run again) is used as it is.
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: The draft release
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          have=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$GITHUB_REF_NAME\")] | length")
+          if [ "$have" = 0 ]; then
+            pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease";; esac
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft $pre --title "$version" --notes ""
+          else
+            echo "$GITHUB_REF_NAME has a release already"
+          fi
+
   # The Tauri app, signed for its updater with the release key (repository secrets
   # TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD). scripts/tauri-release.js
   # names the files as the website and README link to them:
@@ -21,6 +42,7 @@ jobs:
   #   Linux    AG-Horizon-<version>.AppImage (+ .sig)
   # and each system's latest.json entries, merged into one by the latest-json job.
   tauri:
+    needs: draft
     if: startsWith(github.ref, 'refs/tags/v')
     strategy:
       fail-fast: false
@@ -144,11 +166,7 @@ jobs:
           { echo "The source of the third-party software in AG-Horizon-$version.AppImage: https://github.com/$GH_REPO/releases/tag/$tag"; echo; cat "$RUNNER_TEMP/src/MANIFEST.txt"; } > "release-out/AG-Horizon-$version-AppImage-sources.txt"
       - name: Add them to the draft release
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease";; esac
-          # whichever build is first makes the draft
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft $pre --title "$version" --notes "" || true
-          gh release upload "$GITHUB_REF_NAME" release-out/* --clobber
+          gh release upload "$GITHUB_REF_NAME" release-out/* --clobber   # into the draft the draft job made
       - uses: actions/upload-artifact@v4
         with:
           name: latest-${{ matrix.name }}
@@ -173,6 +191,7 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" latest.json --clobber
 
   android-tv:
+    needs: draft
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -224,13 +243,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           apk="AG-Horizon-TV-$version.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "$apk"
-          # the desktop builds make the draft; wait up to five minutes for it before making it here
-          for i in $(seq 1 30); do
-            gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 && break
-            sleep 10
-          done
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --draft --title "$version" --notes ""
-          gh release upload "$GITHUB_REF_NAME" "$apk" --clobber
+          gh release upload "$GITHUB_REF_NAME" "$apk" --clobber   # into the draft the draft job made
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
