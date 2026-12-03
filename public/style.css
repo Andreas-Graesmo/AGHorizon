@@ -1142,3 +1142,7 @@ dialog.fb-sched { width: min(860px, calc(100vw - 24px)); height: min(720px, calc
 .gs-what { min-width: 0; display: grid; gap: 2px; }
 .gs-what b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gs-what small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* rolling text (ui.js marquee): cut-off text slides along to show the rest while it is pointed at or focused */
+.mq { text-overflow: clip !important; }
+.mq-in { display: inline-block; white-space: nowrap; animation: mq var(--mq-t, 4s) linear infinite alternate; will-change: transform; }
+@keyframes mq { 0%, 15% { transform: translateX(0); } 85%, 100% { transform: translateX(calc(-1 * var(--mq-d, 0px))); } }
