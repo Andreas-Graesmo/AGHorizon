@@ -227,6 +227,12 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .dash { --dash-pad: clamp(24px, 4vw, 72px); max-width: none; margin: 0; padding: 0 0 80px; }
 .dash > .rail, .dash > #dashFb > .rail { padding-left: var(--dash-pad); padding-right: var(--dash-pad); }
 .dash > .hint-card { margin-left: var(--dash-pad); margin-right: var(--dash-pad); }
+/* Football before any team is picked: the title, the text and the button each with room around them */
+.hint-card.fb-start { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 30px 24px; }
+.hint-card.fb-start b { color: var(--text); font-size: 16px; }
+.hint-card.fb-start p { margin: 0; max-width: 62ch; line-height: 1.55; }
+.hint-card.fb-start .btn { margin-top: 8px; }
+#fbToday:not(:empty) { margin-top: 34px; }
 .dash .rail-row .card { width: clamp(134px, 8.6vw, 196px); }   /* posters grow a little on big screens */
 .dash .rail-row .chan-card { width: clamp(238px, 15vw, 310px); }
 .hero { position: relative; height: clamp(380px, 64vh, 780px); padding: 0 var(--dash-pad); display: flex; align-items: flex-end; overflow: hidden; }
