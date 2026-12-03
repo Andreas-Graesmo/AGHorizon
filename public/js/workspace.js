@@ -111,7 +111,7 @@ function syncTopSearch() {
   if (ui.route === 'ws') {
     const modeName = ws.mode === 'live' ? (ws.lv === 'guide' ? 'TV guide' : 'Live TV') : ws.mode === 'movie' ? 'Movies' : 'Series';
     chip.textContent = ws.detail ? `${modeName} / ${ws.detail.name}` : `${modeName} / ${catLabel()}`;
-    inp.placeholder = 'Search…';   // the chip says where
+    inp.placeholder = ws.mode === 'live' && ws.lv === 'guide' ? 'Channels or programmes…' : 'Search…';   // the chip says where
     const v = ws.mode === 'live' ? ws.q : ws.vq;
     if (document.activeElement !== inp) inp.value = v;
   } else if (ui.route === 'multiview') {
@@ -134,7 +134,7 @@ $('#topInput').addEventListener('input', (e) => {
   clearTimeout(topSearchTimer);
   topSearchTimer = setTimeout(() => {
     if (ui.route === 'ws') {
-      if (ws.mode === 'live') { ws.q = v; if (ws.lv === 'guide') { guideState.dirty = true; renderGuide(); } else renderLive(); }
+      if (ws.mode === 'live') { ws.q = v; if (ws.lv === 'guide') { guideState.dirty = true; if (v.trim()) guideToHit(); else guideReset(); renderGuide(); } else renderLive(); }
       else { ws.vq = v; if (ws.detail) closeDetail(); else renderVod(); }
       syncTopSearch();
     } else if (ui.route === 'playlists') {
@@ -183,8 +183,8 @@ function wireCats(prefix, listId, onPick) {
 wireCats('live', 'liveCatList', (catsOnly) => { if (catsOnly) renderLiveCats(); else { ws.q = ''; syncTopSearch(); $('#topInput').value = ''; renderLive(); } });
 
 /* ─────────────────────────────── live: channel grid + list ─────────────────────────────── */
-function liveBase() {
-  const q = ws.q.trim().toLowerCase();
+function liveBase(byName = true) {
+  const q = byName ? ws.q.trim().toLowerCase() : '';
   let list = ws.items;
   if (ws.cat === '*fav') list = list.filter((c) => state.favs.has(c.uid));
   else if (ws.cat !== '*') list = list.filter((c) => c.group === ws.cat);
@@ -423,13 +423,31 @@ const floorHalfHour = (t) => Math.floor(t / 1800e3) * 1800e3;
 function guideReset() { guideState.t0 = floorHalfHour(Date.now() - 45 * 60e3); }
 guideReset();
 
+// Search in the TV guide: a channel shows when its name matches, or one of its programmes still to come does
+const guideQ = () => ws.q.trim().toLowerCase();
+const guideHit = (p, q) => !!q && String(p[2] || '').toLowerCase().includes(q);
 function guideChannels() {
   if (!guideState.dirty) return guideState.chans;
   const only = $('#gOnlyEpg').checked;
-  const base = liveBase();
+  const q = guideQ(), now = Date.now();
+  let base = liveBase(false);
+  if (q) base = base.filter((c) => c.name.toLowerCase().includes(q) || (programmesFor(c) || []).some((p) => p[1] > now && guideHit(p, q)));
   guideState.chans = only ? base.filter((c) => programmesFor(c)) : base;
   guideState.dirty = false;
   return guideState.chans;
+}
+// After a search: when none of the programmes found are in view, the guide moves to the first of them
+function guideToHit() {
+  const q = guideQ();
+  if (!q) return;
+  const now = Date.now(), t0 = guideState.t0, tEnd = t0 + G.hours * 3600e3;
+  let first = Infinity, seen = false;
+  for (const c of guideChannels()) for (const p of programmesFor(c) || []) {
+    if (p[1] <= now || !guideHit(p, q)) continue;
+    if (p[0] < tEnd && p[1] > t0) { seen = true; break; }
+    first = Math.min(first, p[0]);
+  }
+  if (!seen && isFinite(first)) guideState.t0 = Math.max(floorHalfHour(now - 45 * 60e3), floorHalfHour(first - 30 * 60e3));
 }
 
 function renderGuide() {
@@ -458,6 +476,7 @@ function drawGuide() {
   guideCatsFill();
   G.left = window.matchMedia('(max-width: 900px)').matches ? 124 : 180;
   const chans = guideChannels();
+  const gq = guideQ();   // programmes matching the search are marked
   const t0 = guideState.t0;
   const tEnd = t0 + G.hours * 3600e3;
   const width = G.left + G.hours * 60 * G.px;
@@ -508,7 +527,7 @@ function drawGuide() {
         const w = Math.max(4, ((e - s) / 60e3) * G.px - 3);
         const live = p[0] <= now && now < p[1];
         const sel = guideState.selected && guideState.selected.uid === ch.uid && guideState.selected.start === p[0];
-        cells += `<div class="g-prog${live ? ' live' : ''}${sel ? ' sel' : ''}" data-i="${i}" data-j="${j}" style="left:${x}px;width:${w}px" title="${esc(p[2])}"><b>${esc(p[2] || 'Untitled')}</b>${w > 90 ? `<small>${fmtTime(p[0])}–${fmtTime(p[1])}</small>` : ''}</div>`;
+        cells += `<div class="g-prog${live ? ' live' : ''}${sel ? ' sel' : ''}${guideHit(p, gq) ? ' hit' : ''}" data-i="${i}" data-j="${j}" style="left:${x}px;width:${w}px" title="${esc(p[2])}"><b>${esc(p[2] || 'Untitled')}</b>${w > 90 ? `<small>${fmtTime(p[0])}–${fmtTime(p[1])}</small>` : ''}</div>`;
       }
     }
     html += `<div class="g-row" style="top:${G.headH + i * G.rowH}px;width:${width}px">
