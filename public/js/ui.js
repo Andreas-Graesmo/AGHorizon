@@ -154,7 +154,7 @@ $('#nav').addEventListener('click', (e) => {
     const pid = curPid();
     if (!pid) { go('playlists'); return; }
     const m = b.dataset.mode === 'guide' ? 'live' : b.dataset.mode;
-    if (ui.route === 'ws' && ws.pid === pid && ws.mode === m) { ws.cat = '*'; ws.catQ = ''; ws.q = ''; ws.vq = ''; ws.detail = null; }   // the rail icon returns to "All items"
+    if (ui.route === 'ws' && ws.pid === pid && ws.mode === m) { ws.cat = '*'; ws.catQ = ''; ws.q = ''; ws.vq = ''; ws.detail = null; }   // the rail icon returns to "All channels" / "All movies" / "All series"
     openWorkspace(pid, b.dataset.mode);
   }
 });
@@ -200,12 +200,43 @@ function currentSlot() {
   return null;
 }
 
+// While the mini player floats over a page, the page gets room at its bottom (html.has-mini, style.css), so whatever
+// is under it can be scrolled out from under it.
+const setMini = (on, h = 0) => {
+  document.documentElement.classList.toggle('has-mini', on);
+  if (on) document.documentElement.style.setProperty('--mini-h', h + 'px');
+};
+// The rail's names: a label beside the icon under the mouse, or the focused one (keyboard, a TV's remote), at once
+// rather than after the system tooltip's delay. The rail scrolls, so the label lives outside it.
+(() => {
+  const tip = document.createElement('div');
+  tip.className = 'nav-tip';
+  tip.hidden = true;
+  document.body.appendChild(tip);
+  for (const b of $$('#nav .nav-item[title]')) { b.dataset.tip = b.title; b.setAttribute('aria-label', b.title); b.removeAttribute('title'); }
+  const show = (b) => {
+    if (!b || b.hidden) { tip.hidden = true; return; }
+    tip.textContent = b.dataset.tip;
+    tip.hidden = false;
+    const r = b.getBoundingClientRect();
+    tip.style.left = Math.round(r.right + 12) + 'px';
+    tip.style.top = Math.round(r.top + r.height / 2 - tip.offsetHeight / 2) + 'px';
+  };
+  const nav = $('#nav');
+  nav.addEventListener('mouseover', (e) => show(e.target.closest('.nav-item[data-tip]')));
+  nav.addEventListener('mouseleave', () => { if (!nav.contains(document.activeElement) || !document.activeElement.matches(':focus-visible')) tip.hidden = true; });
+  nav.addEventListener('focusin', (e) => { const b = e.target.closest('.nav-item[data-tip]'); if (b && b.matches(':focus-visible')) show(b); });
+  nav.addEventListener('focusout', () => { tip.hidden = true; });
+  nav.addEventListener('click', () => { tip.hidden = true; });
+  nav.addEventListener('scroll', () => { tip.hidden = true; });
+})();
+
 function layoutPlayer() {
   const el = $('#player');
-  if (!state.current) { el.hidden = true; return; }
+  if (!state.current) { el.hidden = true; setMini(false); return; }
   el.hidden = false;
-  if (document.fullscreenElement === el) { el.classList.remove('mini'); return; }   // full controls, even when it went fullscreen from the mini player
-  if (pipWin) { el.classList.toggle('mini', pipWin.innerWidth < 640); return; }   // in its picture-in-picture window: small looks like the mini player
+  if (document.fullscreenElement === el) { el.classList.remove('mini'); setMini(false); return; }   // full controls, even when it went fullscreen from the mini player
+  if (pipWin) { el.classList.toggle('mini', pipWin.innerWidth < 640); setMini(false); return; }   // in its picture-in-picture window: small looks like the mini player
   const slot = currentSlot();
   let docked = false;
   if (slot) {
@@ -222,6 +253,7 @@ function layoutPlayer() {
     const h = Math.round((w * 9) / 16);
     Object.assign(el.style, { left: innerWidth - w - 18 + 'px', top: innerHeight - h - 18 + 'px', width: w + 'px', height: h + 'px' });
   }
+  setMini(!docked, Math.round(innerHeight - el.getBoundingClientRect().top));
 }
 let layoutFrame = 0;
 const schedLayout = () => { cancelAnimationFrame(layoutFrame); layoutFrame = requestAnimationFrame(layoutPlayer); };
@@ -569,7 +601,7 @@ function renderDashboard() {
 
 /* ─────────────────────────────────── playlists ─────────────────────────────────── */
 const typeLabel = (p) => (p.type === 'xtream' ? 'Xtream' : p.type === 'file' ? 'M3U file' : 'M3U');
-/* ── Sources page (all saved playlists) ── */
+/* ── Playlists page (all saved playlists) ── */
 const src = { type: 'all', status: 'any', sort: LS.get('tuner.srcSort', 'added-desc'), q: '' };
 const SRC_SORTS = [['added-desc', 'Date added (Newest first)'], ['added-asc', 'Date added (Oldest first)'], ['updated', 'Recently updated'], ['name', 'Name (A–Z)']];
 const statusOf = (p) => state.status[p.id] || 'unknown';
@@ -606,10 +638,10 @@ function renderPlaylists() {
   const list = srcVisible();
   const cur = curPid();
   const sortLabel = (SRC_SORTS.find(([k]) => k === src.sort) || SRC_SORTS[0])[1];
-  const title = { all: 'All Playlists', xtream: 'Xtream playlists', m3u: 'M3U playlists' }[src.type];
+  const title = { all: 'All playlists', xtream: 'Xtream playlists', m3u: 'M3U playlists' }[src.type];
   el.innerHTML = `<div class="src-page">
     <aside class="src-side">
-      <div class="src-title"><div><h2>Sources</h2><small>${all.length} playlist${all.length === 1 ? '' : 's'}</small></div><button class="icon-btn" data-act="add-pl" title="Add playlist" aria-label="Add playlist"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+      <div class="src-title"><div><h2>Playlists</h2><small>${all.length} playlist${all.length === 1 ? '' : 's'}</small></div><button class="icon-btn" data-act="add-pl" title="Add playlist" aria-label="Add playlist"><svg class="ic"><use href="#i-plus"/></svg></button></div>
       <h4>Type</h4>
       ${filt('type', 'all', 'All', all.length, '<svg class="ic"><use href="#i-layers"/></svg>')}
       ${filt('type', 'm3u', 'M3U (local, url, text)', n((p) => srcKind(p) === 'm3u'), '<svg class="ic"><use href="#i-list"/></svg>')}
@@ -621,7 +653,7 @@ function renderPlaylists() {
     </aside>
     <section class="src-main">
       <div class="src-head"><h1>${title}<small>${list.length}</small></h1><span class="grow"></span>
-        <button class="pill-btn" data-act="src-cleanup"><svg class="ic"><use href="#i-broom"/></svg>Clean up inactive sources…</button>
+        <button class="pill-btn" data-act="src-cleanup"><svg class="ic"><use href="#i-broom"/></svg>Remove playlists that don't respond…</button>
         <button class="pill-btn" data-act="src-sort"><svg class="ic"><use href="#i-sort"/></svg>${esc(sortLabel)}<svg class="ic chev"><use href="#i-chev-down"/></svg></button>
       </div>
       <div class="src-list">${list.length ? list.map((p) => `<div class="src-row${p.id === cur ? ' on' : ''}" data-pid="${esc(p.id)}" tabindex="0" role="button">
@@ -631,7 +663,7 @@ function renderPlaylists() {
           <button class="icon-btn" data-act="pl-refresh" title="Reload" aria-label="Reload"><svg class="ic"><use href="#i-refresh"/></svg></button>
           <button class="icon-btn" data-act="pl-edit" title="Edit" aria-label="Edit"><svg class="ic"><use href="#i-edit"/></svg></button>
           <button class="icon-btn" data-act="pl-more" title="More" aria-label="More"><svg class="ic"><use href="#i-more"/></svg></button>
-        </div></div>`).join('') : '<div class="empty">No sources match these filters.</div>'}</div>
+        </div></div>`).join('') : '<div class="empty">No playlists match these filters.</div>'}</div>
     </section></div>`;
 }
 function playlistMenu(p, anchor) {
@@ -644,10 +676,10 @@ function playlistMenu(p, anchor) {
 }
 async function cleanupSources() {
   const dead = state.playlists.filter((p) => statusOf(p) === 'down');
-  if (!dead.length) { toast(state.playlists.some((p) => statusOf(p) === 'unknown' || statusOf(p) === 'checking') ? 'Still checking sources – try again in a moment.' : 'All sources are responding.'); return; }
-  if (!await askConfirm({ title: `Delete ${dead.length} source${dead.length === 1 ? '' : 's'} that didn’t respond?`, list: dead.map((p) => p.name), ok: 'Delete', danger: true })) return;
+  if (!dead.length) { toast(state.playlists.some((p) => statusOf(p) === 'unknown' || statusOf(p) === 'checking') ? 'Still checking the playlists – try again in a moment.' : 'All playlists are responding.'); return; }
+  if (!await askConfirm({ title: `Delete ${dead.length} playlist${dead.length === 1 ? '' : 's'} that didn’t respond?`, list: dead.map((p) => p.name), ok: 'Delete', danger: true })) return;
   for (const p of dead) deletePlaylist(p.id, true);
-  toast(`Removed ${dead.length} source${dead.length === 1 ? '' : 's'}`);
+  toast(`Removed ${dead.length} playlist${dead.length === 1 ? '' : 's'}`);
 }
 
 /* ── "My playlists" quick switcher ── */
