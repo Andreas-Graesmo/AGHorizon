@@ -1,0 +1,25 @@
+# One-off: 3.2.0 got two drafts (two builds made one at the same moment): remove the empty one, and write the notes
+# on the one with the files (.github/release-notes/v3.2.0.md). Removed again after it ran.
+name: Release notes for 3.2.0
+on:
+  push:
+    branches: [test]
+    paths: ['.github/workflows/release-notes-once.yml']
+permissions:
+  contents: write
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: One draft, with its notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -e
+          n=$(gh api "repos/$GH_REPO/releases/468321126" --jq '.assets | length')
+          t=$(gh api "repos/$GH_REPO/releases/468321126" --jq '.tag_name + " draft=" + (.draft|tostring)')
+          echo "empty one: $t, $n files"
+          if [ "$n" = 0 ] && [ "$t" = "v3.2.0 draft=true" ]; then gh api -X DELETE "repos/$GH_REPO/releases/468321126" && echo removed; fi
+          gh api -X PATCH "repos/$GH_REPO/releases/468321125" -F body=@.github/release-notes/v3.2.0.md --jq '.tag_name + " " + (.assets|length|tostring) + " files, notes set"'
