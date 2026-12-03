@@ -238,6 +238,47 @@ const setMini = (on, h = 0) => {
   nav.addEventListener('scroll', () => { tip.hidden = true; });
 })();
 
+// Rolling text: whatever is cut off with "…" inside what the mouse points at (or the remote moved to) slides along to
+// show the rest, and back, until it is left. Only text that really doesn't fit; not when the system asks for less motion.
+const marquee = (() => {
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const HOST = 'button, a, [tabindex], [role="button"], .row, .g-chan, .g-prog, .tl-card, .cat, .card, .fb-row, .src-row';
+  let host = null, rolling = [];
+  const stop = () => {
+    for (const { el, inner } of rolling) {
+      if (inner.parentNode === el) { while (inner.firstChild) el.insertBefore(inner.firstChild, inner); inner.remove(); }
+      el.classList.remove('mq');
+    }
+    rolling = []; host = null;
+  };
+  const cut = (el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).textOverflow === 'ellipsis';
+  const start = (h) => {
+    if (h === host) return;
+    stop();
+    if (!h || still.matches) return;
+    host = h;
+    const found = [h, ...h.querySelectorAll('*')].filter((el) => el.childNodes.length && !el.querySelector('img, svg, input, select, video') && cut(el));
+    for (const el of found) {
+      if (found.some((o) => o !== el && o.contains(el))) continue;   // the outer one rolls, with what is inside it
+      const over = el.scrollWidth - el.clientWidth;
+      const inner = document.createElement('span');
+      inner.className = 'mq-in';
+      while (el.firstChild) inner.appendChild(el.firstChild);
+      el.appendChild(inner);
+      el.classList.add('mq');
+      // about 40 px a second, with a pause at each end (the keyframes hold 15% at each)
+      el.style.setProperty('--mq-d', over + 8 + 'px');
+      el.style.setProperty('--mq-t', Math.max(3, (over + 8) / 40 / 0.7).toFixed(2) + 's');
+      rolling.push({ el, inner });
+    }
+  };
+  document.addEventListener('mouseover', (e) => { const h = e.target.closest && e.target.closest(HOST); if (h) start(h); else if (host && !host.contains(e.target)) stop(); });
+  document.addEventListener('mouseout', (e) => { if (host && !(e.relatedTarget && host.contains(e.relatedTarget))) stop(); });
+  document.addEventListener('focusin', (e) => { const h = e.target.closest && e.target.closest(HOST); if (h && (TV || e.target.matches(':focus-visible'))) start(h); });
+  document.addEventListener('focusout', (e) => { if (host && !(e.relatedTarget && host.contains(e.relatedTarget))) stop(); });
+  return { stop };
+})();
+
 function layoutPlayer() {
   const el = $('#player');
   if (!state.current) { el.hidden = true; setMini(false); return; }
