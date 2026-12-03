@@ -1,5 +1,4 @@
-# One-off: 3.2.0 got two drafts (two builds made one at the same moment): remove the empty one, and write the notes
-# on the one with the files (.github/release-notes/v3.2.0.md). Removed again after it ran.
+# One-off: the 3.2.0 draft back on its tag v3.2.0, with its notes (.github/release-notes/v3.2.0.md). Removed again after it ran.
 name: Release notes for 3.2.0
 on:
   push:
@@ -18,8 +17,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -e
-          n=$(gh api "repos/$GH_REPO/releases/468321126" --jq '.assets | length')
-          t=$(gh api "repos/$GH_REPO/releases/468321126" --jq '.tag_name + " draft=" + (.draft|tostring)')
-          echo "empty one: $t, $n files"
-          if [ "$n" = 0 ] && [ "$t" = "v3.2.0 draft=true" ]; then gh api -X DELETE "repos/$GH_REPO/releases/468321126" && echo removed; fi
-          gh api -X PATCH "repos/$GH_REPO/releases/468321125" -F body=@.github/release-notes/v3.2.0.md --jq '.tag_name + " " + (.assets|length|tostring) + " files, notes set"'
+          # the draft left lost its tag (it shows as untagged-…): put it back on v3.2.0, which the update files point to
+          gh api -X PATCH "repos/$GH_REPO/releases/468321125" -f tag_name=v3.2.0 -F body=@.github/release-notes/v3.2.0.md --jq '.tag_name + " draft=" + (.draft|tostring) + " " + (.assets|length|tostring) + " files"'
