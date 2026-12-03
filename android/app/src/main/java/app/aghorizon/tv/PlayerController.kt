@@ -262,6 +262,9 @@ class PlayerController(
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage(r.audioLang.ifBlank { null })
             .setPreferredTextLanguage(r.subLang.ifBlank { null })
+            // Subtitles only by the language you chose (or the CC menu): a file's "default" or "forced" mark no longer
+            // turns a track on by itself, so "English · Forced" stayed on with automatic subtitles off.
+            .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)   // a track picked for what played before (wholeSubtitles, the menu)
             .build()
@@ -298,6 +301,12 @@ class PlayerController(
         }
     }
 
+    private fun textNow(p: ExoPlayer): String {
+        val g = p.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected } ?: return ""
+        val f = (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } ?: return ""
+        return (f.language ?: "und") + if (f.selectionFlags and C.SELECTION_FLAG_FORCED != 0) " forced" else ""
+    }
+
     private fun updateSnapshot() {
         val r = req
         val p = player
@@ -311,6 +320,7 @@ class PlayerController(
                 .put("video", p.videoFormat?.let { "${it.sampleMimeType} ${it.codecs ?: ""}".trim() } ?: "")
                 .put("audio", p.audioFormat?.let { "${it.sampleMimeType} ${it.language ?: ""}".trim() } ?: "")
                 .put("videoDecoder", videoDecoder).put("audioDecoder", audioDecoder)
+                .put("text", textNow(p))   // the subtitles on: "no", "en forced", or "" for none
                 .put("controls", controls.visible)
                 .put("banner", banner.visibility == View.VISIBLE)
                 .put("error", lastError)
@@ -339,6 +349,7 @@ class PlayerController(
 
         override fun onTracksChanged(tracks: Tracks) {
             controls.tracksChanged()
+            handler.post { updateSnapshot() }   // what the subtitles are now, after the choice below
             // "Turn on subtitles automatically" is for what you don't understand: not when it is spoken in that language
             val r = req ?: return
             if (r.subsChecked || r.subLang.isBlank() || tracks.isEmpty) return

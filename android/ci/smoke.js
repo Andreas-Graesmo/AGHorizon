@@ -38,6 +38,16 @@ function makeMedia() {
     '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
     '-t', String(secs), '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '50', ...out], { stdio: 'inherit' });
   if (!fs.existsSync(path.join(MEDIA, 'movie', 'clip.mp4'))) ff(180, '-c:a', 'aac', '-ac', '2', '-movflags', '+faststart', path.join(MEDIA, 'movie', 'clip.mp4'));
+  // a film with two subtitle tracks: English marked default and forced (only the foreign lines), and whole Norwegian
+  if (!fs.existsSync(path.join(MEDIA, 'movie', 'subs.mkv'))) {
+    const srt = (f, text) => fs.writeFileSync(path.join(MEDIA, f), Array.from({ length: 10 }, (_, i) => `${i + 1}\n00:00:${String(i * 3).padStart(2, '0')},000 --> 00:00:${String(i * 3 + 2).padStart(2, '0')},500\n${text} ${i + 1}\n`).join('\n'));
+    srt('eng.srt', 'Forced English'); srt('nor.srt', 'Hele norske');
+    execFileSync('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+      '-i', path.join(MEDIA, 'eng.srt'), '-i', path.join(MEDIA, 'nor.srt'), '-t', '40', '-map', '0:v', '-map', '1:a', '-map', '2', '-map', '3',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '50', '-c:a', 'aac', '-c:s', 'srt',
+      '-metadata:s:s:0', 'language=eng', '-disposition:s:0', 'default+forced', '-metadata:s:s:1', 'language=nor', '-disposition:s:1', '0',
+      path.join(MEDIA, 'movie', 'subs.mkv')], { stdio: 'inherit' });
+  }
   if (!fs.existsSync(path.join(MEDIA, 'ac3.ts'))) ff(120, '-c:a', 'ac3', '-ac', '2', '-f', 'mpegts', path.join(MEDIA, 'ac3.ts'));
   if (!fs.existsSync(path.join(MEDIA, 'hls', 'index.m3u8'))) ff(120, '-c:a', 'aac', '-ac', '2', '-f', 'hls', '-hls_time', '2', '-hls_playlist_type', 'vod', '-hls_segment_filename', path.join(MEDIA, 'hls', 'seg%03d.ts'), path.join(MEDIA, 'hls', 'index.m3u8'));
   const base = `http://${HOST}:${PORT}`;
@@ -61,7 +71,7 @@ function makeMedia() {
 }
 
 function serveMedia() {
-  const types = { '.m3u': 'audio/x-mpegurl', '.m3u8': 'application/vnd.apple.mpegurl', '.ts': 'video/mp2t', '.mp4': 'video/mp4' };
+  const types = { '.m3u': 'audio/x-mpegurl', '.m3u8': 'application/vnd.apple.mpegurl', '.ts': 'video/mp2t', '.mp4': 'video/mp4', '.mkv': 'video/x-matroska' };
   const server = http.createServer((req, res) => {
     const file = path.join(MEDIA, path.normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)));
     if (!file.startsWith(MEDIA) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
@@ -234,6 +244,20 @@ async function main() {
   await wait(1200);
   check('the focus is back on the channel that was on', /smoke:/.test(await focus()) && (await ev(`document.activeElement.querySelector('.name').textContent`)) === 'Channel Two', await focus());
   screenshot('after-player');
+
+  /* subtitles: only in the language chosen, never a track the file marks "default" or "forced" by itself */
+  const subsFilm = `{ uid: 'smoke:subs', pid: 'smoke', id: 'subs', kind: 'movie', name: 'Subtitle test', url: 'http://${HOST}:${PORT}/movie/subs.mkv' }`;
+  const subsWith = async (lang) => {
+    await ev(`(() => { LS.set('tuner.subLang', ${JSON.stringify(lang)}); playChannel(${subsFilm}); return 0; })()`);
+    const s = await until('the subtitle test playing', async () => { const x = await player(); return x.playing && x.pos > 2 ? x : null; });
+    await key('BACK', 500); if ((await player()).visible) await key('BACK', 1200);
+    return s;
+  };
+  st = await subsWith('');
+  check('no subtitles with automatic subtitles off (not the file’s forced English)', st && st.text === '', JSON.stringify(st && st.text));
+  st = await subsWith('nor');
+  check('automatic subtitles in Norwegian: the whole Norwegian track', st && /^(no|nb|nor)$/.test(st.text), JSON.stringify(st && st.text));
+  await ev(`(() => { LS.set('tuner.subLang', ''); state.recent = state.recent.filter((r) => r.uid !== 'smoke:subs'); LS.set('tuner.recent', state.recent); return 0; })()`);
 
   /* a movie: plays, skips, remembers where it was */
   await ev(`(async () => { await openWorkspace('smoke', 'movie'); openDetail(ws.items[0]); })()`);
