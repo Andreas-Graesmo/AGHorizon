@@ -73,6 +73,8 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
     /** The episode after this one ("S01E05 · Title"), or null; set for each title. "Next episode" shows in its credits. */
     var nextEpisode: String? = null
     var onNextEpisode: () -> Unit = {}
+    /** A track picked in the menu: (audio?, its language or "off"), for the page to keep for the series or movie. */
+    var onPicked: (Boolean, String) -> Unit = { _, _ -> }
 
     /** How subtitles look (the page's subLookForTv(): the look, what is chosen, the choices); set for each title. */
     var look: JSONObject? = null
@@ -353,6 +355,9 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
         if (c == null) b.setTrackTypeDisabled(type, true)
         else b.setTrackTypeDisabled(type, false).setOverrideForType(TrackSelectionOverride(c.group.mediaTrackGroup, c.index))
         p.trackSelectionParameters = b.build()
+        // the next episode (or this film next time) starts with the same choice: the page keeps it
+        val lang = if (c == null) "off" else c.format.language.orEmpty()
+        if (lang.isNotEmpty()) onPicked(type == C.TRACK_TYPE_AUDIO, lang)
         closePicker()
     }
 

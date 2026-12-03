@@ -290,7 +290,14 @@ async function main() {
   check('no subtitles with automatic subtitles off (not the file’s forced English)', st && st.text === '', JSON.stringify(st && st.text));
   st = await subsWith('nor');
   check('automatic subtitles in Norwegian: the whole Norwegian track', st && /^(no|nb|nor)$/.test(st.text), JSON.stringify(st && st.text));
-  await ev(`(() => { LS.set('tuner.subLang', ''); state.recent = state.recent.filter((r) => r.uid !== 'smoke:subs'); LS.set('tuner.recent', state.recent); return 0; })()`);
+  // a track picked in the player's CC menu is kept for that series or film, and comes back next time on its own
+  await ev(`(() => { LS.set('tuner.subLang', ''); playChannel(${subsFilm}); return 0; })()`);
+  await until('the subtitle test again', async () => { const x = await player(); return x.playing ? x : null; });
+  await ev(`(() => { tvNative({ token: playToken, type: 'picked', audio: false, lang: 'no' }); return 0; })()`);
+  await key('BACK', 500); if ((await player()).visible) await key('BACK', 1200);
+  st = await subsWith('');
+  check('a subtitle picked in CC comes back next time', st && /^(no|nb|nor)$/.test(st.text), JSON.stringify(st && st.text));
+  await ev(`(() => { LS.set('tuner.subLang', ''); LS.set(SUB_PICKS, {}); state.recent = state.recent.filter((r) => r.uid !== 'smoke:subs'); LS.set('tuner.recent', state.recent); return 0; })()`);
 
   /* a new version: downloaded by the app, then Android's installer comes up (the "new version" here is the same APK) */
   fs.copyFileSync(APK, path.join(MEDIA, 'update.apk'));

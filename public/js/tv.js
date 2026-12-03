@@ -201,6 +201,7 @@ function tvPlay(ch, token) {
   window.AGHorizonTV.play(JSON.stringify({
     token, url: ch.url, ua: (p && p.ua) || '', live: !vod, start,
     audioLang: audRemembered(ch) || audPrefLang(), subLang: tvSubLang(ch), subLook: subLookForTv(),   // how subtitles look (#29)
+    subPicked: !!LS.get(SUB_PICKS, {})[subPickKey(ch)],   // picked in CC for this series or film: on even when spoken in it
     clock24: clock24(),   // Settings › Appearance › Time format: the player's clock and programme times
     accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),   // the player's controls follow the theme
     nextEp: tvNextLabel(ch),   // "Next episode" in the credits
@@ -289,6 +290,9 @@ if (TV) {
         if (n) playChannel(n);
         break;
       }
+      case 'picked':   // a track picked in the player's menu: kept for the series or the film, as on a computer
+        if (ev.audio) audRemember(c, ev.lang); else subRemember(c, ev.lang);
+        break;
       case 'zap': zap(ev.delta > 0 ? 1 : -1); break;
       case 'skip': tvEpisode(c, ev.delta > 0 ? 1 : -1); break;
       case 'digit': tvDigit(ev.n); break;

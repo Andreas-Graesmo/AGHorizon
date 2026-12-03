@@ -64,6 +64,7 @@ class PlayerController(
         val startMs: Long = (json.optDouble("start", 0.0) * 1000).toLong()
         val audioLang: String = json.optString("audioLang")
         val subLang: String = json.optString("subLang")
+        val subPicked: Boolean = json.optBoolean("subPicked")   // chosen in CC, not the Settings wish
         var hls: Boolean = json.optString("kind").let { k -> if (k.isEmpty()) looksLikeHls(url) else k == "hls" }
         var triedOtherKind = false
         var retries = 0
@@ -97,6 +98,8 @@ class PlayerController(
         playerView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         // "Next episode" in the credits: the page marks this one watched and plays the next
         controls.onNextEpisode = { req?.let { r -> controls.hide(); emit(event("next", r)) } }
+        // a sound or subtitle track picked in the menu: the page remembers it for the series or the film
+        controls.onPicked = { audio, lang -> req?.let { r -> emit(JSONObject().put("type", "picked").put("token", r.token).put("audio", audio).put("lang", lang)) } }
         // CC › Appearance… (#29): the subtitles on screen change at once, and the page keeps the choice (Settings)
         controls.onLook = { l ->
             subLook(l)
@@ -359,7 +362,7 @@ class PlayerController(
             r.subsChecked = true
             val spoken = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
                 ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).language } }
-            if (spoken != null && sameLanguage(spoken, r.subLang)) {
+            if (!r.subPicked && spoken != null && sameLanguage(spoken, r.subLang)) {
                 player?.let { p -> p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setPreferredTextLanguage(null).build() }
                 return
             }
