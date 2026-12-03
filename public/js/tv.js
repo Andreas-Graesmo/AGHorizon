@@ -500,8 +500,14 @@ function tvMove(dir) {
   }
   // up from a page that is scrolled down first scrolls it back up, before the focus leaves for the top bar
   if (next && dir === 'up' && tvZone(next) === 'top' && tvZone(cur) === 'page' && tvScroll(cur, dir)) return;
-  if (next) tvFocus(next);
-  else tvScroll(cur, dir);
+  if (next) { tvFocus(next); return; }
+  if (tvScroll(cur, dir)) return;
+  // ← with nothing more that way on the page (the first card of a row, with no icon level with it): the rail
+  if (dir === 'left' && tvZone(cur) === 'page') {
+    const here = document.querySelector('#nav .nav-item.on');
+    const to = here && items.includes(here) ? here : items.find((el) => tvZone(el) === 'nav');
+    if (to) tvFocus(to);
+  }
 }
 
 // Nothing more to focus that way, but there may be more to read (a plot, the cast): scroll what the focus is in.
