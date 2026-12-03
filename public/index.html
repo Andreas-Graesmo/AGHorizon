@@ -101,7 +101,7 @@
     <button id="plSwitch" class="pl-switch" title="Switch playlist"><span class="src-ico xs"><svg class="ic"><use href="#i-cloud"/></svg><i class="dot unknown" id="plDot"></i></span><span class="ps-text"><b id="plName">No playlist</b><small id="plType">Add one to start</small></span><svg class="ic chev"><use href="#i-chev-down"/></svg></button>
     <div id="topSearch" class="top-search">
       <svg class="ic"><use href="#i-search"/></svg>
-      <button id="scopeChip" class="scope-chip" type="button" title="Search everything">Advanced search</button>
+      <button id="scopeChip" class="scope-chip" type="button" title="Search everything">All playlists</button>
       <input id="topInput" placeholder="Search in this playlist…" autocomplete="off" spellcheck="false">
       <kbd id="btnPalette" title="Command palette (Ctrl+K)">Ctrl+K</kbd>
     </div>
@@ -117,16 +117,16 @@
   <nav id="nav" aria-label="Main">
     <button class="nav-item" data-route="dashboard" title="Dashboard"><svg class="ic"><use href="#i-dashboard"/></svg></button>
     <button class="nav-item" data-route="playlists" title="Playlists"><svg class="ic"><use href="#i-list"/></svg></button>
-    <button class="nav-item" data-route="search" title="Global search (Ctrl+F)"><svg class="ic"><use href="#i-search"/></svg></button>
+    <button class="nav-item" data-route="search" title="Search (Ctrl+F)"><svg class="ic"><use href="#i-search"/></svg></button>
     <button class="nav-item" data-route="favorites" title="Favorites"><svg class="ic"><use href="#i-heart"/></svg></button>
     <button class="nav-item" data-route="recent" title="Recently viewed (Ctrl+R)"><svg class="ic"><use href="#i-history"/></svg></button>
     <button class="nav-item" data-route="downloads" data-count="0" title="Downloads" hidden><svg class="ic"><use href="#i-download"/></svg></button>
     <div class="nav-sep"></div>
     <button class="nav-item" data-mode="live" title="Live TV"><svg class="ic"><use href="#i-nav-live"/></svg></button>
+    <button class="nav-item" data-mode="guide" title="TV guide"><svg class="ic"><use href="#i-guide"/></svg></button>
     <button class="nav-item" data-mode="series" title="Series"><svg class="ic"><use href="#i-nav-series"/></svg></button>
     <button class="nav-item" data-mode="movie" title="Movies"><svg class="ic"><use href="#i-nav-movie"/></svg></button>
     <button class="nav-item" data-route="football" title="Football"><svg class="ic"><use href="#i-football"/></svg></button>
-    <button class="nav-item" data-mode="guide" title="TV guide"><svg class="ic"><use href="#i-guide"/></svg></button>
     <button class="nav-item" data-route="multiview" data-count="0" title="Multi view (watch up to 4 channels)"><svg class="ic"><use href="#i-multi"/></svg></button>
     <div class="spacer"></div>
     <button class="nav-item" data-route="settings" title="Settings"><svg class="ic"><use href="#i-gear"/></svg></button>
@@ -166,7 +166,7 @@
           <!-- LIVE: categories | (grid of channels) or (channel list | player + timeline) -->
           <div class="live" id="wsLive" data-view="grid">
             <aside class="cats-col" id="liveCats">
-              <div class="cats-head"><b>Live Categories</b><span class="grow"></span>
+              <div class="cats-head"><b>Categories</b><span class="grow"></span>
                 <button class="icon-btn sm" id="liveCatSearchBtn" title="Search categories" aria-label="Search categories"><svg class="ic"><use href="#i-search"/></svg></button>
                 <button class="icon-btn sm" id="liveCatCompact" title="Compact list" aria-label="Compact list"><svg class="ic"><use href="#i-rows"/></svg></button>
                 <button class="icon-btn sm" id="liveCatReset" title="Show all categories" aria-label="Show all categories"><svg class="ic"><use href="#i-sliders"/></svg></button>
@@ -205,7 +205,7 @@
             </div>
 
             <div class="grid-main" id="liveGridWrap">
-              <div class="grid-head"><div class="gh-title"><b id="liveGridTitle">All items</b><small id="liveGridCount"></small></div></div>
+              <div class="grid-head"><div class="gh-title"><b id="liveGridTitle">All channels</b><small id="liveGridCount"></small></div></div>
               <div class="grid-scroll" id="liveGridScroll">
                 <div id="liveGrid" class="grid tiles"></div>
                 <div id="liveGridMore" class="more"></div>
@@ -238,7 +238,7 @@
           <!-- MOVIES / SERIES: categories | poster grid -->
           <div class="vod" id="wsVod" hidden>
             <aside class="cats-col" id="vodSide">
-              <div class="cats-head"><b id="vodCatsTitle">Movie Categories</b><span class="grow"></span>
+              <div class="cats-head"><b id="vodCatsTitle">Categories</b><span class="grow"></span>
                 <button class="icon-btn sm" id="vodCatSearchBtn" title="Search categories" aria-label="Search categories"><svg class="ic"><use href="#i-search"/></svg></button>
                 <button class="icon-btn sm" id="vodCatCompact" title="Compact list" aria-label="Compact list"><svg class="ic"><use href="#i-rows"/></svg></button>
                 <button class="icon-btn sm" id="vodCatReset" title="Show all" aria-label="Show all"><svg class="ic"><use href="#i-sliders"/></svg></button>
@@ -249,7 +249,7 @@
             </aside>
             <div class="grid-main" id="vodMain">
               <div class="grid-head">
-                <div class="gh-title"><b id="vodTitle">All items</b><small id="vodCount"></small></div>
+                <div class="gh-title"><b id="vodTitle">All movies</b><small id="vodCount"></small></div>
                 <span class="grow"></span>
                 <button class="pill-btn" id="vodSortBtn"><svg class="ic"><use href="#i-sort"/></svg><span id="vodSortLabel">Newest</span></button>
                 <button class="pill-btn" id="vodRefine"><svg class="ic"><use href="#i-sliders"/></svg><span>Refine</span><svg class="ic chev"><use href="#i-chev-down"/></svg></button>
@@ -328,8 +328,8 @@
       <option value="xtream">Xtream</option><option value="m3u">M3U</option><option value="file">File</option>
     </select>
 
-    <label>Name
-      <input name="name" required placeholder="e.g. Home provider">
+    <label><span>Name <span class="muted">– optional</span></span>
+      <input name="name" placeholder="e.g. Home provider (else the server’s name)">
     </label>
 
     <div data-for="xtream">
@@ -341,12 +341,6 @@
         <label>Username <input name="username" spellcheck="false" autocapitalize="off"></label>
         <label>Password <input name="password" type="text" spellcheck="false" autocapitalize="off"></label>
       </div>
-      <label>Stream format
-        <select name="format">
-          <option value="m3u8">HLS (.m3u8) – best browser support</option>
-          <option value="ts">MPEG-TS (.ts)</option>
-        </select>
-      </label>
     </div>
 
     <div data-for="m3u" hidden>
@@ -362,13 +356,21 @@
       <p class="hint" id="fileHint"></p>
     </div>
 
-    <label>TV guide (XMLTV) URL <span class="muted">– optional</span>
+    <label><span>TV guide (XMLTV) URL <span class="muted">– optional</span></span>
       <input name="epgUrl" placeholder="Xtream: automatic · M3U: taken from the playlist header if present" spellcheck="false">
     </label>
 
     <details>
       <summary>Advanced</summary>
-      <label>User-Agent <span class="muted">– some providers require a specific one</span>
+      <div data-for="xtream">
+        <label>Stream format
+          <select name="format">
+            <option value="m3u8">HLS (.m3u8) – best browser support</option>
+            <option value="ts">MPEG-TS (.ts)</option>
+          </select>
+        </label>
+      </div>
+      <label><span>User-Agent <span class="muted">– some providers require a specific one</span></span>
         <input name="ua" placeholder="VLC/3.0.20 LibVLC/3.0.20" spellcheck="false">
       </label>
     </details>
@@ -395,7 +397,7 @@
 
 <!-- ───────────── Xtream account info ───────────── -->
 <dialog id="acctDlg" class="acct-dlg">
-  <div class="dlg-head"><span class="acct-ico"><svg class="ic"><use href="#i-user"/></svg></span><div class="grow"><h2>Account Information</h2><small id="acctName"></small></div>
+  <div class="dlg-head"><span class="acct-ico"><svg class="ic"><use href="#i-user"/></svg></span><div class="grow"><h2>Account information</h2><small id="acctName"></small></div>
     <span class="acct-pill" id="acctPill" hidden></span><button id="acctClose" class="icon-btn" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
   <div id="acctBody"></div>
 </dialog>

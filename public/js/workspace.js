@@ -4,7 +4,7 @@
 const ws = {
   pid: null, mode: 'live', items: [], loading: false, errors: [], token: 0,
   q: '', cat: '*', catQ: '', vq: '',
-  lv: 'channels', side: LS.get('tuner.side', true), lists: true, tl: LS.get('tuner.tl', true), day: 0, zoom: false,
+  lv: 'channels', side: LS.get('tuner.side', true), lists: true, tl: LS.get('tuner.tl', true), day: 0, wide: LS.get('tuner.tlWide', false),
   az: LS.get('tuner.liveAz', false), compact: LS.get('tuner.compact', false),
   sort: LS.get('tuner.sort', 'added'), refine: { rating: 0, year: 0, fav: false },
   rows: [], chans: [], vodView: [], shown: 0, liveShown: 0, detail: null,
@@ -63,6 +63,11 @@ async function loadWs({ force = false } = {}) {
   if (mode === 'live' && !ws.errors.length && (force || (!state.epg[p.id] && state.epgState[p.id] !== 'loading'))) loadEpg(p, force);
 }
 
+// In a window under 1100 px wide the categories fold away (three columns and the player don't fit); the categories
+// button shows them again, for as long as the app runs. Not on a TV: the remote walks through that column.
+const narrowWs = matchMedia('(max-width: 1100px)');
+const wsSideShown = () => (narrowWs.matches && !TV ? !!ws.sideNarrow : ws.side);
+narrowWs.addEventListener('change', () => { if (ui.route === 'ws') { renderWsChrome(); if (ws.mode === 'live' && ws.lv === 'channels') renderLiveList(); } });
 function renderWsChrome() {
   const live = ws.mode === 'live';
   $('#wsLive').hidden = !(live && ws.lv === 'channels');
@@ -71,8 +76,8 @@ function renderWsChrome() {
   $('#wsDetail').hidden = live || !ws.detail;
   const hasCats = (live && ws.lv === 'channels') || (!live && !ws.detail);
   $('#wsSideToggle').hidden = !hasCats;
-  $('#wsSideToggle').classList.toggle('on', ws.side && hasCats);
-  $('#wsBody').dataset.side = ws.side ? 'on' : 'off';
+  $('#wsSideToggle').classList.toggle('on', wsSideShown() && hasCats);
+  $('#wsBody').dataset.side = wsSideShown() ? 'on' : 'off';
   $('#wsBody').dataset.mode = ws.mode;
   $('#wsRefresh').hidden = false;
   syncTopSearch();
@@ -86,7 +91,11 @@ function renderWsBody() {
   else renderVod();
 }
 
-function toggleWsSide() { ws.side = !ws.side; LS.set('tuner.side', ws.side); renderWsChrome(); renderLiveList(); layoutPlayer(); }
+function toggleWsSide() {
+  if (narrowWs.matches && !TV) ws.sideNarrow = !ws.sideNarrow;
+  else { ws.side = !ws.side; LS.set('tuner.side', ws.side); }
+  renderWsChrome(); renderLiveList(); layoutPlayer();
+}
 $('#wsSideToggle').addEventListener('click', toggleWsSide);
 document.addEventListener('click', (e) => { if (e.target.closest('[data-act=cats-collapse]')) toggleWsSide(); });
 $('#wsRefresh').addEventListener('click', () => {
@@ -95,27 +104,27 @@ $('#wsRefresh').addEventListener('click', () => {
 });
 
 /* top search box: filters the current list; elsewhere it opens the global search */
-const catLabel = () => (ws.cat === '*' ? 'All items' : ws.cat === '*fav' ? 'Favorites' : ws.cat);
+const catLabel = () => (ws.cat === '*' ? (ws.mode === 'live' ? 'All channels' : ws.mode === 'movie' ? 'All movies' : 'All series') : ws.cat === '*fav' ? 'Favorites' : ws.cat);
 function syncTopSearch() {
   const inp = $('#topInput');
   const chip = $('#scopeChip');
   if (ui.route === 'ws') {
     const modeName = ws.mode === 'live' ? (ws.lv === 'guide' ? 'TV guide' : 'Live TV') : ws.mode === 'movie' ? 'Movies' : 'Series';
     chip.textContent = ws.detail ? `${modeName} / ${ws.detail.name}` : `${modeName} / ${catLabel()}`;
-    inp.placeholder = 'Search in this section…';
+    inp.placeholder = 'Search…';   // the chip says where
     const v = ws.mode === 'live' ? ws.q : ws.vq;
     if (document.activeElement !== inp) inp.value = v;
   } else if (ui.route === 'multiview') {
     chip.textContent = 'Multi view';
-    inp.placeholder = 'Search all playlists…';
+    inp.placeholder = 'Search…';
     if (document.activeElement !== inp) inp.value = '';
   } else if (ui.route === 'playlists') {
-    chip.textContent = 'Sources';
-    inp.placeholder = 'Search sources (all playlists)…';
+    chip.textContent = 'Playlists';
+    inp.placeholder = 'Search playlists…';
     if (document.activeElement !== inp) inp.value = src.q;
   } else {
-    chip.textContent = ui.route === 'search' ? 'All playlists' : 'Advanced search';
-    inp.placeholder = ui.route === 'search' ? 'Search channels, movies and series…' : 'Search all playlists…';
+    chip.textContent = 'All playlists';
+    inp.placeholder = ui.route === 'search' ? 'Search channels, movies and series…' : 'Search…';
     if (document.activeElement !== inp) inp.value = ui.route === 'search' ? searchState.q : '';
   }
 }
@@ -207,7 +216,7 @@ function renderLive() {
   const em = $('#liveEmpty'); em.hidden = !msg; em.innerHTML = msg;
   const gem = $('#liveGridEmpty'); gem.hidden = !msg; gem.innerHTML = msg;
   $('#liveGridTitle').textContent = catLabel();
-  $('#liveGridCount').textContent = ws.loading ? '' : `${ws.chans.length.toLocaleString()} items`;
+  $('#liveGridCount').textContent = ws.loading ? '' : `${ws.chans.length.toLocaleString()} channel${ws.chans.length === 1 ? '' : 's'}`;
   renderLiveStatus();
   syncTopSearch();
   // the channel grid isn't drawn while the TV guide shows it is hidden (every way back to the channels draws it)
@@ -282,7 +291,7 @@ $('#wsLive').addEventListener('click', (e) => { if (e.target.closest('[data-act=
 $('#liveSort').addEventListener('click', () => { ws.az = !ws.az; LS.set('tuner.liveAz', ws.az); renderLive(); });
 $('#liveListColl').addEventListener('click', () => { ws.lists = false; renderLive(); });
 
-// channel tiles ("All items")
+// channel tiles ("All channels")
 function renderLiveGrid() {
   $('#liveGrid').innerHTML = '';
   ws.liveShown = 0;
@@ -318,7 +327,8 @@ function zap(delta) {
 
 /* ───────────────────────── live: timeline guide under the player ───────────────────────── */
 const dayStart = (offset) => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() + offset * 864e5; };
-const tlPx = () => (ws.zoom ? 2.8 : 1.4);
+// the strip under the player: half an hour is wide enough to read; the zoom button shows more hours, narrower
+const tlPx = () => (ws.wide ? 1.4 : 2.8);
 let tlKey = '';
 function dayLabels() {
   const t = dayStart(ws.day);
@@ -354,7 +364,7 @@ function renderLiveInfo() {
   const span = 36 * 3600e3;
   const d1 = d0 + span;
   inner.style.width = (span / 60e3) * px + 'px';
-  const step = ws.zoom ? 3600e3 : 7200e3;
+  const step = ws.wide ? 7200e3 : 3600e3;
   let html = '';
   for (let x = d0; x < d1; x += step) {
     const d = new Date(x);
@@ -370,12 +380,13 @@ function renderLiveInfo() {
     const left = ((s - d0) / 60e3) * px;
     const w = Math.max(6, ((e - s) / 60e3) * px - 4);
     const live = p[0] <= t && t < p[1];
-    html += `<div class="tl-card${live ? ' live' : ''}${p[1] <= t ? ' past' : ''}" style="left:${left}px;width:${w}px" title="${esc(p[2] || '')}${p[3] ? ' – ' + esc(p[3]) : ''}"><div class="tt">${fmtTime(p[0])} – ${fmtTime(p[1])}</div><b>${esc(p[2] || 'Untitled')}</b>${p[3] ? `<div class="td">${esc(p[3])}</div>` : ''}${live ? '<span class="onnow">ON NOW</span>' : ''}</div>`;
+    // a narrow one shows its title only, over two lines if need be
+    html += `<div class="tl-card${live ? ' live' : ''}${p[1] <= t ? ' past' : ''}${w < 76 ? ' narrow' : ''}" style="left:${left}px;width:${w}px" title="${esc(p[2] || '')}${p[3] ? ' – ' + esc(p[3]) : ''}"><div class="tt">${fmtTime(p[0])} – ${fmtTime(p[1])}</div><b>${esc(p[2] || 'Untitled')}</b>${p[3] ? `<div class="td">${esc(p[3])}</div>` : ''}${live ? '<span class="onnow">ON NOW</span>' : ''}</div>`;
   }
   if (t >= d0 && t < d1) html += `<div id="tlNow" style="left:${((t - d0) / 60e3) * px}px"><span>${fmtTime(t)}</span></div>`;
   const keep = scroller.scrollLeft;
   inner.innerHTML = html;
-  const key = `${ch.uid}|${ws.day}|${ws.zoom}`;
+  const key = `${ch.uid}|${ws.day}|${ws.wide}`;
   if (key !== tlKey) { tlKey = key; tlLocate(); } else scroller.scrollLeft = keep;
 }
 function tlLocate() {
@@ -383,10 +394,12 @@ function tlLocate() {
   const t = Date.now();
   const d0 = dayStart(ws.day);
   const target = t >= d0 && t < d0 + 36 * 3600e3 ? ((t - d0) / 60e3) * tlPx() : ws.day === 0 ? 0 : (8 * 60) * tlPx();
-  scroller.scrollLeft = Math.max(0, target - scroller.clientWidth * 0.55);
+  scroller.scrollLeft = Math.max(0, target - scroller.clientWidth * 0.3);   // now about a third in: more of what comes next
 }
 $('#tlLocate').addEventListener('click', () => { if (ws.day !== 0) { ws.day = 0; renderLiveInfo(); } tlLocate(); });
-$('#tlZoom').addEventListener('click', () => { ws.zoom = !ws.zoom; $('#tlZoom').classList.toggle('on', ws.zoom); renderLiveInfo(); });
+const tlZoomLabel = () => { const b = $('#tlZoom'); b.classList.toggle('on', ws.wide); b.title = ws.wide ? 'Show fewer hours, larger' : 'Show more hours'; b.setAttribute('aria-label', b.title); };
+tlZoomLabel();
+$('#tlZoom').addEventListener('click', () => { ws.wide = !ws.wide; LS.set('tuner.tlWide', ws.wide); tlZoomLabel(); renderLiveInfo(); });
 $('#tlPrev').addEventListener('click', () => { ws.day -= 1; renderLiveInfo(); });
 $('#tlNext').addEventListener('click', () => { ws.day += 1; renderLiveInfo(); });
 $('#tlCollapse').addEventListener('click', () => { ws.tl = !ws.tl; LS.set('tuner.tl', ws.tl); tlKey = ''; renderLiveInfo(); layoutPlayer(); });
@@ -591,7 +604,7 @@ function renderCats() {
   el.innerHTML = catsHtml();
   el.classList.toggle('compact', ws.compact);
   $('#vodCatCompact').classList.toggle('on', ws.compact);
-  $('#vodCatsTitle').textContent = ws.mode === 'movie' ? 'Movie Categories' : 'Series Categories';
+  $('#vodCatsTitle').textContent = 'Categories';
 }
 
 function renderVod() {
@@ -604,7 +617,7 @@ function renderVod() {
   $('#vodSortLabel').textContent = SORT_LABELS[ws.sort] || 'Newest';
   $('#vodRefine').classList.toggle('on', refineActive());
   $('#vodStatus').innerHTML = '';
-  $('#vodCount').textContent = ws.loading ? '' : `${ws.vodView.length.toLocaleString()} items`;
+  $('#vodCount').textContent = ws.loading ? '' : `${ws.vodView.length.toLocaleString()} ${ws.mode === 'movie' ? (ws.vodView.length === 1 ? 'movie' : 'movies') : 'series'}`;
   const empty = $('#vodEmpty');
   if (ws.loading) { empty.hidden = false; empty.innerHTML = '<div class="spinner"></div><p>Loading…</p>'; }
   else if (ws.errors.length) { empty.hidden = false; empty.innerHTML = `<p><b>Couldn’t load this list</b></p><p>${esc(ws.errors[0])}</p><button class="btn small" data-act="edit-pl">Edit playlist</button>`; }
