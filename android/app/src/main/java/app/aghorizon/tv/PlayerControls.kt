@@ -51,6 +51,7 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
     private val btnPlay: ImageView = layer.findViewById(R.id.btnPlay)
     private val btnFwd: View = layer.findViewById(R.id.btnFwd)
     private val liveBadge: TextView = layer.findViewById(R.id.liveBadge)
+    private val btnNextEp: TextView = layer.findViewById(R.id.btnNextEp)
     private val tracks: View = layer.findViewById(R.id.tracks)
     private val tracksTitle: TextView = layer.findViewById(R.id.tracksTitle)
     private val tracksList: LinearLayout = layer.findViewById(R.id.tracksList)
@@ -69,6 +70,10 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
         private set
     private var pickingFrom: View? = null
 
+    /** The episode after this one ("S01E05 · Title"), or null; set for each title. "Next episode" shows in its credits. */
+    var nextEpisode: String? = null
+    var onNextEpisode: () -> Unit = {}
+
     /** How subtitles look (the page's subLookForTv(): the look, what is chosen, the choices); set for each title. */
     var look: JSONObject? = null
     /** CC › Appearance… changed the look: draw it, and let the page keep it. */
@@ -86,6 +91,7 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
         btnAudio.setOnClickListener { pick(C.TRACK_TYPE_AUDIO, it) }
         btnSubs.setOnClickListener { pick(C.TRACK_TYPE_TEXT, it) }
         liveBadge.setOnClickListener { goLive() }
+        btnNextEp.setOnClickListener { onNextEpisode() }
         seek.max = 1000
         seek.nextFocusDownId = R.id.btnPlay
         restyle()
@@ -97,6 +103,8 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
         this.accent = parseColor(accent) ?: DEFAULT_ACCENT
         now = null
         next = null
+        nextEpisode = null
+        btnNextEp.visibility = View.GONE
         hide()
         restyle()
         seek.isFocusable = !live   // live TV can't seek: there the bar only shows the programme
@@ -256,6 +264,14 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
             seek.secondaryProgress = if (dur > 0) (p.bufferedPosition * 1000 / dur).toInt() else 0
             timeLeft.text = hms(pos)
             timeRight.text = if (dur > 0) hms(dur) else "–:––"
+            // the credits: the last 5 minutes, or the last tenth of a short episode (as on a computer)
+            val near = nextEpisode != null && dur > 60_000 && dur - pos <= minOf(300_000L, dur / 10)
+            if (near) btnNextEp.text = "▶  Next episode  ·  $nextEpisode"
+            val want = if (near) View.VISIBLE else View.GONE
+            if (btnNextEp.visibility != want) {
+                if (!near && btnNextEp.hasFocus()) btnPlay.requestFocus()
+                btnNextEp.visibility = want
+            }
         }
         val playing = p.playWhenReady
         if (btnPlay.tag != playing) {
@@ -465,6 +481,15 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
             tintIn(b, if (b.hasFocus()) accent else Color.WHITE)
             b.setOnFocusChangeListener { v, has -> tintIn(v, if (has) accent else Color.WHITE) }
         }
+        // "Next episode": a white pill, the accent colour with the focus, like play / pause
+        if (android.os.Build.VERSION.SDK_INT >= 26) btnNextEp.defaultFocusHighlightEnabled = false
+        val r = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 10f, btnNextEp.resources.displayMetrics)
+        val pill = { c: Int -> GradientDrawable().apply { cornerRadius = r; setColor(c) } }
+        btnNextEp.background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), pill(accent))
+            addState(intArrayOf(), pill(Color.WHITE))
+        }
+        btnNextEp.setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Color.WHITE, Color.rgb(0x10, 0x13, 0x1a))))
         // play / pause: white at rest, the accent colour with the focus (#34), as the desktop player; no ring round it
         if (android.os.Build.VERSION.SDK_INT >= 26) btnPlay.defaultFocusHighlightEnabled = false
         btnPlay.background = StateListDrawable().apply {

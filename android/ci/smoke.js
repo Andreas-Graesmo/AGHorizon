@@ -245,19 +245,6 @@ async function main() {
   check('the focus is back on the channel that was on', /smoke:/.test(await focus()) && (await ev(`document.activeElement.querySelector('.name').textContent`)) === 'Channel Two', await focus());
   screenshot('after-player');
 
-  /* subtitles: only in the language chosen, never a track the file marks "default" or "forced" by itself */
-  const subsFilm = `{ uid: 'smoke:subs', pid: 'smoke', id: 'subs', kind: 'movie', name: 'Subtitle test', url: 'http://${HOST}:${PORT}/movie/subs.mkv' }`;
-  const subsWith = async (lang) => {
-    await ev(`(() => { LS.set('tuner.subLang', ${JSON.stringify(lang)}); playChannel(${subsFilm}); return 0; })()`);
-    const s = await until('the subtitle test playing', async () => { const x = await player(); return x.playing && x.pos > 2 ? x : null; });
-    await key('BACK', 500); if ((await player()).visible) await key('BACK', 1200);
-    return s;
-  };
-  st = await subsWith('');
-  check('no subtitles with automatic subtitles off (not the file’s forced English)', st && st.text === '', JSON.stringify(st && st.text));
-  st = await subsWith('nor');
-  check('automatic subtitles in Norwegian: the whole Norwegian track', st && /^(no|nb|nor)$/.test(st.text), JSON.stringify(st && st.text));
-  await ev(`(() => { LS.set('tuner.subLang', ''); state.recent = state.recent.filter((r) => r.uid !== 'smoke:subs'); LS.set('tuner.recent', state.recent); return 0; })()`);
 
   /* a movie: plays, skips, remembers where it was */
   await ev(`(async () => { await openWorkspace('smoke', 'movie'); openDetail(ws.items[0]); })()`);
@@ -287,8 +274,23 @@ async function main() {
   await key('DPAD_CENTER', 500);
   st = await until('the movie again', async () => { const s = await player(); return s.playing ? s : null; }, 30000);
   check('it resumes where it was', st && st.pos > 28, st ? `at ${st.pos} s` : `focus before: ${before}; now: ${await focus()}; keys: ${await ev(`window.__keys.join(' ')`)}; page focused: ${await ev(`document.hasFocus()`)}; playing: ${await ev(`state.current && state.current.name`)}; player: ${JSON.stringify(await player())}`);
+
   await key('BACK', 1200);
   if ((await player()).visible) await key('BACK', 1200);
+
+  /* subtitles: only in the language chosen, never a track the file marks "default" or "forced" by itself */
+  const subsFilm = `{ uid: 'smoke:subs', pid: 'smoke', id: 'subs', kind: 'movie', name: 'Subtitle test', url: 'http://${HOST}:${PORT}/movie/subs.mkv' }`;
+  const subsWith = async (lang) => {
+    await ev(`(() => { LS.set('tuner.subLang', ${JSON.stringify(lang)}); playChannel(${subsFilm}); return 0; })()`);
+    const s = await until('the subtitle test playing', async () => { const x = await player(); return x.playing && x.pos > 2 ? x : null; });
+    await key('BACK', 500); if ((await player()).visible) await key('BACK', 1200);
+    return s;
+  };
+  st = await subsWith('');
+  check('no subtitles with automatic subtitles off (not the file’s forced English)', st && st.text === '', JSON.stringify(st && st.text));
+  st = await subsWith('nor');
+  check('automatic subtitles in Norwegian: the whole Norwegian track', st && /^(no|nb|nor)$/.test(st.text), JSON.stringify(st && st.text));
+  await ev(`(() => { LS.set('tuner.subLang', ''); state.recent = state.recent.filter((r) => r.uid !== 'smoke:subs'); LS.set('tuner.recent', state.recent); return 0; })()`);
 
   /* a new version: downloaded by the app, then Android's installer comes up (the "new version" here is the same APK) */
   fs.copyFileSync(APK, path.join(MEDIA, 'update.apk'));

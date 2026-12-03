@@ -1146,3 +1146,9 @@ dialog.fb-sched { width: min(860px, calc(100vw - 24px)); height: min(720px, calc
 .mq { text-overflow: clip !important; }
 .mq-in { display: inline-block; white-space: nowrap; animation: mq var(--mq-t, 4s) linear infinite alternate; will-change: transform; }
 @keyframes mq { 0%, 15% { transform: translateX(0); } 85%, 100% { transform: translateX(calc(-1 * var(--mq-d, 0px))); } }
+/* "Next episode", in the credits: at the right above the controls, shown with them */
+.pc-nextep { position: absolute; right: 18px; bottom: 64px; display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border: 0; border-radius: 10px; background: #fff; color: #10131a; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; box-shadow: 0 6px 20px rgba(0, 0, 0, .4); }
+.pc-nextep .ic { width: 16px; height: 16px; }
+.pc-nextep small { font-weight: 600; opacity: .6; font-size: 12.5px; }
+.pc-nextep:hover { background: #e8ebf2; }
+.player.mini .pc-nextep { display: none; }
