@@ -493,6 +493,11 @@ function tvMove(dir) {
   // ← from a row's first button goes back to the row, not out of it
   const row = cur.parentElement && cur.parentElement.closest(TV_ROWS);
   if (row && dir === 'left' && !(next && row.contains(next)) && items.includes(row)) next = row;
+  // ← into the rail of icons lands on the page you are on (the rail opens with the names: you see where you are)
+  if (next && dir === 'left' && tvZone(next) === 'nav' && tvZone(cur) !== 'nav') {
+    const here = document.querySelector('#nav .nav-item.on');
+    if (here && items.includes(here)) next = here;
+  }
   // up from a page that is scrolled down first scrolls it back up, before the focus leaves for the top bar
   if (next && dir === 'up' && tvZone(next) === 'top' && tvZone(cur) === 'page' && tvScroll(cur, dir)) return;
   if (next) tvFocus(next);

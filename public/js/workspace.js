@@ -66,7 +66,7 @@ async function loadWs({ force = false } = {}) {
 // In a window under 1100 px wide the categories fold away (three columns and the player don't fit); the categories
 // button shows them again, for as long as the app runs. Not on a TV: the remote walks through that column.
 const narrowWs = matchMedia('(max-width: 1100px)');
-const wsSideShown = () => (narrowWs.matches && !TV ? !!ws.sideNarrow : ws.side);
+const wsSideShown = () => (TV ? true : narrowWs.matches ? !!ws.sideNarrow : ws.side);   // a TV has no button to hide them
 narrowWs.addEventListener('change', () => { if (ui.route === 'ws') { renderWsChrome(); if (ws.mode === 'live' && ws.lv === 'channels') renderLiveList(); } });
 function renderWsChrome() {
   const live = ws.mode === 'live';
@@ -160,7 +160,12 @@ function catItemHtml(key, label, n) {
 function catsHtml() {
   const counts = groupCounts(ws.items);
   const q = ws.catQ.trim().toLowerCase();
+  // first, everything and your favorites from it (before, only clicking the chosen category again went back to all)
   let html = '';
+  if (!q) {
+    const all = ws.mode === 'live' ? 'All channels' : ws.mode === 'movie' ? 'All movies' : 'All series';
+    html += catItemHtml('*', all, ws.items.length) + catItemHtml('*fav', 'Favorites', ws.items.filter((c) => state.favs.has(c.uid)).length) + '<div class="cat-sep" aria-hidden="true"></div>';
+  }
   for (const [g, n] of counts) if (!q || g.toLowerCase().includes(q)) html += catItemHtml(g, g, n);
   return html;
 }
@@ -433,7 +438,24 @@ function renderGuide() {
   guideFrame = requestAnimationFrame(drawGuide);
 }
 
+// Which channels the guide shows: the same choice as Live TV's categories, picked here too
+let gCatKey = '';
+function guideCatsFill() {
+  const sel = $('#gCat');
+  const counts = [...groupCounts(ws.items).keys()];
+  const key = `${ws.pid}|${ws.items.length}|${counts.length}|${ws.cat}`;
+  if (key === gCatKey) return;
+  gCatKey = key;
+  const opt = (v, l) => `<option value="${esc(v)}"${ws.cat === v ? ' selected' : ''}>${esc(l)}</option>`;
+  sel.innerHTML = opt('*', 'All channels') + opt('*fav', 'Favorites') + counts.map((g) => opt(g, g)).join('');
+}
+$('#gCat').addEventListener('change', (e) => {
+  ws.cat = e.target.value;
+  guideState.dirty = true; gScroll.scrollTop = 0;
+  syncTopSearch(); renderGuide();
+});
 function drawGuide() {
+  guideCatsFill();
   G.left = window.matchMedia('(max-width: 900px)').matches ? 124 : 180;
   const chans = guideChannels();
   const t0 = guideState.t0;
@@ -568,6 +590,8 @@ function cardHtml(it, o = {}) {
     title = it.seriesName || it.name; sub = sub || `S${String(it.season || 1).padStart(2, '0')}E${String(it.num || 0).padStart(2, '0')}`;
     pic = { ...it, logo: seriesPoster(it) };   // the show's poster, not the episode's still (#26)
   }
+  // a channel: what is on it now, under its name (unless the page says something else there, e.g. "16 h ago")
+  if (!vod && !sub) { const now = nowNext(it).now; if (now && now[2]) sub = now[2]; }
   const rating = vod && it.rating ? `<span class="badge"><svg class="ic"><use href="#i-star"/></svg>${esc(it.rating)}</span>` : '';
   const tag = o.tag ? `<span class="badge kind">${esc(o.tag)}</span>` : '';
   const remove = o.remove ? `<button class="c-remove" data-remove title="${esc(o.remove)}" aria-label="${esc(o.remove)}"><svg class="ic"><use href="#i-x"/></svg></button>` : '';

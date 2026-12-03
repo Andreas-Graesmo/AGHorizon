@@ -213,9 +213,15 @@ const setMini = (on, h = 0) => {
   tip.className = 'nav-tip';
   tip.hidden = true;
   document.body.appendChild(tip);
-  for (const b of $$('#nav .nav-item[title]')) { b.dataset.tip = b.title; b.setAttribute('aria-label', b.title); b.removeAttribute('title'); }
+  for (const b of $$('#nav .nav-item[title]')) {
+    b.dataset.tip = b.title; b.setAttribute('aria-label', b.title); b.removeAttribute('title');
+    // a TV's rail opens with the names beside the icons while the remote is in it (style.css); "Search", not "Search (Ctrl+F)"
+    const l = document.createElement('span');
+    l.className = 'nav-lbl'; l.setAttribute('aria-hidden', 'true'); l.textContent = b.dataset.tip.replace(/\s*\(.*\)$/, '');
+    b.appendChild(l);
+  }
   const show = (b) => {
-    if (!b || b.hidden) { tip.hidden = true; return; }
+    if (!b || b.hidden || TV) { tip.hidden = true; return; }
     tip.textContent = b.dataset.tip;
     tip.hidden = false;
     const r = b.getBoundingClientRect();
@@ -1055,12 +1061,12 @@ function renderSettings() {
   // One sub-page of Settings: its name and icon in the menu, the line under its title, and its cards.
   const pane = (title, icon, sub, body) => `<div class="set-pane" data-title="${esc(title)}" data-icon="${icon}" data-sub="${esc(sub)}" hidden>${body}</div>`;
   $('#v-settings').innerHTML = `<div class="page set-page"><nav class="set-index" id="setIndex" aria-label="Settings pages"></nav><div class="set-main"><div id="setHead"></div>
-    ${pane('Appearance', 'i-sun', 'Theme, palettes and accent colour.', `<section class="set-card">
+    ${pane('Appearance', 'i-sun', TV ? 'Size, theme, palettes and accent colour.' : 'Theme, palettes and accent colour.', `<section class="set-card">
+      ${TV ? `<div class="set-row"><div><b>Size</b><p class="muted">How large everything is on the TV.</p></div>${seg('tvWidth', String(tv.info.width || 1120), [['1280', 'Small'], ['1120', 'Normal'], ['960', 'Large']])}</div>` : ''}
       <div class="set-row"><div><b>Theme</b><p class="muted">Dark, light, or follow your system.</p></div>${seg('theme', theme, [['system', 'System'], ['dark', 'Dark'], ['light', 'Light']])}</div>
       <div class="set-row"><div><b>Time format</b><p class="muted">How times show: in the guide, on the Football page, in the player.</p></div>${seg('clock', clock24() ? '24' : '12', [['24', '24-hour (15:00)'], ['12', '12-hour (3:00 PM)']])}</div>
       <div class="set-row"><div><b>Dark palette</b><p class="muted">Used when the app is dark. OLED black suits OLED screens and dark rooms.</p></div>${palSeg('dark')}</div>
       <div class="set-row"><div><b>Light palette</b><p class="muted">Used when the app is light. Channel logos get a dark backdrop so white logos stay visible.</p></div>${palSeg('light')}</div>
-      ${TV ? `<div class="set-row"><div><b>Size</b><p class="muted">How large everything is on the TV.</p></div>${seg('tvWidth', String(tv.info.width || 1120), [['1280', 'Small'], ['1120', 'Normal'], ['960', 'Large']])}</div>` : ''}
       <div class="set-row"><div><b>Accent colour</b></div><div class="swatches">${Object.entries(ACCENTS).map(([k, [c]]) => `<button class="swatch${accent === k ? ' on' : ''}" data-set="accent" data-val="${k}" style="--c:${c}" title="${k}" aria-label="${k}"></button>`).join('')}</div></div>
     </section>`)}
     ${pane('Dashboard', 'i-dashboard', 'What the dashboard shows, and in which order.', `<section class="set-card dash-rows">${dashRows().map((r, i, all) => {
@@ -1071,7 +1077,7 @@ function renderSettings() {
         <label class="switch"><input type="checkbox" data-dash-on="${r.id}"${r.on ? ' checked' : ''} aria-label="Show ${esc(name)}"><span></span></label></div>`;
     }).join('')}</section>`)}
     ${pane('Football', 'i-football', 'Your teams, your main team, and live football on the dashboard.', fbSettingsHtml())}
-    ${pane('Playback', 'i-play', TV ? 'What happens when an episode ends.' : 'Compatibility mode, the next episode, Multi view and mirroring.', `<section class="set-card">
+    ${TV ? '' : pane('Playback', 'i-play', 'Compatibility mode, the next episode, Multi view and mirroring.', `<section class="set-card">
       ${TV ? '' : `<div class="set-row"><div><b>Compatibility mode</b><p class="muted">${state.ffmpeg ? 'ffmpeg found. Streams the player can’t handle are converted on the fly: DTS / AC-3 / E-AC-3 sound to AAC, and the picture to H.264 when needed.' : 'ffmpeg was not found, so unsupported streams can’t be converted.'}</p></div>
         <select data-set="compat">${[['auto', 'Automatic (recommended)'], ['always', 'Always convert'], ['off', 'Off']].map(([v, l]) => `<option value="${v}"${compat === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="set-row"><div><b>Keep HEVC video when converting</b><p class="muted">Only the sound is converted and your graphics card plays the HEVC picture. Much faster, so 4K plays without buffering. Switch off to convert the picture to H.264 as well, if HEVC video shows no picture or stutters.</p></div><label class="switch"><input type="checkbox" data-set="keepHevc"${keepHevc ? ' checked' : ''}><span></span></label></div>`}
@@ -1079,7 +1085,9 @@ function renderSettings() {
       ${TV ? '' : `<div class="set-row"><div><b>Share one connection in Multi view (experimental)</b><p class="muted">Pictures from the same Xtream playlist take turns on one provider connection instead of using one each, and play about 20 seconds behind. It needs a provider that sends a burst of video on every new connection. Switch it off if pictures freeze or skip.</p></div><label class="switch"><input type="checkbox" data-set="mvShare"${LS.get('tuner.mvShare', false) ? ' checked' : ''}><span></span></label></div>
       <div class="set-row"><div><b>Mirror picture: sound plays on</b><p class="muted">Only when you mirror the picture to another monitor or TV (the two-screens button on the player). ${mirrorViaCanvas ? 'On this system the mirror shows the picture only; the sound plays in this window.' : 'Use “Mirror window” when the TV or projector has the speakers; this window is then muted.'}</p></div>${mirrorViaCanvas ? '<span class="muted">This window</span>' : seg('mirrorSound', LS.get('tuner.mirrorSound', 'main'), [['main', 'This window'], ['mirror', 'Mirror window'], ['both', 'Both']])}</div>`}
     </section>`)}
-    ${pane('Languages', 'i-audio', 'Audio and subtitle languages, and how subtitles look.', `<h3 class="set-sec">Preferred languages</h3>
+    ${pane(TV ? 'Playback & languages' : 'Languages', 'i-audio', TV ? 'The next episode, audio and subtitle languages, and how subtitles look.' : 'Audio and subtitle languages, and how subtitles look.', `${TV ? `<h3 class="set-sec">Playback</h3>
+      <section class="set-card"><div class="set-row"><div><b>Play next episode automatically</b></div><label class="switch"><input type="checkbox" data-set="autonext"${autonext ? ' checked' : ''}><span></span></label></div></section>` : ''}
+      <h3 class="set-sec">Preferred languages</h3>
       <section class="set-card">${audSettingsRow()}${subAutoRow()}</section>
       <h3 class="set-sec">Subtitles</h3>
       ${TV ? `<section class="set-card">${subLookRows()}</section>` : subSettingsCard()}`)}
@@ -1096,7 +1104,8 @@ function renderSettings() {
 let settingsTab = '';   // the open pane's title
 function showSettingsPane() {
   const panes = $$('#v-settings .set-pane');
-  const cur = panes.find((p) => p.dataset.title === settingsTab) || panes[0];
+  const cur = panes.find((p) => p.dataset.title === settingsTab)
+    || panes.find((p) => settingsTab && p.dataset.title.toLowerCase().includes(settingsTab.toLowerCase())) || panes[0];
   settingsTab = cur.dataset.title;
   $('#setIndex').innerHTML = '<p class="set-title">Settings</p>' + panes.map((p) =>
     `<button class="set-link" data-set-go="${esc(p.dataset.title)}"${p === cur ? ' aria-current="page"' : ''}><svg class="ic"><use href="#${p.dataset.icon}"/></svg>${esc(p.dataset.title)}</button>`).join('');
