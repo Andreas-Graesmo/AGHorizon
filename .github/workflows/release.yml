@@ -27,8 +27,8 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, name: windows, bundles: nsis }
-          # an Intel Mac builds the universal app (GitHub's Apple silicon runners were short for hours on 2026-11-18)
-          - { os: macos-15-intel, name: macos, bundles: 'app,dmg', args: '--target universal-apple-darwin', targets: 'aarch64-apple-darwin,x86_64-apple-darwin' }
+          # an Apple silicon Mac builds the universal app; MAC_RUNNER: macos-15-intel switches to Intel (tauri-macos.yml)
+          - { os: "${{ vars.MAC_RUNNER || 'macos-15' }}", name: macos, bundles: 'app,dmg', args: '--target universal-apple-darwin', targets: 'aarch64-apple-darwin,x86_64-apple-darwin' }
           - { os: ubuntu-22.04, name: linux, bundles: appimage }   # the oldest runner: the AppImage's glibc baseline
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -42,13 +42,19 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      # the packages' downloads, kept between runs (scripts/ci-apt.sh): Ubuntu's mirror is slow from GitHub's runners
+      - uses: actions/cache@v4
+        if: runner.os == 'Linux'
+        with:
+          path: ~/apt-debs
+          key: apt-debs-ubuntu-22.04-${{ github.run_id }}
+          restore-keys: apt-debs-ubuntu-22.04-
       # see tauri-linux.yml: GStreamer is bundled, without its libsoup 2 plugins (they kill WebKitGTK 4.1's web process)
       - name: Linux packages (WebKitGTK, GStreamer)
         if: runner.os == 'Linux'
         timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev file \
+          scripts/ci-apt.sh libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev file \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl
           for p in /usr/lib/x86_64-linux-gnu/gstreamer-1.0/*.so; do ldd "$p" | grep -q 'libsoup-2.4' && sudo rm "$p"; done; true
       - name: Install
@@ -114,10 +120,13 @@ jobs:
           # then has to finish the job, not take the half-filled release for done).
           have="$(gh release view "$tag" --json assets -q '.assets[].name' 2>/dev/null || true)"
           if ! grep -qxF MANIFEST.txt <<< "$have"; then
-            rm -rf "$RUNNER_TEMP/src" && scripts/appimage-sources.sh "$app" "$RUNNER_TEMP/src"
+            # only the source packages no earlier release has: those are linked from MANIFEST.txt, not uploaded again
+            scripts/appimage-sources-earlier.sh "$tag" "$RUNNER_TEMP/earlier.txt"
+            rm -rf "$RUNNER_TEMP/src"
+            SOURCES_HAVE="$RUNNER_TEMP/earlier.txt" SOURCES_HERE="https://github.com/$GH_REPO/releases/tag/$tag" scripts/appimage-sources.sh "$app" "$RUNNER_TEMP/src"
             gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false \
               --title "Third-party sources for the Linux AppImage" \
-              --notes "The source of every Ubuntu package bundled in AG Horizon's Linux AppImage (GStreamer, gst-libav and the libraries it uses, WebKitGTK, GTK and others; GPL and LGPL among them). MANIFEST.txt lists each bundled file and its package. This is not an app release."
+              --notes "The source of every Ubuntu package bundled in AG Horizon's Linux AppImage (GStreamer, gst-libav and the libraries it uses, WebKitGTK, GTK and others; GPL and LGPL among them). MANIFEST.txt lists each bundled file and its package, and where each source package is: here, or in an earlier one of these releases when it has not changed. This is not an app release."
             up() { for i in 1 2 3 4 5 6; do gh release upload "$tag" --clobber -- "$1" && return 0; echo "retrying $1 in $((i * 60)) s"; sleep $((i * 60)); done; return 1; }
             cd "$RUNNER_TEMP/src"
             for f in *; do
@@ -127,6 +136,9 @@ jobs:
             done
             up MANIFEST.txt
             cd "$GITHUB_WORKSPACE"
+          else
+            # published already: its MANIFEST.txt, which says where each source package is
+            gh release download "$tag" -p MANIFEST.txt -D "$RUNNER_TEMP/src" --clobber
           fi
           version="${GITHUB_REF_NAME#v}"
           { echo "The source of the third-party software in AG-Horizon-$version.AppImage: https://github.com/$GH_REPO/releases/tag/$tag"; echo; cat "$RUNNER_TEMP/src/MANIFEST.txt"; } > "release-out/AG-Horizon-$version-AppImage-sources.txt"

@@ -17,7 +17,6 @@ pub mod tmdb;
 pub mod fixtures;
 pub mod util;
 
-use bytes::Bytes;
 use http_body_util::{BodyExt, Limited};
 use hyper::body::Incoming;
 use hyper::{Method, Request};
@@ -302,7 +301,13 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
         .await,
         _ => Ok(send(404, "Not found", &[])),
     };
-    result.unwrap_or_else(|e| error_json(&e))
+    let mut resp = result.unwrap_or_else(|e| error_json(&e));
+    // What the API hands back is data for the page (a provider's playlist, a stream, a subtitle), never a page of
+    // its own: were one ever opened as a page, it would run with no scripts and no access to the app's origin.
+    let h = resp.headers_mut();
+    h.insert("x-content-type-options", hyper::header::HeaderValue::from_static("nosniff"));
+    h.insert("content-security-policy", hyper::header::HeaderValue::from_static("sandbox; default-src 'none'"));
+    resp
 }
 
 /// Serves until the process ends. Returns the port actually used (0: any free port) once listening.
@@ -325,9 +330,4 @@ pub async fn start(cfg: Config, port: u16) -> std::io::Result<(u16, tokio::task:
         }
     });
     Ok((port, task))
-}
-
-/// bytes for callers that build bodies (kept for the next routes)
-pub fn bytes(b: impl Into<Bytes>) -> Bytes {
-    b.into()
 }
