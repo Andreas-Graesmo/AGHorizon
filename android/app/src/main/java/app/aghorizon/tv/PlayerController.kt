@@ -64,6 +64,7 @@ class PlayerController(
         val startMs: Long = (json.optDouble("start", 0.0) * 1000).toLong()
         val audioLang: String = json.optString("audioLang")
         val subLang: String = json.optString("subLang")
+        val subPicked: Boolean = json.optBoolean("subPicked")   // chosen in CC, not the Settings wish
         var hls: Boolean = json.optString("kind").let { k -> if (k.isEmpty()) looksLikeHls(url) else k == "hls" }
         var triedOtherKind = false
         var retries = 0
@@ -95,6 +96,10 @@ class PlayerController(
         playerView.isFocusable = true
         playerView.isFocusableInTouchMode = true
         playerView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        // "Next episode" in the credits: the page marks this one watched and plays the next
+        controls.onNextEpisode = { req?.let { r -> controls.hide(); emit(event("next", r)) } }
+        // a sound or subtitle track picked in the menu: the page remembers it for the series or the film
+        controls.onPicked = { audio, lang -> req?.let { r -> emit(JSONObject().put("type", "picked").put("token", r.token).put("audio", audio).put("lang", lang)) } }
         // CC › Appearance… (#29): the subtitles on screen change at once, and the page keeps the choice (Settings)
         controls.onLook = { l ->
             subLook(l)
@@ -140,6 +145,7 @@ class PlayerController(
         clock24 = json.optBoolean("clock24", true)
         controls.clock24 = clock24
         controls.programme(json.optJSONArray("now"), json.optJSONArray("next"))
+        controls.nextEpisode = json.optString("nextEp").ifBlank { null }
         subLook(json.optJSONObject("subLook"))
         setBanner(r.title, r.sub, json.optString("num"))
         showBanner()
@@ -262,6 +268,9 @@ class PlayerController(
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage(r.audioLang.ifBlank { null })
             .setPreferredTextLanguage(r.subLang.ifBlank { null })
+            // Subtitles only by the language you chose (or the CC menu): a file's "default" or "forced" mark no longer
+            // turns a track on by itself, so "English · Forced" stayed on with automatic subtitles off.
+            .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)   // a track picked for what played before (wholeSubtitles, the menu)
             .build()
@@ -298,6 +307,12 @@ class PlayerController(
         }
     }
 
+    private fun textNow(p: ExoPlayer): String {
+        val g = p.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected } ?: return ""
+        val f = (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } ?: return ""
+        return (f.language ?: "und") + if (f.selectionFlags and C.SELECTION_FLAG_FORCED != 0) " forced" else ""
+    }
+
     private fun updateSnapshot() {
         val r = req
         val p = player
@@ -311,6 +326,7 @@ class PlayerController(
                 .put("video", p.videoFormat?.let { "${it.sampleMimeType} ${it.codecs ?: ""}".trim() } ?: "")
                 .put("audio", p.audioFormat?.let { "${it.sampleMimeType} ${it.language ?: ""}".trim() } ?: "")
                 .put("videoDecoder", videoDecoder).put("audioDecoder", audioDecoder)
+                .put("text", textNow(p))   // the subtitles on: "no", "en forced", or "" for none
                 .put("controls", controls.visible)
                 .put("banner", banner.visibility == View.VISIBLE)
                 .put("error", lastError)
@@ -339,13 +355,14 @@ class PlayerController(
 
         override fun onTracksChanged(tracks: Tracks) {
             controls.tracksChanged()
+            handler.post { updateSnapshot() }   // what the subtitles are now, after the choice below
             // "Turn on subtitles automatically" is for what you don't understand: not when it is spoken in that language
             val r = req ?: return
             if (r.subsChecked || r.subLang.isBlank() || tracks.isEmpty) return
             r.subsChecked = true
             val spoken = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
                 ?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it).language } }
-            if (spoken != null && sameLanguage(spoken, r.subLang)) {
+            if (!r.subPicked && spoken != null && sameLanguage(spoken, r.subLang)) {
                 player?.let { p -> p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setPreferredTextLanguage(null).build() }
                 return
             }

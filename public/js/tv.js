@@ -181,6 +181,15 @@ function tvSubLang(ch) {
   return picked === 'off' ? '' : picked || subNorm(LS.get('tuner.subLang', ''));
 }
 
+// The episode after this one, as "Next episode · S01E05 · Title" in the player says it; '' when there is none
+function tvNextLabel(ch) {
+  const n = nextEpisodeOf(ch);
+  if (!n) return '';
+  const se = `S${String(n.season || 1).padStart(2, '0')}E${String(n.num || 0).padStart(2, '0')}`;
+  const t = n.title && !/^S\d+E\d+$/i.test(n.title) ? n.title : '';
+  return t ? `${se} · ${t}` : se;
+}
+
 // playChannel() ends up here instead of in this page's player.
 function tvPlay(ch, token) {
   if (!tv.away) tv.playFrom = document.activeElement && document.activeElement !== document.body ? tvSig(document.activeElement) : '';
@@ -192,8 +201,11 @@ function tvPlay(ch, token) {
   window.AGHorizonTV.play(JSON.stringify({
     token, url: ch.url, ua: (p && p.ua) || '', live: !vod, start,
     audioLang: audRemembered(ch) || audPrefLang(), subLang: tvSubLang(ch), subLook: subLookForTv(),   // how subtitles look (#29)
+    subPicked: !!LS.get(SUB_PICKS, {})[subPickKey(ch)],   // picked in CC for this series or film: on even when spoken in it
     clock24: clock24(),   // Settings › Appearance › Time format: the player's clock and programme times
     accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),   // the player's controls follow the theme
+    nextEp: tvNextLabel(ch),   // "Next episode" in the credits
+
     ...tvTitles(ch),
   }));
 }
@@ -271,6 +283,15 @@ if (TV) {
       case 'ended':
         if (isVod(c)) { state.progress[c.uid] = { t: 0, d: ev.dur || 0, w: 1, ts: Date.now() }; persistProgress(); }
         if (!(LS.get('tuner.autonext', true) && tvEpisode(c, 1))) { stopPlayback(); tvBackFromPlayer(); }
+        break;
+      case 'next': {   // "Next episode" in the credits: this one is watched, the next plays
+        if (isVod(c)) { state.progress[c.uid] = { t: 0, d: ev.dur || 0, w: 1, ts: Date.now() }; persistProgress(); }
+        const n = nextEpisodeOf(c);
+        if (n) playChannel(n);
+        break;
+      }
+      case 'picked':   // a track picked in the player's menu: kept for the series or the film, as on a computer
+        if (ev.audio) audRemember(c, ev.lang); else subRemember(c, ev.lang);
         break;
       case 'zap': zap(ev.delta > 0 ? 1 : -1); break;
       case 'skip': tvEpisode(c, ev.delta > 0 ? 1 : -1); break;
@@ -493,10 +514,21 @@ function tvMove(dir) {
   // ← from a row's first button goes back to the row, not out of it
   const row = cur.parentElement && cur.parentElement.closest(TV_ROWS);
   if (row && dir === 'left' && !(next && row.contains(next)) && items.includes(row)) next = row;
+  // ← into the rail of icons lands on the page you are on (the rail opens with the names: you see where you are)
+  if (next && dir === 'left' && tvZone(next) === 'nav' && tvZone(cur) !== 'nav') {
+    const here = document.querySelector('#nav .nav-item.on');
+    if (here && items.includes(here)) next = here;
+  }
   // up from a page that is scrolled down first scrolls it back up, before the focus leaves for the top bar
   if (next && dir === 'up' && tvZone(next) === 'top' && tvZone(cur) === 'page' && tvScroll(cur, dir)) return;
-  if (next) tvFocus(next);
-  else tvScroll(cur, dir);
+  if (next) { tvFocus(next); return; }
+  if (tvScroll(cur, dir)) return;
+  // ← with nothing more that way on the page (the first card of a row, with no icon level with it): the rail
+  if (dir === 'left' && tvZone(cur) === 'page') {
+    const here = document.querySelector('#nav .nav-item.on');
+    const to = here && items.includes(here) ? here : items.find((el) => tvZone(el) === 'nav');
+    if (to) tvFocus(to);
+  }
 }
 
 // Nothing more to focus that way, but there may be more to read (a plot, the cast): scroll what the focus is in.

@@ -38,9 +38,16 @@ jobs:
       - name: Build
         working-directory: server-rs
         run: cargo build --release
+      # the packages' downloads, kept between runs (scripts/ci-apt.sh): Ubuntu's mirror is slow from GitHub's runners
+      - uses: actions/cache@v4
+        if: runner.os == 'Linux'
+        with:
+          path: ~/apt-debs
+          key: apt-debs-ffmpeg-ubuntu-latest-${{ github.run_id }}
+          restore-keys: apt-debs-ffmpeg-ubuntu-latest-
       - name: ffmpeg (Linux, the distribution's)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: scripts/ci-apt.sh ffmpeg
       - name: ffmpeg (Windows, the one the app ships)
         if: runner.os == 'Windows'
         run: |

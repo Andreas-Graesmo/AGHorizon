@@ -50,8 +50,8 @@ class Updater(private val activity: Activity, private val emit: (JSONObject) -> 
 
     fun download(url: String) {
         if (busy) return
-        // from the releases page, over https (a debug build may also fetch from a test server)
-        if (!(url.startsWith("https://") || (debuggable && url.startsWith("http://")))) { tell("error", message = "Not a download address."); return }
+        // from this app's releases on GitHub only (a debug build may also fetch from a test server)
+        if (!(url.startsWith("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/") || (debuggable && url.startsWith("http://")))) { tell("error", message = "Not a download address."); return }
         busy = true
         Thread({
             try {

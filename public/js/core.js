@@ -15,8 +15,16 @@ const normName = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const uidOf = () => Math.random().toString(36).slice(2, 10);
 // Settings › Appearance › Time format: 24-hour (15:00, the default) or 12-hour (3:00 PM), whatever the device's language
 const clock24 = () => LS.get('tuner.clock', '24') !== '12';
-const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: clock24() ? 'h23' : 'h12' });
-const fmtDay = (ms) => new Date(ms).toLocaleDateString([], { weekday: 'short', day: 'numeric' });
+// One formatter each, made once (and again when the time format changes): toLocaleTimeString() builds a new one on
+// every call, and the TV guide formats hundreds of times; on a TV that alone held up opening the guide.
+let fmtT = null, fmtT24 = null;
+const fmtTime = (ms) => {
+  const c = clock24();
+  if (!fmtT || fmtT24 !== c) { fmtT = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hourCycle: c ? 'h23' : 'h12' }); fmtT24 = c; }
+  return fmtT.format(ms);
+};
+const fmtD = new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric' });
+const fmtDay = (ms) => fmtD.format(ms);
 const initials = (name) => (String(name).match(/[\p{L}\p{N}]/gu) || ['?']).slice(0, 2).join('').toUpperCase();
 
 function hashStr(s) {

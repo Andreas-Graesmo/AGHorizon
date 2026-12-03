@@ -119,6 +119,7 @@ function go(route, { push = true } = {}) {
   }
   if (ui.route === 'multiview' && route !== 'multiview') mvLeave();
   ui.route = route;
+  document.documentElement.dataset.route = route;   // for style.css (e.g. notifications away from Multi view's pictures)
   $$('#views > .view').forEach((v) => { v.hidden = v.id !== 'v-' + route; });
   $$('#nav [data-route]').forEach((b) => b.classList.toggle('on', b.dataset.route === route));
   updateSwitcher();
@@ -154,7 +155,7 @@ $('#nav').addEventListener('click', (e) => {
     const pid = curPid();
     if (!pid) { go('playlists'); return; }
     const m = b.dataset.mode === 'guide' ? 'live' : b.dataset.mode;
-    if (ui.route === 'ws' && ws.pid === pid && ws.mode === m) { ws.cat = '*'; ws.catQ = ''; ws.q = ''; ws.vq = ''; ws.detail = null; }   // the rail icon returns to "All items"
+    if (ui.route === 'ws' && ws.pid === pid && ws.mode === m) { ws.cat = '*'; ws.catQ = ''; ws.q = ''; ws.vq = ''; ws.detail = null; }   // the rail icon returns to "All channels" / "All movies" / "All series"
     openWorkspace(pid, b.dataset.mode);
   }
 });
@@ -200,12 +201,90 @@ function currentSlot() {
   return null;
 }
 
+// While the mini player floats over a page, the page gets room at its bottom (html.has-mini, style.css), so whatever
+// is under it can be scrolled out from under it.
+const setMini = (on, h = 0) => {
+  document.documentElement.classList.toggle('has-mini', on);
+  if (on) document.documentElement.style.setProperty('--mini-h', h + 'px');
+};
+// The rail's names: a label beside the icon under the mouse, or the focused one (keyboard, a TV's remote), at once
+// rather than after the system tooltip's delay. The rail scrolls, so the label lives outside it.
+(() => {
+  const tip = document.createElement('div');
+  tip.className = 'nav-tip';
+  tip.hidden = true;
+  document.body.appendChild(tip);
+  for (const b of $$('#nav .nav-item[title]')) {
+    b.dataset.tip = b.title; b.setAttribute('aria-label', b.title); b.removeAttribute('title');
+    // a TV's rail opens with the names beside the icons while the remote is in it (style.css); "Search", not "Search (Ctrl+F)"
+    const l = document.createElement('span');
+    l.className = 'nav-lbl'; l.setAttribute('aria-hidden', 'true'); l.textContent = b.dataset.tip.replace(/\s*\(.*\)$/, '');
+    b.appendChild(l);
+  }
+  const show = (b) => {
+    if (!b || b.hidden || TV) { tip.hidden = true; return; }
+    tip.textContent = b.dataset.tip;
+    tip.hidden = false;
+    const r = b.getBoundingClientRect();
+    tip.style.left = Math.round(r.right + 12) + 'px';
+    tip.style.top = Math.round(r.top + r.height / 2 - tip.offsetHeight / 2) + 'px';
+  };
+  const nav = $('#nav');
+  nav.addEventListener('mouseover', (e) => show(e.target.closest('.nav-item[data-tip]')));
+  nav.addEventListener('mouseleave', () => { if (!nav.contains(document.activeElement) || !document.activeElement.matches(':focus-visible')) tip.hidden = true; });
+  nav.addEventListener('focusin', (e) => { const b = e.target.closest('.nav-item[data-tip]'); if (b && b.matches(':focus-visible')) show(b); });
+  nav.addEventListener('focusout', () => { tip.hidden = true; });
+  nav.addEventListener('click', () => { tip.hidden = true; });
+  nav.addEventListener('scroll', () => { tip.hidden = true; });
+})();
+
+// Rolling text: whatever is cut off with "…" inside what the mouse points at (or the remote moved to) slides along to
+// show the rest, and back, until it is left. Only text that really doesn't fit; not when the system asks for less motion.
+const marquee = (() => {
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const HOST = 'button, a, [tabindex], [role="button"], .row, .g-chan, .g-prog, .tl-card, .cat, .card, .fb-row, .src-row';
+  let host = null, rolling = [];
+  const stop = () => {
+    for (const { el, inner } of rolling) {
+      if (inner.parentNode === el) { while (inner.firstChild) el.insertBefore(inner.firstChild, inner); inner.remove(); }
+      el.classList.remove('mq');
+    }
+    rolling = []; host = null;
+  };
+  const cut = (el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).textOverflow === 'ellipsis';
+  const start = (h) => {
+    if (h === host) return;
+    stop();
+    if (!h || still.matches) return;
+    host = h;
+    const found = [h, ...h.querySelectorAll('*')].filter((el) => el.childNodes.length && !el.querySelector('img, svg, input, select, video') && cut(el));
+    for (const el of found) {
+      if (found.some((o) => o !== el && o.contains(el))) continue;   // the outer one rolls, with what is inside it
+      const over = el.scrollWidth - el.clientWidth;
+      const inner = document.createElement('span');
+      inner.className = 'mq-in';
+      while (el.firstChild) inner.appendChild(el.firstChild);
+      el.appendChild(inner);
+      el.classList.add('mq');
+      // about 40 px a second, with a pause at each end (the keyframes hold 15% at each)
+      el.style.setProperty('--mq-d', over + 8 + 'px');
+      el.style.setProperty('--mq-t', Math.max(3, (over + 8) / 40 / 0.7).toFixed(2) + 's');
+      rolling.push({ el, inner });
+    }
+  };
+  document.addEventListener('mouseover', (e) => { const h = e.target.closest && e.target.closest(HOST); if (h) start(h); else if (host && !host.contains(e.target)) stop(); });
+  document.addEventListener('mouseout', (e) => { if (host && !(e.relatedTarget && host.contains(e.relatedTarget))) stop(); });
+  document.addEventListener('focusin', (e) => { const h = e.target.closest && e.target.closest(HOST); if (h && (TV || e.target.matches(':focus-visible'))) start(h); });
+  document.addEventListener('focusout', (e) => { if (host && !(e.relatedTarget && host.contains(e.relatedTarget))) stop(); });
+  return { stop };
+})();
+
 function layoutPlayer() {
   const el = $('#player');
-  if (!state.current) { el.hidden = true; return; }
+  if (!state.current) { el.hidden = true; setMini(false); return; }
   el.hidden = false;
-  if (document.fullscreenElement === el) { el.classList.remove('mini'); return; }   // full controls, even when it went fullscreen from the mini player
-  if (pipWin) { el.classList.toggle('mini', pipWin.innerWidth < 640); return; }   // in its picture-in-picture window: small looks like the mini player
+  if (document.fullscreenElement === el) { el.classList.remove('mini'); setMini(false); return; }   // full controls, even when it went fullscreen from the mini player
+  if (pipWin) { el.classList.toggle('mini', pipWin.innerWidth < 640); setMini(false); return; }   // in its picture-in-picture window: small looks like the mini player
   const slot = currentSlot();
   let docked = false;
   if (slot) {
@@ -222,6 +301,7 @@ function layoutPlayer() {
     const h = Math.round((w * 9) / 16);
     Object.assign(el.style, { left: innerWidth - w - 18 + 'px', top: innerHeight - h - 18 + 'px', width: w + 'px', height: h + 'px' });
   }
+  setMini(!docked, Math.round(innerHeight - el.getBoundingClientRect().top));
 }
 let layoutFrame = 0;
 const schedLayout = () => { cancelAnimationFrame(layoutFrame); layoutFrame = requestAnimationFrame(layoutPlayer); };
@@ -523,7 +603,9 @@ function renderDashboard() {
   const el = $('#v-dashboard');
   clearInterval(hero.timer);
   if (!state.playlists.length) {
-    el.innerHTML = `<div class="page">${emptyState('i-logo', 'Welcome to AG Horizon', 'Add an Xtream Codes login or an M3U playlist to start watching live TV, movies and series.', addBtn)}</div>`;
+    // already using it elsewhere: sync brings the history, progress and favorites (never playlists or logins)
+    const more = '<p class="es-more">Using AG Horizon on another device? <button class="link set-open" data-set-open="Sync">Set up sync</button> to bring your history, progress and favorites here. Playlists and logins aren’t synced: add the same playlist here too.</p>';
+    el.innerHTML = `<div class="page">${emptyState('i-logo', 'Welcome to AG Horizon', 'Add an Xtream Codes login or an M3U playlist to start watching live TV, movies and series.', addBtn + more)}</div>`;
     return;
   }
   trendRefresh();
@@ -569,7 +651,7 @@ function renderDashboard() {
 
 /* ─────────────────────────────────── playlists ─────────────────────────────────── */
 const typeLabel = (p) => (p.type === 'xtream' ? 'Xtream' : p.type === 'file' ? 'M3U file' : 'M3U');
-/* ── Sources page (all saved playlists) ── */
+/* ── Playlists page (all saved playlists) ── */
 const src = { type: 'all', status: 'any', sort: LS.get('tuner.srcSort', 'added-desc'), q: '' };
 const SRC_SORTS = [['added-desc', 'Date added (Newest first)'], ['added-asc', 'Date added (Oldest first)'], ['updated', 'Recently updated'], ['name', 'Name (A–Z)']];
 const statusOf = (p) => state.status[p.id] || 'unknown';
@@ -601,15 +683,19 @@ function renderPlaylists() {
   const all = state.playlists;
   if (!all.length) { el.innerHTML = `<div class="page">${emptyState('i-list', 'No playlists yet', 'Add your Xtream Codes login or an M3U link or file.', addBtn)}</div>`; return; }
   const n = (f) => all.filter(f).length;
+  // a few playlists: just the list (filters by type and status help from 4 on; one left on would hide rows here)
+  const few = all.length <= 3;
+  if (few) { src.type = 'all'; src.status = 'any'; }
+  const down = n((p) => statusOf(p) === 'down');
   const filt = (grp, val, label, count, extra = '') => `<button class="src-f${src[grp] === val ? ' on' : ''}" data-act="src-${grp}" data-val="${val}">${extra}<span>${label}</span><em>${count}</em></button>`;
   const dot = (c) => `<i class="dot ${c}"></i>`;
   const list = srcVisible();
   const cur = curPid();
   const sortLabel = (SRC_SORTS.find(([k]) => k === src.sort) || SRC_SORTS[0])[1];
-  const title = { all: 'All Playlists', xtream: 'Xtream playlists', m3u: 'M3U playlists' }[src.type];
-  el.innerHTML = `<div class="src-page">
-    <aside class="src-side">
-      <div class="src-title"><div><h2>Sources</h2><small>${all.length} playlist${all.length === 1 ? '' : 's'}</small></div><button class="icon-btn" data-act="add-pl" title="Add playlist" aria-label="Add playlist"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+  const title = few ? 'Playlists' : { all: 'All playlists', xtream: 'Xtream playlists', m3u: 'M3U playlists' }[src.type];
+  el.innerHTML = `<div class="src-page${few ? ' few' : ''}">
+    ${few ? '' : `<aside class="src-side">
+      <div class="src-title"><div><h2>Playlists</h2><small>${all.length} playlist${all.length === 1 ? '' : 's'}</small></div><button class="icon-btn" data-act="add-pl" title="Add playlist" aria-label="Add playlist"><svg class="ic"><use href="#i-plus"/></svg></button></div>
       <h4>Type</h4>
       ${filt('type', 'all', 'All', all.length, '<svg class="ic"><use href="#i-layers"/></svg>')}
       ${filt('type', 'm3u', 'M3U (local, url, text)', n((p) => srcKind(p) === 'm3u'), '<svg class="ic"><use href="#i-list"/></svg>')}
@@ -617,12 +703,13 @@ function renderPlaylists() {
       <h4>Status</h4>
       ${filt('status', 'any', 'Any', all.length, dot('unknown'))}
       ${filt('status', 'ok', 'Responding', n((p) => statusOf(p) === 'ok'), dot('ok'))}
-      ${filt('status', 'down', 'Not responding', n((p) => statusOf(p) === 'down'), dot('down'))}
-    </aside>
+      ${filt('status', 'down', 'Not responding', down, dot('down'))}
+    </aside>`}
     <section class="src-main">
       <div class="src-head"><h1>${title}<small>${list.length}</small></h1><span class="grow"></span>
-        <button class="pill-btn" data-act="src-cleanup"><svg class="ic"><use href="#i-broom"/></svg>Clean up inactive sources…</button>
-        <button class="pill-btn" data-act="src-sort"><svg class="ic"><use href="#i-sort"/></svg>${esc(sortLabel)}<svg class="ic chev"><use href="#i-chev-down"/></svg></button>
+        ${few && !down ? '' : `<button class="pill-btn" data-act="src-cleanup"><svg class="ic"><use href="#i-broom"/></svg>Remove playlists that don't respond…</button>`}
+        ${few && all.length < 2 ? '' : `<button class="pill-btn" data-act="src-sort"><svg class="ic"><use href="#i-sort"/></svg>${esc(sortLabel)}<svg class="ic chev"><use href="#i-chev-down"/></svg></button>`}
+        ${few ? '<button class="btn" data-act="add-pl"><svg class="ic"><use href="#i-plus"/></svg>Add playlist</button>' : ''}
       </div>
       <div class="src-list">${list.length ? list.map((p) => `<div class="src-row${p.id === cur ? ' on' : ''}" data-pid="${esc(p.id)}" tabindex="0" role="button">
         ${srcIcon(p)}
@@ -631,7 +718,7 @@ function renderPlaylists() {
           <button class="icon-btn" data-act="pl-refresh" title="Reload" aria-label="Reload"><svg class="ic"><use href="#i-refresh"/></svg></button>
           <button class="icon-btn" data-act="pl-edit" title="Edit" aria-label="Edit"><svg class="ic"><use href="#i-edit"/></svg></button>
           <button class="icon-btn" data-act="pl-more" title="More" aria-label="More"><svg class="ic"><use href="#i-more"/></svg></button>
-        </div></div>`).join('') : '<div class="empty">No sources match these filters.</div>'}</div>
+        </div></div>`).join('') : '<div class="empty">No playlists match these filters.</div>'}</div>
     </section></div>`;
 }
 function playlistMenu(p, anchor) {
@@ -644,10 +731,10 @@ function playlistMenu(p, anchor) {
 }
 async function cleanupSources() {
   const dead = state.playlists.filter((p) => statusOf(p) === 'down');
-  if (!dead.length) { toast(state.playlists.some((p) => statusOf(p) === 'unknown' || statusOf(p) === 'checking') ? 'Still checking sources – try again in a moment.' : 'All sources are responding.'); return; }
-  if (!await askConfirm({ title: `Delete ${dead.length} source${dead.length === 1 ? '' : 's'} that didn’t respond?`, list: dead.map((p) => p.name), ok: 'Delete', danger: true })) return;
+  if (!dead.length) { toast(state.playlists.some((p) => statusOf(p) === 'unknown' || statusOf(p) === 'checking') ? 'Still checking the playlists – try again in a moment.' : 'All playlists are responding.'); return; }
+  if (!await askConfirm({ title: `Delete ${dead.length} playlist${dead.length === 1 ? '' : 's'} that didn’t respond?`, list: dead.map((p) => p.name), ok: 'Delete', danger: true })) return;
   for (const p of dead) deletePlaylist(p.id, true);
-  toast(`Removed ${dead.length} source${dead.length === 1 ? '' : 's'}`);
+  toast(`Removed ${dead.length} playlist${dead.length === 1 ? '' : 's'}`);
 }
 
 /* ── "My playlists" quick switcher ── */
@@ -814,7 +901,7 @@ function cardNeighbor(card) {
 }
 
 /* ─────────────────────────────── global search ─────────────────────────────── */
-const searchState = { q: '', indexing: false, done: 0, total: 0 };
+const searchState = { q: '', indexing: false, done: 0, total: 0, open: new Set(), progs: null, progHits: [] };
 function renderSearch() {
   const el = $('#v-search');
   el.innerHTML = `<div class="page"><div id="gsStatus" class="muted"></div><div id="gsResults"></div></div>`;
@@ -839,14 +926,80 @@ function runSearch() {
   if (!box) return;
   const q = searchState.q.trim().toLowerCase();
   $('#gsStatus').textContent = searchState.indexing ? `Indexing your playlists… (${searchState.done} of ${searchState.total})` : '';
-  if (q.length < 2) { box.innerHTML = state.playlists.length ? '<div class="hint-card">Type at least two letters. Results come from all your playlists.</div>' : emptyState('i-search', 'No playlists', 'Add a playlist first.'); return; }
+  if (q.length < 2) { box.innerHTML = state.playlists.length ? '<div class="hint-card">Type at least two letters. Results come from all your playlists and their TV guides.</div>' : emptyState('i-search', 'No playlists', 'Add a playlist first.'); return; }
   const all = allCachedItems();
-  const sec = (title, list) => {
+  // a row per kind, "Show all" opens it into a grid (up to 48)
+  const sec = (key, title, list) => {
     const hits = list.filter((i) => i.name.toLowerCase().includes(q));
-    return hits.length ? `<section class="sec"><h3>${title} <span class="muted">${hits.length.toLocaleString()}</span></h3><div class="grid">${hits.slice(0, 48).map((i) => cardHtml(i)).join('')}</div>${hits.length > 48 ? `<p class="muted">Showing the first 48 – refine your search to narrow it down.</p>` : ''}</section>` : '';
+    if (!hits.length) return '';
+    const open = searchState.open.has(key);
+    const head = `<div class="rail-head"><h3>${title} <span class="muted">${hits.length.toLocaleString()}</span></h3>${hits.length > 12 ? `<button class="link" data-gs-more="${key}">${open ? 'Fewer' : 'Show all'}</button>` : ''}</div>`;
+    return open
+      ? `<section class="rail gs-sec">${head}<div class="grid">${hits.slice(0, 48).map((i) => cardHtml(i)).join('')}</div>${hits.length > 48 ? `<p class="muted">Showing the first 48 – type more to narrow it down.</p>` : ''}</section>`
+      : `<section class="rail gs-sec">${head}<div class="rail-row">${hits.slice(0, 12).map((i) => cardHtml(i)).join('')}</div></section>`;
   };
-  box.innerHTML = sec('Live TV', all.live) + sec('Movies', all.movie) + sec('Series', all.series) || '<div class="hint-card">No matches yet.</div>';
+  const html = sec('live', 'Live TV', all.live) + gsProgsHtml(q) + sec('movie', 'Movies', all.movie) + sec('series', 'Series', all.series);
+  box.innerHTML = html || `<div class="hint-card">${searchState.progs && !searchState.progs.done ? 'Searching the TV guides…' : 'No matches yet.'}</div>`;
 }
+
+/* "On TV": programmes in the guides whose title matches, now and over the next day. The titles are gathered once per
+   guide, a slice at a time (a TV's big guide in one go held up the remote), then each search runs over that list. */
+function gsProgIndex() {
+  const key = state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
+  const cur = searchState.progs;
+  if (cur && cur.key === key && (cur.done || cur.busy)) return cur.done ? cur.list : null;
+  const job = { key, list: [], done: false, busy: true };
+  searchState.progs = job;
+  const chans = state.playlists.flatMap((p) => (state.cache[p.id] ? state.cache[p.id].channels : []));
+  const now = Date.now(), until = now + 30 * 3600e3;
+  let i = 0;
+  const step = () => {
+    if (searchState.progs !== job) return;
+    for (const end = Math.min(chans.length, i + 300); i < end; i++) {
+      const ch = chans[i], list = programmesFor(ch);
+      if (!list) continue;
+      for (const p of list) if (p[1] > now && p[0] < until && p[2]) job.list.push({ ch, p, t: String(p[2]).toLowerCase() });
+    }
+    if (i < chans.length) { setTimeout(step, 0); return; }
+    job.done = true; job.busy = false;
+    if (ui.route === 'search') runSearch();
+  };
+  step();
+  return null;
+}
+function gsProgsHtml(q) {
+  const list = gsProgIndex();
+  if (!list) return '';
+  const now = Date.now();
+  const hits = list.filter((x) => x.t.includes(q)).sort((a, b) => a.p[0] - b.p[0] || collator.compare(a.ch.name, b.ch.name));
+  searchState.progHits = hits;
+  if (!hits.length) return '';
+  const open = searchState.open.has('prog');
+  const shown = hits.slice(0, open ? 60 : 8);
+  const when = (ms) => (new Date(ms).toDateString() === new Date(now).toDateString() ? fmtTime(ms) : `${fmtDay(ms)} ${fmtTime(ms)}`);
+  return `<section class="rail gs-sec"><div class="rail-head"><h3>On TV <span class="muted">${hits.length.toLocaleString()}</span></h3>${hits.length > 8 ? `<button class="link" data-gs-more="prog">${open ? 'Fewer' : 'Show all'}</button>` : ''}</div>
+    <div class="gs-progs">${shown.map((x, i) => {
+      const on = x.p[0] <= now;
+      return `<button class="gs-prog${on ? ' on' : ''}" data-gs-prog="${i}" title="${on ? 'Watch now' : 'Show in the TV guide'}">
+        <span class="gs-when">${on ? '<span class="live-badge"><i></i>LIVE</span>' : esc(when(x.p[0]))}</span>
+        <span class="gs-what"><b>${esc(x.p[2])}</b><small>${esc(x.ch.name)} · ${esc(fmtTime(x.p[0]))} – ${esc(fmtTime(x.p[1]))}</small></span></button>`;
+    }).join('')}</div></section>`;
+}
+$('#v-search').addEventListener('click', (e) => {
+  const more = e.target.closest('[data-gs-more]');
+  if (more) { const k = more.dataset.gsMore; if (searchState.open.has(k)) searchState.open.delete(k); else searchState.open.add(k); runSearch(); return; }
+  const b = e.target.closest('[data-gs-prog]');
+  if (!b) return;
+  const x = searchState.progHits[Number(b.dataset.gsProg)];
+  if (!x) return;
+  if (x.p[0] <= Date.now()) { openItem(x.ch); return; }
+  // later: the TV guide at that time, all channels
+  openWorkspace(x.ch.pid, 'guide').then(() => {
+    ws.cat = '*'; guideState.dirty = true;
+    guideState.t0 = Math.floor((x.p[0] - 30 * 60e3) / 1800e3) * 1800e3;
+    renderGuide();
+  });
+});
 async function indexForSearch() {
   if (searchState.indexing) return;
   const jobs = [];
@@ -1023,12 +1176,12 @@ function renderSettings() {
   // One sub-page of Settings: its name and icon in the menu, the line under its title, and its cards.
   const pane = (title, icon, sub, body) => `<div class="set-pane" data-title="${esc(title)}" data-icon="${icon}" data-sub="${esc(sub)}" hidden>${body}</div>`;
   $('#v-settings').innerHTML = `<div class="page set-page"><nav class="set-index" id="setIndex" aria-label="Settings pages"></nav><div class="set-main"><div id="setHead"></div>
-    ${pane('Appearance', 'i-sun', 'Theme, palettes and accent colour.', `<section class="set-card">
+    ${pane('Appearance', 'i-sun', TV ? 'Size, theme, palettes and accent colour.' : 'Theme, palettes and accent colour.', `<section class="set-card">
+      ${TV ? `<div class="set-row"><div><b>Size</b><p class="muted">How large everything is on the TV.</p></div>${seg('tvWidth', String(tv.info.width || 1120), [['1280', 'Small'], ['1120', 'Normal'], ['960', 'Large']])}</div>` : ''}
       <div class="set-row"><div><b>Theme</b><p class="muted">Dark, light, or follow your system.</p></div>${seg('theme', theme, [['system', 'System'], ['dark', 'Dark'], ['light', 'Light']])}</div>
       <div class="set-row"><div><b>Time format</b><p class="muted">How times show: in the guide, on the Football page, in the player.</p></div>${seg('clock', clock24() ? '24' : '12', [['24', '24-hour (15:00)'], ['12', '12-hour (3:00 PM)']])}</div>
       <div class="set-row"><div><b>Dark palette</b><p class="muted">Used when the app is dark. OLED black suits OLED screens and dark rooms.</p></div>${palSeg('dark')}</div>
       <div class="set-row"><div><b>Light palette</b><p class="muted">Used when the app is light. Channel logos get a dark backdrop so white logos stay visible.</p></div>${palSeg('light')}</div>
-      ${TV ? `<div class="set-row"><div><b>Size</b><p class="muted">How large everything is on the TV.</p></div>${seg('tvWidth', String(tv.info.width || 1120), [['1280', 'Small'], ['1120', 'Normal'], ['960', 'Large']])}</div>` : ''}
       <div class="set-row"><div><b>Accent colour</b></div><div class="swatches">${Object.entries(ACCENTS).map(([k, [c]]) => `<button class="swatch${accent === k ? ' on' : ''}" data-set="accent" data-val="${k}" style="--c:${c}" title="${k}" aria-label="${k}"></button>`).join('')}</div></div>
     </section>`)}
     ${pane('Dashboard', 'i-dashboard', 'What the dashboard shows, and in which order.', `<section class="set-card dash-rows">${dashRows().map((r, i, all) => {
@@ -1039,7 +1192,7 @@ function renderSettings() {
         <label class="switch"><input type="checkbox" data-dash-on="${r.id}"${r.on ? ' checked' : ''} aria-label="Show ${esc(name)}"><span></span></label></div>`;
     }).join('')}</section>`)}
     ${pane('Football', 'i-football', 'Your teams, your main team, and live football on the dashboard.', fbSettingsHtml())}
-    ${pane('Playback', 'i-play', TV ? 'What happens when an episode ends.' : 'Compatibility mode, the next episode, Multi view and mirroring.', `<section class="set-card">
+    ${TV ? '' : pane('Playback', 'i-play', 'Compatibility mode, the next episode, Multi view and mirroring.', `<section class="set-card">
       ${TV ? '' : `<div class="set-row"><div><b>Compatibility mode</b><p class="muted">${state.ffmpeg ? 'ffmpeg found. Streams the player can’t handle are converted on the fly: DTS / AC-3 / E-AC-3 sound to AAC, and the picture to H.264 when needed.' : 'ffmpeg was not found, so unsupported streams can’t be converted.'}</p></div>
         <select data-set="compat">${[['auto', 'Automatic (recommended)'], ['always', 'Always convert'], ['off', 'Off']].map(([v, l]) => `<option value="${v}"${compat === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="set-row"><div><b>Keep HEVC video when converting</b><p class="muted">Only the sound is converted and your graphics card plays the HEVC picture. Much faster, so 4K plays without buffering. Switch off to convert the picture to H.264 as well, if HEVC video shows no picture or stutters.</p></div><label class="switch"><input type="checkbox" data-set="keepHevc"${keepHevc ? ' checked' : ''}><span></span></label></div>`}
@@ -1047,7 +1200,9 @@ function renderSettings() {
       ${TV ? '' : `<div class="set-row"><div><b>Share one connection in Multi view (experimental)</b><p class="muted">Pictures from the same Xtream playlist take turns on one provider connection instead of using one each, and play about 20 seconds behind. It needs a provider that sends a burst of video on every new connection. Switch it off if pictures freeze or skip.</p></div><label class="switch"><input type="checkbox" data-set="mvShare"${LS.get('tuner.mvShare', false) ? ' checked' : ''}><span></span></label></div>
       <div class="set-row"><div><b>Mirror picture: sound plays on</b><p class="muted">Only when you mirror the picture to another monitor or TV (the two-screens button on the player). ${mirrorViaCanvas ? 'On this system the mirror shows the picture only; the sound plays in this window.' : 'Use “Mirror window” when the TV or projector has the speakers; this window is then muted.'}</p></div>${mirrorViaCanvas ? '<span class="muted">This window</span>' : seg('mirrorSound', LS.get('tuner.mirrorSound', 'main'), [['main', 'This window'], ['mirror', 'Mirror window'], ['both', 'Both']])}</div>`}
     </section>`)}
-    ${pane('Languages', 'i-audio', 'Audio and subtitle languages, and how subtitles look.', `<h3 class="set-sec">Preferred languages</h3>
+    ${pane(TV ? 'Playback & languages' : 'Languages', 'i-audio', TV ? 'The next episode, audio and subtitle languages, and how subtitles look.' : 'Audio and subtitle languages, and how subtitles look.', `${TV ? `<h3 class="set-sec">Playback</h3>
+      <section class="set-card"><div class="set-row"><div><b>Play next episode automatically</b></div><label class="switch"><input type="checkbox" data-set="autonext"${autonext ? ' checked' : ''}><span></span></label></div></section>` : ''}
+      <h3 class="set-sec">Preferred languages</h3>
       <section class="set-card">${audSettingsRow()}${subAutoRow()}</section>
       <h3 class="set-sec">Subtitles</h3>
       ${TV ? `<section class="set-card">${subLookRows()}</section>` : subSettingsCard()}`)}
@@ -1064,7 +1219,8 @@ function renderSettings() {
 let settingsTab = '';   // the open pane's title
 function showSettingsPane() {
   const panes = $$('#v-settings .set-pane');
-  const cur = panes.find((p) => p.dataset.title === settingsTab) || panes[0];
+  const cur = panes.find((p) => p.dataset.title === settingsTab)
+    || panes.find((p) => settingsTab && p.dataset.title.toLowerCase().includes(settingsTab.toLowerCase())) || panes[0];
   settingsTab = cur.dataset.title;
   $('#setIndex').innerHTML = '<p class="set-title">Settings</p>' + panes.map((p) =>
     `<button class="set-link" data-set-go="${esc(p.dataset.title)}"${p === cur ? ' aria-current="page"' : ''}><svg class="ic"><use href="#${p.dataset.icon}"/></svg>${esc(p.dataset.title)}</button>`).join('');

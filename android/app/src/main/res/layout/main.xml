@@ -281,6 +281,24 @@
                     android:textColor="#ffffff"
                     android:textSize="13sp"
                     android:visibility="gone" />
+
+                <!-- "Next episode", in an episode's last minutes (the credits); the page says which one is next -->
+                <TextView
+                    android:id="@+id/btnNextEp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end|center_vertical"
+                    android:layout_marginEnd="8dp"
+                    android:clickable="true"
+                    android:contentDescription="Next episode"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:paddingStart="16dp"
+                    android:paddingTop="9dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="9dp"
+                    android:textSize="15sp"
+                    android:visibility="gone" />
             </FrameLayout>
         </LinearLayout>
 

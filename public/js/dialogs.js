@@ -11,7 +11,7 @@ function openPlaylistDialog(p) {
   resetForm();
   if (p) fillForm(p);
   if (!dlg.open) dlg.showModal();
-  setTimeout(() => F('name').focus(), 30);
+  setTimeout(() => (p ? F('name') : F('server')).focus(), 30);   // a new one starts with what it can't do without
 }
 const closePlaylistDialog = () => { if (dlg.open) dlg.close(); };
 $('#mClose').addEventListener('click', closePlaylistDialog);
@@ -75,6 +75,11 @@ function readForm() {
     const old = editingId && playlistById(editingId);
     if (!pendingFile && !(old && old.type === 'file')) throw new Error('Choose an M3U file');
     p.fileName = pendingFile ? pendingFile.name : old.fileName;
+  }
+  // no name given: the server's or link's name ("provider.example"), or the file's
+  if (!p.name) {
+    const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+    p.name = p.type === 'xtream' ? host(p.server) : p.type === 'm3u' ? host(p.url) : (p.fileName || '').replace(/\.[^.]+$/, '');
   }
   if (!p.name) throw new Error('Give the playlist a name');
   return p;

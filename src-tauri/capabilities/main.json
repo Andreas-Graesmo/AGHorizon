@@ -18,10 +18,10 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-set-fullscreen",
     "core:window:allow-set-size",
+    "core:window:allow-set-min-size",
     "allow-downloads",
     "allow-sync",
     "allow-popups",
-    "allow-migration",
     "allow-updater",
     "allow-keep-awake"
   ]

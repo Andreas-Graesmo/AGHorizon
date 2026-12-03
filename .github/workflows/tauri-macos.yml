@@ -17,10 +17,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # built and checked on an Intel Mac (GitHub's Apple silicon runners were unavailable for hours on 2026-11-18;
-  # an Intel Mac builds the universal app, the Apple silicon half by cross-compiling as Rust does anywhere)
+  # built and checked on an Apple silicon Mac (much faster than GitHub's Intel ones); the Intel half by cross-compiling
+  # as Rust does anywhere. If GitHub is short of Apple silicon Macs (as for hours on 2026-11-18), set the repository
+  # variable MAC_RUNNER to macos-15-intel (Settings → Secrets and variables → Actions → Variables): the builds then
+  # run on Intel, and the check below on Apple silicon.
   macos:
-    runs-on: macos-15-intel
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
@@ -64,10 +66,11 @@ jobs:
           path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
           retention-days: 7
 
-  # the universal app's Apple silicon half: the same .app, started on an Apple silicon Mac (when GitHub has one)
-  apple-silicon:
+  # the universal app's other half: the same .app, started on the other kind of Mac (Intel, or Apple silicon when the
+  # builds run on Intel)
+  other-mac:
     needs: macos
-    runs-on: macos-latest
+    runs-on: ${{ (vars.MAC_RUNNER || 'macos-15') == 'macos-15-intel' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
@@ -75,8 +78,10 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/download-artifact@v4
         with: { name: tauri-macos-app, path: app }
-      - name: End to end, on Apple silicon
+      - name: End to end, on the other kind of Mac
+        env:
+          WANT: ${{ (vars.MAC_RUNNER || 'macos-15') == 'macos-15-intel' && 'arm64' || 'x86_64' }}
         run: |
-          [ "$(uname -m)" = arm64 ] || { echo "::error::not an Apple silicon Mac"; exit 1; }
+          [ "$(uname -m)" = "$WANT" ] || { echo "::error::not a $WANT Mac"; exit 1; }
           tar -C app -xf app/app.tar
           node e2e/tauri-unix.js "app/AG Horizon.app" "app/AG Horizon.app/Contents/MacOS/ffmpeg"

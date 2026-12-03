@@ -63,8 +63,14 @@ jobs:
         with:
           name: ag-horizon-tv-debug
           path: apk
+      # the packages' downloads, kept between runs (scripts/ci-apt.sh): Ubuntu's mirror is slow from GitHub's runners
+      - uses: actions/cache@v4
+        with:
+          path: ~/apt-debs
+          key: apt-debs-ffmpeg-ubuntu-latest-${{ github.run_id }}
+          restore-keys: apt-debs-ffmpeg-ubuntu-latest-
       - name: ffmpeg, for the test videos
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+        run: scripts/ci-apt.sh -qq ffmpeg
       - name: Let the emulator use hardware virtualisation
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
