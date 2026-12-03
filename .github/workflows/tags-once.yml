@@ -1,0 +1,24 @@
+# One-off: remove the tags v3.1.3 (tagged, then 3.2.0 was chosen instead; nothing was built from it) and v3.1.1
+# (left from before; no release). Only a tag without a release. Removed again after it ran.
+name: Remove unused tags
+on:
+  push:
+    branches: [test]
+    paths: ['.github/workflows/tags-once.yml']
+permissions:
+  contents: write
+jobs:
+  tags:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Remove v3.1.3 and v3.1.1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for t in v3.1.3 v3.1.1; do
+            n=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$t\")] | length")
+            if [ "$n" != 0 ]; then echo "$t has a release: kept"; continue; fi
+            git push origin --delete "refs/tags/$t" && echo "$t removed"
+          done
