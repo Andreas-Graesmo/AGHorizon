@@ -197,6 +197,8 @@ async function main(only) {
       await page.waitForFunction(() => state.epgState.demo === 'ready', null, { timeout: 30000 });
       await page.evaluate(() => { for (const n of ['Northwind News', 'Arena Sports 1', 'Velo Live', 'Wildlife HD']) mvAdd(state.cache.demo.channels.find((c) => c.name === n)); go('multiview'); });
       await page.waitForFunction(() => [...document.querySelectorAll('#v-multiview video')].filter((v) => v.currentTime > 2).length >= 4, null, { timeout: 40000 });
+      // the pictures only: a tile's name bar would sit on top of the demo clip's own clock
+      await page.addStyleTag({ content: '.mv-top{opacity:0!important}' });
       await settle(page, 300);
       await save(page, 'multiview');
       await ctx.close();
