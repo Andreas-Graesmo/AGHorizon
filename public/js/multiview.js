@@ -257,6 +257,14 @@ function mvBuild() {
       <span class="mv-tc" hidden title="Converted with ffmpeg because the player can't decode this stream directly">Converted</span>
     </div>`).join('');
   mv.tiles = $$('.mv-tile', grid).map((el, i) => new MvTile(i, el));
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(mvFit).observe(grid);
+    const ro = new ResizeObserver(mvPlaceBars);   // also one picture alone in full screen
+    mv.tiles.forEach((t) => ro.observe(t.root));
+  }
+  // a picture's size is known once it plays (and changes with the stream)
+  grid.addEventListener('resize', mvPlaceBars, true);
+  grid.addEventListener('loadedmetadata', mvPlaceBars, true);
 }
 
 function mvTileInfo(i) {
@@ -273,6 +281,7 @@ function mvTileInfo(i) {
 function mvRender() {
   const n = mvCount();
   $('#mvGrid').dataset.layout = mv.layout;
+  mvFit();
   $$('#mvLayouts .mv-lay').forEach((b) => b.classList.toggle('on', b.dataset.l === mv.layout));
   mv.tiles.forEach((t, i) => {
     const info = mvTileInfo(i);
@@ -332,6 +341,38 @@ function mvFocus(i, { quiet = false } = {}) {
   mvRender();
   mvSave();
   if (!quiet && mv.slots[i]) flash(`Sound: ${mv.slots[i].name}`);
+}
+
+// Sizes the grid's tracks so every picture is 16:9 and as large as the space allows (see .mv-grid in style.css), in the
+// page and in full screen, on wide and tall screens alike. In units of one small picture: columns × rows of each layout.
+const MV_UNITS = { '2c': [2, 1], '2r': [1, 2], '3c': [3, 2], '3r': [2, 3], '4': [2, 2] };
+function mvFit() {
+  const g = $('#mvGrid');
+  if (!g || !g.clientWidth) return;
+  const cs = getComputedStyle(g);
+  const W = g.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const H = g.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const gap = parseFloat(cs.columnGap) || 0;
+  const [cu, ru] = MV_UNITS[mv.layout];   // a big picture is two small ones and the gap between them, each way
+  const u = Math.max(0, Math.floor(Math.min((W - (cu - 1) * gap) / cu, ((H - (ru - 1) * gap) / ru) * 16 / 9)));
+  const v = Math.floor(u * 9 / 16);
+  g.style.setProperty('--u', u + 'px');
+  g.style.setProperty('--v', v + 'px');
+  g.style.setProperty('--u2', 2 * u + gap + 'px');
+  g.style.setProperty('--v2', 2 * v + gap + 'px');
+  mvPlaceBars();
+}
+// A picture's name and buttons on the picture itself, not at the top of black bars (a 4:3 channel, or one picture in
+// full screen on a tall screen).
+function mvPlaceBars() {
+  for (const t of mv.tiles) {
+    const bar = t.root.querySelector('.mv-top'), v = t.root.querySelector('video');
+    const W = t.root.clientWidth, H = t.root.clientHeight;
+    if (!v.videoWidth || !W || !H) { bar.style.top = bar.style.left = bar.style.right = ''; continue; }
+    const k = Math.min(W / v.videoWidth, H / v.videoHeight);
+    const x = Math.max(0, Math.round((W - v.videoWidth * k) / 2)), y = Math.max(0, Math.round((H - v.videoHeight * k) / 2));
+    bar.style.top = y + 'px'; bar.style.left = x + 'px'; bar.style.right = x + 'px';
+  }
 }
 
 function mvSetLayout(l) {

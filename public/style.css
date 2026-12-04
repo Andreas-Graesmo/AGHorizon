@@ -773,14 +773,16 @@ dialog.switch-dlg::backdrop { background: rgba(4, 6, 12, .5); backdrop-filter: b
 .mv-pic { width: 26px; height: 18px; }
 .mv-pic i { background: currentColor; opacity: .55; border-radius: 1.5px; min-width: 0; min-height: 0; }
 .mv-lay.on .mv-pic i { background: var(--accent); opacity: 1; }
-.mv-grid { flex: 1; min-height: 0; gap: 6px; }
-[data-layout="2c"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
-[data-layout="2r"] { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
-[data-layout="3c"] { grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; }
+/* the pictures' grid: mvFit sets --u / --v to one small picture's width and height (16:9, as large as the space allows)
+   and --u2 / --v2 to a big one's, so the pictures sit together in the middle instead of in stretched cells */
+.mv-grid { flex: 1; min-height: 0; gap: 6px; place-content: center; }
+[data-layout="2c"] { grid-template-columns: var(--u, 1fr) var(--u, 1fr); grid-template-rows: var(--v, 1fr); }
+[data-layout="2r"] { grid-template-columns: var(--u, 1fr); grid-template-rows: var(--v, 1fr) var(--v, 1fr); }
+[data-layout="3c"] { grid-template-columns: var(--u2, 2fr) var(--u, 1fr); grid-template-rows: var(--v, 1fr) var(--v, 1fr); }
 [data-layout="3c"] > :first-child { grid-row: span 2; }
-[data-layout="3r"] { grid-template-columns: 1fr 1fr; grid-template-rows: 2fr 1fr; }
+[data-layout="3r"] { grid-template-columns: var(--u, 1fr) var(--u, 1fr); grid-template-rows: var(--v2, 2fr) var(--v, 1fr); }
 [data-layout="3r"] > :first-child { grid-column: span 2; }
-[data-layout="4"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+[data-layout="4"] { grid-template-columns: var(--u, 1fr) var(--u, 1fr); grid-template-rows: var(--v, 1fr) var(--v, 1fr); }
 .mv-pic[data-layout] { gap: 2px; }
 .mv-note { padding: 8px 12px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
 .mv-note.warn { border-color: var(--red); color: var(--text); background: color-mix(in srgb, var(--red) 12%, var(--panel)); }
