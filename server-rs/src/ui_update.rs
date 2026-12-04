@@ -270,15 +270,18 @@ pub fn ok() -> Value {
     json!({})
 }
 
-/// Serves the newest package from now on (the page reloads after this).
+/// Serves the newest package from now on (the page reloads after this). Not a try: only a start is (init). The app
+/// may quit right after this, before the reloaded page can say it started (closing the window on Windows hides the
+/// page first, and pages from 3.2.1-beta.0 and -beta.1 applied at once): that was taken for pages that don't start.
 pub fn apply() -> Value {
     let Some(ui) = UI.get() else { return json!({ "state": "current" }) };
-    let Some(dir) = ui.dir().map(Path::to_path_buf) else { return json!({ "state": "current" }) };
-    let mut st = ui.state.lock().unwrap();
+    if ui.dir().is_none() {
+        return json!({ "state": "current" });
+    }
+    let st = ui.state.lock().unwrap();
     let Some(v) = st.ready.clone().filter(|v| ui.usable(v, &st) && *v != ui.served_version()) else { return json!({ "state": "current" }) };
-    st.tried = Some(v.clone());
-    save_state(&dir, &st);
     drop(st);
+    let dir = ui.dir().unwrap().to_path_buf();
     ui.serve(dir.join(&v), v.clone());
     json!({ "state": "applied", "version": v })
 }

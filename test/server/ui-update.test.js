@@ -161,6 +161,18 @@ test('a package that is tampered with, signed by another key, or for other nativ
   } finally { await stop(s); }
 });
 
+test('applying new pages and quitting before they say they started is not a failed start', async () => {
+  let s = await startServer();
+  try {
+    assert.strictEqual((await api(s, '/api/ui/check', { url: release('3.2.5-1') })).json.state, 'ready');
+    assert.strictEqual((await api(s, '/api/ui/apply', {})).json.state, 'applied');
+  } finally { await stop(s); }   // closed at once: the reloaded page never said it started
+  for (let i = 0; i < 2; i++) {   // the next start tries them, and they start
+    s = await startServer();
+    try { assert.strictEqual(await title(s), 'pages 3.2.5-1'); await api(s, '/api/ui/ok', {}); } finally { await stop(s); }
+  }
+});
+
 test('pages that never say they started are dropped at the next start: back to the built-in ones', async () => {
   let s = await startServer();
   try {
