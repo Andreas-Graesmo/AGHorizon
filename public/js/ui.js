@@ -1064,7 +1064,11 @@ async function uiUpdManifest() {
   return best && best.url;
 }
 // the version these pages are (an interface update's, or the app's own)
-const uiVersion = () => (uiUpd.st && uiUpd.st.version) || (upd.info && upd.info.version) || '';
+// (the newer of the two: a build without stamped pages reports 0.0.0 for them)
+const uiVersion = () => {
+  const app = (upd.info && upd.info.version) || '', pages = (uiUpd.st && uiUpd.st.available && uiUpd.st.version) || '';
+  return pages && (!app || tvVersionCompare(pages, app) > 0) ? pages : app;
+};
 // a full update to this version brings nothing the app hasn't got: these pages are that version or newer
 const uiCovers = (v) => !!(v && uiUpd.st && [uiUpd.st.version, uiUpd.st.ready].some((x) => x && tvVersionCompare(x, v) >= 0));
 async function uiUpdCheck() {
@@ -1212,11 +1216,29 @@ function updStatus(s) {
   renderUpdBanner();
   if (ui.route === 'settings') renderSettings();
 }
+// The first start with a newer version (an interface update or a full one) says so: updates come in quietly, so
+// this is how you know one did. Not on the very first start.
+function updSaySince() {
+  const v = uiVersion();
+  if (!v) return;
+  const last = LS.get('tuner.lastVersion', '');
+  LS.set('tuner.lastVersion', v);
+  if (!last || tvVersionCompare(v, last) <= 0) return;
+  const el = document.createElement('div');
+  el.className = 'toast upd-toast';
+  el.innerHTML = `<span>AG Horizon was updated to <b>${esc(v)}</b>.</span> <button class="btn ghost" data-act="whats-new">What’s new?</button>`;
+  el.querySelector('button').addEventListener('click', () => { el.remove(); whatsNew(); });
+  $('#toasts').appendChild(el);
+  setTimeout(() => el.classList.add('out'), 9000);
+  setTimeout(() => el.remove(), 9500);
+}
 function initUpdates() {
   const d = window.tunerDesktop;
   d.updater.onStatus(updStatus);
-  Promise.all([d.appInfo(), d.updater.status()]).then(([info, st]) => {
+  Promise.all([d.appInfo(), d.updater.status(), uiApi('/api/ui').catch(() => null)]).then(([info, st, ui]) => {
     upd.info = info; upd.st = st || upd.st;
+    if (ui) uiUpd.st = ui;
+    updSaySince();
     if (upd.st.state === 'available' && uiCovers(upd.st.version)) upd.st = { state: 'idle' };
     if (updChannel() !== info.channel) d.updater.setChannel(updChannel()).catch(() => {});
     renderUpdBanner();
@@ -1227,7 +1249,6 @@ function initUpdates() {
       setInterval(() => { if (LS.get('tuner.autoUpdate', true)) updCheckAll(); }, 6 * 3600e3);   // an app left running (a TV) checks again
     }
   }).catch(() => {});
-  uiApi('/api/ui').then((st) => { uiUpd.st = st; if (ui.route === 'settings') renderSettings(); }).catch(() => {});
 }
 
 function renderSettings() {

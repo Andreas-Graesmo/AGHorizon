@@ -584,6 +584,7 @@ html[data-route="multiview"] #toasts { top: 56px; bottom: auto; left: auto; righ
 /* "Settings › Playback" inside a sentence: reads as part of it, opens that page */
 .set-open { padding: 0; font: inherit; color: inherit; text-decoration: underline; }
 .toast.out { opacity: 0; transform: translateY(8px); }
+.upd-toast { display: flex; align-items: center; gap: 14px; padding: 8px 10px 8px 18px; }   /* "AG Horizon was updated to …" (ui.js, updSaySince) */
 .flash { position: fixed; top: 76px; right: 24px; z-index: 200; background: rgba(0, 0, 0, .78); color: #fff; font-size: 22px; font-weight: 700; padding: 10px 20px; border-radius: 12px; font-variant-numeric: tabular-nums; }
 .menu { position: fixed; z-index: 300; min-width: 220px; max-width: min(560px, calc(100vw - 16px)); max-height: min(70vh, 560px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 6px; }
 .menu-h { padding: 6px 10px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); font-weight: 700; }
