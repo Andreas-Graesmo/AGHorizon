@@ -70,9 +70,9 @@
         <div class="copy">
           <p class="eyebrow">Live TV</p>
           <h2>Zap like it’s television.</h2>
-          <p>Channel list on the left, the picture in the middle, and the guide for that channel right under it. What’s on now and what’s next is always one glance away.</p>
+          <p>Channel list on the left, the picture in the middle, and the guide for that channel right under it. Every channel says what’s on, and the player tells you how far in it is and what’s next.</p>
           <ul class="ticks">
-            <li>Favorites, groups and channel numbers</li>
+            <li>All channels and Favorites first, then your provider’s groups</li>
             <li>Arrow keys to zap, <kbd>Ctrl</kbd> <kbd>K</kbd> to jump anywhere</li>
             <li>A mini player that keeps playing while you browse</li>
           </ul>
@@ -88,9 +88,9 @@
           <h2>A real programme guide.</h2>
           <p>Every channel, hour by hour, with a line for right now. AG Horizon reads your provider’s XMLTV guide (even the huge, gzipped ones) and matches it to your channels by ID or by name.</p>
           <ul class="ticks">
+            <li>Search finds programmes, not just channels</li>
+            <li>One category at a time, or all of them</li>
             <li>Earlier, now and later at a click</li>
-            <li>Guides from the provider or any XMLTV link</li>
-            <li>Refreshed in the background every time you start</li>
           </ul>
         </div>
         <figure class="shot"><img src="img/guide.webp" width="2200" height="1375" loading="lazy" alt="The TV guide: a grid of channels and their programmes through the evening, with a red line marking the current time"></figure>
@@ -106,8 +106,8 @@
           <p>Pick your teams and AG Horizon finds their matches in your guide and your channels: what’s on now, what’s coming up, and every channel showing it. One button and you’re watching.</p>
           <ul class="ticks">
             <li>Knows every name a team goes by: Man Utd, MUFC, “MUN v LIV”…</li>
-            <li>The same match on five channels is one row, with a button for each</li>
-            <li>Replays and highlights kept apart from the real thing</li>
+            <li>Checked against the real fixtures, with the kick-off time</li>
+            <li>Replays and highlights kept apart, and a week’s schedule for your league</li>
           </ul>
         </div>
         <figure class="shot"><img src="img/football.webp" width="2200" height="1375" loading="lazy" alt="The Football page: Manchester United live on two channels now, an FA Cup match tomorrow, highlights kept apart, and Brann – Molde later tonight"></figure>
@@ -125,7 +125,7 @@
         <figure class="shot shot-wide"><img src="img/movies.webp" width="2200" height="1375" loading="lazy" alt="The movie library: categories on the left and a grid of posters with ratings"></figure>
         <div class="pair">
           <figure class="shot"><img src="img/movie.webp" width="2200" height="978" loading="lazy" alt="A movie’s page with its poster, year, length, genres, plot and a Resume button"><figcaption><b>Resume</b> where you stopped, on every movie and episode.</figcaption></figure>
-          <figure class="shot"><img src="img/series.webp" width="2200" height="1042" loading="lazy" alt="A series’ episode list for season 2: the first two episodes ticked off as watched, the third half-watched with a progress bar"><figcaption><b>Seasons and episodes</b>, with what you’ve watched ticked off and the next one ready.</figcaption></figure>
+          <figure class="shot"><img src="img/series.webp" width="2200" height="1042" loading="lazy" alt="A series’ episode list for season 2: the first two episodes ticked off as watched, the third half-watched with a progress bar"><figcaption><b>Seasons and episodes</b>, with what you’ve watched ticked off, and a <b>Next episode</b> button in the credits.</figcaption></figure>
         </div>
       </div>
     </section>
@@ -140,7 +140,7 @@
           <ul class="ticks">
             <li>Side by side, stacked, three or 2 × 2</li>
             <li>Sound follows the picture you pick</li>
-            <li>Warns you about your provider’s connection limit</li>
+            <li>Full screen with only the pictures</li>
           </ul>
         </div>
         <figure class="shot"><img src="img/multiview.webp" width="2200" height="1375" loading="lazy" alt="Multi view with four live channels at once: news, football, a cycling race and a nature channel"></figure>
@@ -196,12 +196,12 @@
           <article class="card">
             <svg class="ci" aria-hidden="true"><use href="#i-cc"/></svg>
             <h3>Subtitles</h3>
-            <p>Built-in subtitle tracks, or find them on OpenSubtitles.com right from the player.</p>
+            <p>Built-in subtitle tracks, or find them on OpenSubtitles.com right from the player. Your choice carries on to the next episode.</p>
           </article>
           <article class="card">
             <svg class="ci" aria-hidden="true"><use href="#i-tv"/></svg>
             <h3>On the TV too</h3>
-            <p>The same app on Android TV, made for the remote. It plays in the TV’s own player, with its hardware decoders, and the sun rises as it starts.</p>
+            <p>The same app on Android TV, made for the remote, with a menu that opens with names as you reach it. It plays in the TV’s own player, with its hardware decoders.</p>
           </article>
           <article class="card">
             <svg class="ci" aria-hidden="true"><use href="#i-list"/></svg>
@@ -211,7 +211,7 @@
           <article class="card">
             <svg class="ci" aria-hidden="true"><use href="#i-search"/></svg>
             <h3>Search everything</h3>
-            <p>One search across every playlist, and a command palette (<kbd>Ctrl</kbd> <kbd>K</kbd>) for when your hands are already on the keyboard.</p>
+            <p>One search across every playlist and the TV guide, and a command palette (<kbd>Ctrl</kbd> <kbd>K</kbd>) for when your hands are already on the keyboard.</p>
           </article>
           <article class="card card-theme">
             <svg class="ci" aria-hidden="true"><use href="#i-palette"/></svg>
@@ -253,7 +253,7 @@
         <div class="copy center">
           <p class="eyebrow" id="dlVersion">Latest version</p>
           <h2>Get AG Horizon.</h2>
-          <p>Free, for Windows, macOS, Linux and Android TV. On a computer it keeps itself up to date; on a TV it downloads the new version and Android asks before installing it.</p>
+          <p>Free, for Windows, macOS, Linux and Android TV. It keeps itself up to date; on a TV the update installs when you leave the app.</p>
         </div>
         <div class="platforms">
           <a class="platform" data-os="win" href="https://github.com/Andreas-Graesmo/AGHorizon/releases/latest">
@@ -263,8 +263,8 @@
           </a>
           <a class="platform" data-os="mac" href="https://github.com/Andreas-Graesmo/AGHorizon/releases/latest">
             <svg class="pi" aria-hidden="true"><use href="#i-apple"/></svg>
-            <b>macOS</b><span class="file">AG-Horizon-arm64.dmg</span>
-            <small><span class="which">Apple silicon (M1 and later).</span> The first time, macOS says it can’t check the app: open <em>System Settings › Privacy &amp; Security</em> and click <em>Open Anyway</em> (on macOS 14 and earlier, right-click the app and choose <em>Open</em>).</small>
+            <b>macOS</b><span class="file">AG-Horizon-universal.dmg</span>
+            <small><span class="which">Apple silicon and Intel Macs.</span> The first time, macOS says it can’t check the app: open <em>System Settings › Privacy &amp; Security</em> and click <em>Open Anyway</em> (on macOS 14 and earlier, right-click the app and choose <em>Open</em>).</small>
           </a>
           <a class="platform" data-os="linux" href="https://github.com/Andreas-Graesmo/AGHorizon/releases/latest">
             <svg class="pi" aria-hidden="true"><use href="#i-linux"/></svg>
@@ -311,7 +311,7 @@
         </details>
         <details>
           <summary>How many channels can I watch at once?</summary>
-          <p>Up to four in Multi view, but each picture uses one connection, and many providers allow only one or two. Mirroring the picture doesn’t need an extra connection.</p>
+          <p>Up to four in Multi view, but each picture uses one connection, and many providers allow only one or two (Multi view reminds you). Mirroring the picture doesn’t need an extra connection.</p>
         </details>
       </div>
     </section>
