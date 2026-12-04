@@ -42,8 +42,10 @@ window.addEventListener('drop', async (e) => {
 });
 
 go('dashboard', { push: false });
-// desktop app: the window is hidden until this first view has been drawn (after the next frame)
-requestAnimationFrame(() => setTimeout(tunerDesktop.ready));
+// desktop app: the window is hidden until this first view has been drawn (after the next frame). Not after the
+// reload that brings in an interface update (ui.js, uiUpdApplySoon): the window was hidden or minimised on purpose.
+const uiReloaded = (() => { try { const v = sessionStorage.getItem('agh.uiReload'); sessionStorage.removeItem('agh.uiReload'); return !!v; } catch { return false; } })();
+if (!uiReloaded || TV) requestAnimationFrame(() => setTimeout(tunerDesktop.ready));
 
 /* Reload every playlist when the app starts (last used one first), so lists, guide and status are fresh. */
 async function startupReload() {
@@ -69,5 +71,7 @@ async function startupReload() {
 }
 startupReload();
 initUpdates();
+// these pages started: an interface update that got this far is kept (server-rs/src/ui_update.rs)
+fetch('/api/ui/ok', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {});
 if (TV) tvInit(); else initDownloads();   // a TV has the remote instead (tv.js), and downloads nothing
 
