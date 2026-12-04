@@ -28,6 +28,9 @@ url = "2"
 percent-encoding = "2"
 gethostname = "0.5"
 base64 = "0.22"
+# interface updates (ui_update.rs): the package and its signature
+tar = { version = "0.4", default-features = false }
+minisign-verify = "0.3"
 
 [profile.release]
 codegen-units = 1
