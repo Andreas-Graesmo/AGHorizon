@@ -235,7 +235,7 @@ function fbGroup(hits) {
 // a short slot (a live match with its build-up takes at least 100 minutes; highlights and cut-down replays less); the
 // same match on again at another time (an airing marked live is the match, else the first one).
 // -> { main: rows, replays: rows } (rows from fbGroup)
-const FB_SAYS_REPLAY = / (lfc tv|lfctv|mutv|club tv|chelsea tv|barca tv|real madrid tv|bvb tv|inter tv|milan tv|juventus tv|replay|replays|re run|rerun|repeat|repeated|classic|classics|re live|relive|rewind|highlights|extended highlights|full match|match of the day|goals|delayed|archive|reprise|repris|opptak|sammendrag|hoydepunkter|hoydepunktene|hele kampen) /;
+const FB_SAYS_REPLAY = / (lfc tv|lfctv|mutv|club tv|chelsea tv|barca tv|real madrid tv|bvb tv|inter tv|milan tv|juventus tv|replay|replays|re run|rerun|repeat|repeated|classic|classics|re live|relive|rewind|highlights|extended highlights|full match|match of the day|goals|delayed|archive|reprise|repris|opptak|sammendrag|hoydepunkter|hoydepunktene|hele kampen|snimak|snimka|snimke|snimci|repriza|reprize|sazetak) /;
 const FB_SAYS_LIVE = / (live|direkte|live coverage|kick off|kickoff) /;
 const FB_LIVE_MIN = 100 * 60e3;
 function fbSplitReplays(rows) {
@@ -290,6 +290,9 @@ function fbTagRows(out) {
   return { main: out.main.map((r) => tagOf(r, true)), replays: out.replays.map((r) => tagOf(r, false)) };
 }
 
+// a row that is the match itself, live: not a match shown again, nor a programme about it (the "Live football"
+// row on the dashboard and "All live now" show only these)
+const fbIsLiveMatch = (r) => r.tag !== 'replay' && r.tag !== 'show';
 function fbSplitTeam(rows, team, fixtures = null, now = Date.now()) {
   const kickoffs = (fixtures || []).filter((f) => f.at > 0);
   if (kickoffs.length) return fbSplitByFixtures(rows, team, kickoffs, now);
@@ -388,4 +391,4 @@ function fbNextLast(fixtures, now) {
   return { next, last };
 }
 
-if (typeof module !== 'undefined') module.exports = { FB_TEAMS, FB_LEAGUES, fbNorm, fbDoc, fbMatches, fbMatchDoc, fbFindTeams, fbNewIndex, fbIndexAdd, fbSearchIndex, fbSearch, fbText, fbGroup, fbSplitReplays, fbSplitTeam, fbNextLast, fbEnglishText };
+if (typeof module !== 'undefined') module.exports = { FB_TEAMS, FB_LEAGUES, fbNorm, fbDoc, fbMatches, fbMatchDoc, fbFindTeams, fbNewIndex, fbIndexAdd, fbSearchIndex, fbSearch, fbText, fbGroup, fbSplitReplays, fbSplitTeam, fbIsLiveMatch, fbNextLast, fbEnglishText };

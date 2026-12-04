@@ -191,3 +191,30 @@ test('tags: a match on now that was played earlier stays among what is on now, t
   ]);
   assert.deepStrictEqual(s.replays.map((r) => [r.p[2], r.tag]), [['Real Madrid - Alavés', 'replay']]);
 });
+
+test('what is on now but is a replay or a show is not a live match (the dashboard\'s Live football row)', () => {
+  const { fbSplitTeam, fbIsLiveMatch } = require('../public/js/football-core');
+  const mu = FB_TEAMS.find((t) => t.id === 'man-utd');
+  const T = (s) => Date.parse(`2026-${s}:00Z`);
+  const row = (a, b, title, desc = '') => ({ p: [T(a), T(b), title, desc], chs: [{ name: title }] });
+  // Newcastle – Man Utd was on 2 December, Sporting – Man Utd on 26 November; it is 4 December, 23:20
+  const fixtures = [
+    { home: 'Newcastle United', away: 'Manchester United', league: 'English Premier League', at: T('12-02T20:15'), score: '1-1' },
+    { home: 'Sporting CP', away: 'Manchester United', league: 'UEFA Champions League', at: T('11-26T20:00'), score: '0-2' },
+    { home: 'Manchester United', away: 'Everton', league: 'English Premier League', at: T('12-04T23:00'), score: '' },
+  ];
+  const now = T('12-04T23:20');
+  const rows = [
+    row('12-04T23:00', '12-05T01:00', 'LIGA PRVAKA: SPORTING - MANCHESTER UNITED, nogomet'),
+    row('12-04T23:00', '12-05T01:00', 'ENGLESKA LIGA: Newcastle - Manchester United, snimak 02.12., fudbal'),
+    row('12-04T23:15', '12-04T23:45', 'Newcastle United vs Manchester United - English Premier League 2026/2027 - Week 13'),
+    row('12-04T22:55', '12-05T01:00', 'Premier League: Manchester United v Everton'),   // the match itself, at its kick-off
+  ];
+  const s = fbSplitTeam(rows, mu, fixtures, now);
+  const live = s.main.filter((x) => x.p[0] <= now && x.p[1] > now && fbIsLiveMatch(x));
+  assert.deepStrictEqual(live.map((x) => x.p[2]), ['Premier League: Manchester United v Everton']);
+  // without the fixtures, the guide alone: the one that says it is a recording is not live either
+  const g = fbSplitTeam(rows.slice(0, 3), mu, null, now);
+  assert.ok(!g.main.filter(fbIsLiveMatch).some((x) => /snimak/.test(x.p[2])));
+});
+

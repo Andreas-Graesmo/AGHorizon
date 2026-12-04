@@ -119,7 +119,7 @@ const fbRowKey = (r) => `${r.p[0]}|${r.p[2]}`;
 const fbKickoff = (r) => fbWhen(r.fx && r.fx.at ? r.fx.at : r.p[0]);
 
 function fbRow(r, now, replay = false) {
-  const live = r.p[0] <= now && !replay && r.tag !== 'replay' && r.tag !== 'show';
+  const live = r.p[0] <= now && !replay && fbIsLiveMatch(r);
   const onNow = r.p[0] <= now && r.p[1] > now;
   const open = fb.open.has(fbRowKey(r));
   // a match from the fixture list: its English name and competition, and an English description if a channel has one
@@ -309,7 +309,7 @@ function fbLiveRows(teams) {
   for (const t of teams) {
     const r = fbSearchIndex((doc) => fbMatchDoc(t, doc), index, now);
     const fx = fbFixtures(t);
-    const live = fbSplitTeam(fbGroup(r.now), t, fx ? [...fx.next, ...fx.last] : null).main.filter((x) => x.p[0] <= now && x.p[1] > now);
+    const live = fbSplitTeam(fbGroup(r.now), t, fx ? [...fx.next, ...fx.last] : null).main.filter((x) => x.p[0] <= now && x.p[1] > now && fbIsLiveMatch(x));   // on now, and the match itself: not a replay or a show
     for (const m of live) if (!out.some((o) => o.p === m.p || o.chs.some((c) => m.chs.includes(c)))) out.push({ ...m, team: t });
   }
   return out;
