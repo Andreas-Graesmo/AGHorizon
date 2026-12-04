@@ -1,0 +1,32 @@
+# One-off (removed afterwards): an installed 3.2.1-beta.0 on Windows, and 3.2.1-beta.1's interface update
+name: Interface update check (one-off)
+on:
+  push:
+    branches: [test]
+    paths: ['.github/workflows/ui-check-once.yml', '.github/ui-check/**']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      - name: Install beta.0
+        shell: pwsh
+        run: |
+          gh release download v3.2.1-beta.0 -p 'AG-Horizon-Setup-*.exe' -D $env:RUNNER_TEMP
+          $f = Get-ChildItem "$env:RUNNER_TEMP\AG-Horizon-Setup-*.exe" | Select-Object -First 1
+          Start-Process -FilePath $f.FullName -ArgumentList '/S' -Wait
+          Get-ChildItem "$env:LOCALAPPDATA\AG Horizon"
+      - name: Playwright
+        shell: bash
+        run: cd .github/ui-check && npm init -y > /dev/null && npm install --no-audit --no-fund playwright@1.57.0
+      - name: Start it twice
+        shell: bash
+        run: node .github/ui-check/run.js
