@@ -546,12 +546,7 @@ fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
 
     #[cfg(windows)]
     {
-        let mut args = BROWSER_ARGS.to_string();
-        // tests drive the page through the Chrome DevTools Protocol (e2e/tauri-windows.js)
-        if let Ok(p) = std::env::var("AGH_DEVTOOLS_PORT") {
-            args.push_str(&format!(" --remote-debugging-port={p}"));
-        }
-        builder = builder.additional_browser_args(&args);
+        builder = builder.additional_browser_args(&browser_args());
     }
 
     let window = builder.build()?;
@@ -583,10 +578,23 @@ fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
 // Like Discord's: a small window at once, while the server starts and the page looks for an update (ui.js
 // updStartup), with that update's progress. The main window shows when the page says it is ready ("done"), or
 // when Later is pressed in this one. loading/splash.html, built into the app.
+// Every window's WebView2 shares one browser process (the same data folder), and it must be started with the same
+// arguments each time: a window with others fails to open (0x8007139F). The start-up window, the first, sets them.
+#[cfg(windows)]
+fn browser_args() -> String {
+    let mut args = BROWSER_ARGS.to_string();
+    // tests drive the page through the Chrome DevTools Protocol (e2e/tauri-windows.js)
+    if let Ok(p) = std::env::var("AGH_DEVTOOLS_PORT") {
+        args.push_str(&format!(" --remote-debugging-port={p}"));
+    }
+    args
+}
+
 static SPLASH_DRIVEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn open_splash(app: &AppHandle) {
-    let built = WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("splash.html".into()))
+    #[allow(unused_mut)]
+    let mut builder = WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("splash.html".into()))
         .title("AG Horizon")
         .inner_size(300.0, 340.0)
         .resizable(false)
@@ -595,9 +603,12 @@ fn open_splash(app: &AppHandle) {
         .shadow(true)
         .center()
         .focused(true)
-        .background_color(tauri::window::Color(0x18, 0x19, 0x1c, 0xff))
-        .build();
-    if let Err(e) = built {
+        .background_color(tauri::window::Color(0x18, 0x19, 0x1c, 0xff));
+    #[cfg(windows)]
+    {
+        builder = builder.additional_browser_args(&browser_args());
+    }
+    if let Err(e) = builder.build() {
         eprintln!("the start-up window could not be opened: {e}");
     }
 }
