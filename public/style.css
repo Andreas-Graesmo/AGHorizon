@@ -481,6 +481,11 @@ html.tv .cat-pick-all .pill-btn { font-size: 15px; }
 /* ── the player ───────────────────────────────────── */
 .player { position: fixed; z-index: 30; background: #000; overflow: hidden; --pc: #fff; }
 .player video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+/* Windows can show a playing video on a hardware plane of its own, over the page: on a portrait (rotated) screen it
+   covered the player's controls, which could be clicked but not seen (owner's 1440x2560 screen). A video that isn't
+   fully opaque is never put there, so it is drawn with the page, under the controls. The WebView2 switch that should
+   do the same (--disable-direct-composition-video-overlays) did not help. */
+html.win-shell video { opacity: .99; }
 .player.mini { z-index: 60; border-radius: 12px; box-shadow: 0 14px 44px rgba(0, 0, 0, .6); border: 1px solid var(--line); }
 .player.fs { border-radius: 0; border: 0; }
 .player:not(.ctl-on):not(.paused) { cursor: none; }

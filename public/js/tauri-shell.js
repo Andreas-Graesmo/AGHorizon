@@ -15,6 +15,8 @@
   const invoke = T.core.invoke;
   const win = () => T.window.getCurrentWindow();
   const platform = /Windows/.test(navigator.userAgent) ? 'win32' : /Mac/.test(navigator.userAgent) ? 'darwin' : 'linux';
+  // style.css: video on Windows (html.win-shell video)
+  if (platform === 'win32') document.documentElement.classList.add('win-shell');
   const dl = (op) => (...args) => invoke('downloads', { op, args });
   const sy = (op) => (...args) => invoke('sync', { op, args });
   const up = (op, ...args) => invoke('updater', { op, args });
