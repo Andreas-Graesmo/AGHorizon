@@ -2,8 +2,8 @@
 /* AG Horizon – playlist workspace: Live TV (categories, channel grid / list, timeline guide, guide grid), Movies / Series (posters, detail pages). */
 
 const ws = {
-  pid: null, mode: 'live', items: [], loading: false, errors: [], token: 0,
-  q: '', cat: '*', catQ: '', vq: '',
+  pid: null, mode: 'live', all: [], items: [], loading: false, errors: [], token: 0,
+  q: '', cat: '*', catQ: '', vq: '', catEdit: false,   // all: everything loaded; items: without the hidden categories
   lv: 'channels', side: LS.get('tuner.side', true), lists: true, tl: LS.get('tuner.tl', true), day: 0, wide: LS.get('tuner.tlWide', false),
   az: LS.get('tuner.liveAz', false), compact: LS.get('tuner.compact', false),
   sort: LS.get('tuner.sort', 'added'), refine: { rating: 0, year: 0, fav: false },
@@ -16,7 +16,7 @@ const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: tr
 
 /* ───────────────────────────── opening & loading ───────────────────────────── */
 function resetWsView() {
-  Object.assign(ws, { q: '', vq: '', cat: '*', catQ: '', detail: null, refine: { rating: 0, year: 0, fav: false }, lists: true, day: 0 });
+  Object.assign(ws, { q: '', vq: '', cat: '*', catQ: '', catEdit: false, detail: null, refine: { rating: 0, year: 0, fav: false }, lists: true, day: 0 });
   $('#liveCatSearch').value = ''; $('#catSearch').value = '';
   $('#liveCatSearchBox').hidden = true; $('#vodCatSearchBox').hidden = true;
 }
@@ -25,7 +25,7 @@ async function openWorkspace(pid, mode, opts = {}) {
   if (!p) { toast('That playlist no longer exists.', 'err'); return; }
   LS.set('tuner.lastPid', pid);
   ws.offline = false;   // set by dlOpen when only the saved copy of a download can be shown
-  if (ws.pid !== pid) { Object.assign(ws, { pid, items: [], errors: [], mode: 'live', lv: 'channels' }); resetWsView(); }
+  if (ws.pid !== pid) { Object.assign(ws, { pid, all: [], items: [], errors: [], mode: 'live', lv: 'channels' }); resetWsView(); }
   if (mode) {
     const m = mode === 'guide' ? 'live' : mode;
     if (m !== ws.mode) resetWsView();
@@ -44,7 +44,7 @@ async function loadWs({ force = false } = {}) {
   ws.errors = [];
   ws.loading = true;
   if (force) delete state.epg[p.id];
-  ws.items = [];
+  ws.all = ws.items = [];
   renderWsChrome();
   renderWsBody();
   let items = [], errors = [];
@@ -54,7 +54,8 @@ async function loadWs({ force = false } = {}) {
     errors = [e.message];
   }
   if (token !== ws.token) return;   // superseded: a newer load owns ws.items now
-  ws.items = items;
+  ws.all = items;
+  ws.items = shownOnly(items);
   ws.errors = errors;
   ws.loading = false;
   if (!['*', '*fav'].includes(ws.cat) && !ws.items.some((c) => c.group === ws.cat)) ws.cat = '*';
@@ -157,9 +158,20 @@ function groupCounts(items) {
 function catItemHtml(key, label, n) {
   return `<button class="cat${ws.cat === key ? ' on' : ''}" data-cat="${esc(key)}" title="${esc(label)}"><span class="name">${esc(label)}</span><span class="count">${n.toLocaleString()}</span></button>`;
 }
+// Choosing categories (the sliders button): every category with a tick; one without is hidden, with what's in it
+function catPickHtml(key, label, n, shown) {
+  return `<button class="cat pick${shown ? ' shown' : ''}" data-pick="${esc(key)}" role="checkbox" aria-checked="${shown}" title="${esc(label)}"><svg class="ic tick"><use href="#i-check"/></svg><span class="name">${esc(label)}</span><span class="count">${n.toLocaleString()}</span></button>`;
+}
 function catsHtml() {
-  const counts = groupCounts(ws.items);
   const q = ws.catQ.trim().toLowerCase();
+  if (ws.catEdit) {
+    const hidden = catsHidden(ws.pid, ws.mode);
+    let html = `<p class="cat-note">Untick a category to hide it, and what's in it, everywhere in the app.</p>`
+      + `<div class="cat-pick-all"><button class="pill-btn" data-pick="*all">Show all</button><button class="pill-btn" data-pick="*none">Hide all</button><button class="pill-btn on" data-pick="*done">Done</button></div>`;
+    for (const [g, n] of groupCounts(ws.all)) if (!q || g.toLowerCase().includes(q)) html += catPickHtml(g, g, n, !hidden.has(g));
+    return html;
+  }
+  const counts = groupCounts(ws.items);
   // first, everything and your favorites from it (before, only clicking the chosen category again went back to all)
   let html = '';
   if (!q) {
@@ -169,7 +181,7 @@ function catsHtml() {
   for (const [g, n] of counts) if (!q || g.toLowerCase().includes(q)) html += catItemHtml(g, g, n);
   return html;
 }
-function renderLiveCats() { const el = $('#liveCatList'); el.innerHTML = catsHtml(); el.classList.toggle('compact', ws.compact); }
+function renderLiveCats() { const el = $('#liveCatList'); el.innerHTML = catsHtml(); el.classList.toggle('compact', ws.compact); el.classList.toggle('editing', ws.catEdit); $('#liveCatReset').classList.toggle('on', ws.catEdit || catsHidden(ws.pid, 'live').size > 0); }
 function wireCats(prefix, listId, onPick) {
   const box = $(`#${prefix}CatSearchBox`);
   const inp = prefix === 'live' ? $('#liveCatSearch') : $('#catSearch');
@@ -177,8 +189,32 @@ function wireCats(prefix, listId, onPick) {
   $(`#${prefix}CatClear`).addEventListener('click', () => { inp.value = ''; ws.catQ = ''; inp.focus(); onPick(true); });
   inp.addEventListener('input', () => { ws.catQ = inp.value; onPick(true); });
   $(`#${prefix}CatCompact`).addEventListener('click', () => { ws.compact = !ws.compact; LS.set('tuner.compact', ws.compact); $(`#${prefix}CatCompact`).classList.toggle('on', ws.compact); $('#liveCatList').classList.toggle('compact', ws.compact); $('#catList').classList.toggle('compact', ws.compact); });
-  $(`#${prefix}CatReset`).addEventListener('click', () => { ws.catQ = ''; inp.value = ''; ws.cat = '*'; box.hidden = true; $(`#${prefix}CatSearchBtn`).classList.remove('on'); onPick(false); });
-  $(`#${listId}`).addEventListener('click', (e) => { const b = e.target.closest('[data-cat]'); if (!b) return; ws.cat = (ws.cat === b.dataset.cat && ws.cat !== '*') ? '*' : b.dataset.cat; ws.lists = true; onPick(false); });
+  const list = $(`#${listId}`);
+  // keeps the remote's focus on the same row when the list is drawn again
+  const redraw = (key) => { onPick(false); const b = key && [...list.querySelectorAll('[data-pick]')].find((x) => x.dataset.pick === key); if (b && TV) b.focus(); };
+  $(`#${prefix}CatReset`).addEventListener('click', () => {
+    ws.catEdit = !ws.catEdit;
+    ws.catQ = ''; inp.value = ''; box.hidden = true; $(`#${prefix}CatSearchBtn`).classList.remove('on');
+    redraw(ws.catEdit ? '*done' : '');
+    if (!ws.catEdit && TV) $(`#${prefix}CatReset`).focus();
+  });
+  list.addEventListener('click', (e) => {
+    const p = e.target.closest('[data-pick]');
+    if (p) {
+      const k = p.dataset.pick;
+      if (k === '*done') { ws.catEdit = false; redraw(''); if (TV) $(`#${prefix}CatReset`).focus(); return; }
+      const all = [...groupCounts(ws.all).keys()];
+      const hidden = new Set(catsHidden(ws.pid, ws.mode));
+      if (k === '*all') hidden.clear();
+      else if (k === '*none') all.forEach((g) => hidden.add(g));
+      else if (hidden.has(k)) hidden.delete(k); else hidden.add(k);
+      setCatsHidden(ws.pid, ws.mode, [...hidden]);
+      ws.items = shownOnly(ws.all);
+      if (hidden.has(ws.cat)) ws.cat = '*';
+      redraw(k);
+      return;
+    }
+    const b = e.target.closest('[data-cat]'); if (!b) return; ws.cat = (ws.cat === b.dataset.cat && ws.cat !== '*') ? '*' : b.dataset.cat; ws.lists = true; onPick(false); });
 }
 wireCats('live', 'liveCatList', (catsOnly) => { if (catsOnly) renderLiveCats(); else { ws.q = ''; syncTopSearch(); $('#topInput').value = ''; renderLive(); } });
 
@@ -646,6 +682,8 @@ function renderCats() {
   const el = $('#catList');
   el.innerHTML = catsHtml();
   el.classList.toggle('compact', ws.compact);
+  el.classList.toggle('editing', ws.catEdit);
+  $('#vodCatReset').classList.toggle('on', ws.catEdit || catsHidden(ws.pid, ws.mode).size > 0);
   $('#vodCatCompact').classList.toggle('on', ws.compact);
   $('#vodCatsTitle').textContent = 'Categories';
 }
