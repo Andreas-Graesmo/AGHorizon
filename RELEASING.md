@@ -91,7 +91,7 @@ When the test version is good, merge `test` into `main` (a pull request), and on
 - On Windows the installer first waits (up to 8 s) for the app to finish closing (`src-tauri/windows/installer-hooks.nsh`), so an update started from inside the app doesn't stop with "Failed to kill AG Horizon".
 - If one is newer it shows "Version X is available" → **Download update** (progress bar) → **Restart and install**. A downloaded update also installs by itself the next time the app is closed.
 - Their playlists, favorites and history are kept; they live in the user data folder, not in the installation.
-- **Interface updates.** When a release changed only the pages (`public/`), an app that is one version behind doesn't get the installer at all: it takes `AG-Horizon-UI-<version>.tar.gz` (about 0.5 MB), checks its signature, and uses it once the window is hidden and nothing plays, or the next time it starts. No installer window, no download button, and on a TV no "Update?" from Android. About shows e.g. "v3.2.1 (app 3.2.0)". See section 9.
+- **Interface updates.** When a release changed only the pages (`public/`), an app that is one version behind doesn't get the installer at all: it takes `AG-Horizon-UI-<version>.tar.gz` (about 0.5 MB), checks its signature, and uses it once the window is hidden and nothing plays, or the next time it starts. No installer window, no download button, and on a TV no "Update?" from Android. About shows the newer version. See section 9.
 
 ## 6. Things to know
 
