@@ -1376,7 +1376,7 @@ function renderSettings() {
       ${TV ? `<section class="set-card">${subLookRows()}</section>` : subSettingsCard()}`)}
     ${TV ? '' : pane('Downloads', 'i-download', 'Where downloads are saved, and when they run.', dlSettingsCard())}
     ${pane('Sync', 'i-cloud', 'The same history, progress and favorites on all your computers.', syncSettingsCard())}
-    ${pane('About & updates', 'i-info', 'Your version, and what is new. Small updates install by themselves.', updatesCard() + tmdbCredit() + ffmpegCredit())}
+    ${pane('About & updates', 'i-info', 'Your version, and what is new. Updates are checked for each time the app starts.', updatesCard() + tmdbCredit() + ffmpegCredit())}
     <p class="muted center">AG Horizon · use only with services you’re entitled to watch.</p></div></div>`;
   showSettingsPane();
 }
