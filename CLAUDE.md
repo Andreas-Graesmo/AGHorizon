@@ -10,6 +10,14 @@
 - Use `gh api` (REST).
 
 ## Releases
+- Before tagging, decide whether the release is a major, minor or patch bump (semantic versioning, major.minor.patch),
+  from what changed since the last stable release, and say why:
+  - major: something users relied on is removed or works in an incompatible way (playlists, settings or sync data that
+    no longer carry over, a platform dropped);
+  - minor: new features or screens;
+  - patch: only fixes and small polish.
+  Betas carry the version they lead up to (e.g. 3.3.0-beta.1). If the betas were numbered for a smaller bump than the
+  changes deserve, say so before tagging the stable version.
 - Stable versions are tagged from `main` only, betas from `test` only, through the Tag a release workflow (RELEASING.md).
 - Release a beta only when CI is green.
 - Stable releases stay drafts until the owner publishes them.
