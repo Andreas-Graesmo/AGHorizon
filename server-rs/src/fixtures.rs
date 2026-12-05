@@ -18,8 +18,15 @@ static MATCHES: LazyLock<Mutex<HashMap<String, (Value, Instant)>>> = LazyLock::n
 /// tests' shorter wait.
 const PER_MIN: usize = 25;
 static SENT: LazyLock<tokio::sync::Mutex<std::collections::VecDeque<Instant>>> = LazyLock::new(|| tokio::sync::Mutex::new(std::collections::VecDeque::new()));
+/// After a "too many": nothing goes out until then (its Retry-After, else a pause), so the requests waiting don't keep
+/// hitting the limit and keep it shut
+static QUIET_UNTIL: LazyLock<Mutex<Option<Instant>>> = LazyLock::new(|| Mutex::new(None));
 async fn turn() {
     let mut sent = SENT.lock().await;   // held while waiting: the others queue behind it
+    let quiet = *QUIET_UNTIL.lock().unwrap();
+    if let Some(wait) = quiet.and_then(|t| t.checked_duration_since(Instant::now())) {
+        tokio::time::sleep(wait).await;
+    }
     loop {
         while sent.front().is_some_and(|t| t.elapsed() >= Duration::from_secs(60)) {
             sent.pop_front();
@@ -40,10 +47,19 @@ async fn get(base: &str, key: &str, path: &str) -> ApiResult<Value> {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
         let r = send_req(client().get(format!("{base}/{}/{path}", encode_uri_component(key))), Duration::from_secs(15)).await?;
         let status = r.status().as_u16();
+        if status == 429 {
+            // quiet for as long as it asks (at most a minute), else a few seconds, longer each time
+            let asked = r.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
+            let pause = asked.map(|s| Duration::from_secs(s.min(60))).unwrap_or(Duration::from_millis(retry_ms * (attempt + 1)));
+            let until = Instant::now() + pause;
+            let mut q = QUIET_UNTIL.lock().unwrap();
+            if q.is_none_or(|t| t < until) {
+                *q = Some(until);
+            }
+        }
         if status == 429 && attempt < 2 {
             attempt += 1;
-            tokio::time::sleep(Duration::from_millis(retry_ms * attempt)).await;
-            continue;
+            continue;   // turn() waits out the pause
         }
         if status == 429 {
             return Err(ApiError::new(503, "TheSportsDB is busy (too many requests): try again in a minute"));
@@ -118,15 +134,23 @@ pub async fn handle_fixtures(base: &str, key: &str, q: &Query) -> ApiResult<Resp
             v
         }
     };
-    let cached = MATCHES.lock().unwrap().get(&id).filter(|m| m.1.elapsed() < Duration::from_secs(6 * 3600)).map(|m| m.0.clone());
-    let m = match cached {
-        Some(m) => m,
-        None => {
+    let saved = MATCHES.lock().unwrap().get(&id).cloned();
+    let m = match saved {
+        Some((m, at)) if at.elapsed() < Duration::from_secs(6 * 3600) => m,
+        _ => {
             let (np, lp) = (format!("eventsnext.php?id={id}"), format!("eventslast.php?id={id}"));
-            let (next, last) = tokio::try_join!(get(base, key, &np), get(base, key, &lp))?;
-            let m = json!({ "next": list(&next, "events"), "last": list(&last, "results") });
-            MATCHES.lock().unwrap().insert(id.clone(), (m.clone(), Instant::now()));
-            m
+            match tokio::try_join!(get(base, key, &np), get(base, key, &lp)) {
+                Ok((next, last)) => {
+                    let m = json!({ "next": list(&next, "events"), "last": list(&last, "results") });
+                    MATCHES.lock().unwrap().insert(id.clone(), (m.clone(), Instant::now()));
+                    m
+                }
+                // TheSportsDB busy or away: the matches it gave last time, rather than none
+                Err(e) => match saved {
+                    Some((m, _)) => m,
+                    None => return Err(e),
+                },
+            }
         }
     };
     Ok(send_json(200, &json!({ "id": id, "name": tname, "next": m["next"], "last": m["last"] })))
@@ -145,12 +169,15 @@ pub async fn handle_schedule(base: &str, key: &str, q: &Query) -> ApiResult<Resp
         return Err(ApiError::new(400, "Invalid day"));
     }
     let ck = format!("{league}|{day}");
-    if let Some((_, v, at, ttl)) = DAYS.lock().unwrap().iter().find(|(k, ..)| *k == ck) {
-        if at.elapsed() < *ttl {
-            return Ok(send_json(200, v));
-        }
+    let saved = DAYS.lock().unwrap().iter().find(|(k, ..)| *k == ck).map(|(_, v, at, ttl)| (v.clone(), at.elapsed() < *ttl));
+    if let Some((v, true)) = &saved {
+        return Ok(send_json(200, v));
     }
-    let j = get(base, key, &format!("eventsday.php?d={day}&l={league}")).await?;
+    let j = match get(base, key, &format!("eventsday.php?d={day}&l={league}")).await {
+        Ok(j) => j,
+        // TheSportsDB busy or away: that day as it was last time, rather than nothing
+        Err(e) => return saved.map(|(v, _)| send_json(200, &v)).ok_or(e),
+    };
     let start = crate::epg::date_utc(day[0..4].parse().unwrap_or(0), day[5..7].parse::<i64>().unwrap_or(1) - 1, day[8..10].parse().unwrap_or(1), 0, 0, 0);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0);
     let ttl = if start + 2.0 * 86_400_000.0 < now { Duration::from_secs(86_400) } else { Duration::from_secs(3600) };
