@@ -109,17 +109,18 @@ fn main() {
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
-                .with_denylist(&["pip", "mirror"])
+                .with_denylist(&["pip", "mirror", "splash"])
                 .build(),
         )
         .manage(Server(Mutex::new(None)))
         .manage(Rpc::default())
         .manage(updater::Updater::default())
         .manage(KeepAwake::default())
-        .invoke_handler(tauri::generate_handler![downloads, sync, popups, keep_awake, updater::updater])
+        .invoke_handler(tauri::generate_handler![downloads, sync, popups, keep_awake, splash, updater::updater])
         .setup(|app| {
             updater::init(app.handle());
             updater::auto_for_tests(app.handle());
+            open_splash(app.handle());
             start_server(app.handle().clone())?;
             Ok(())
         })
@@ -475,6 +476,9 @@ fn fail(app: &AppHandle, message: &str) {
         return;
     }
     eprintln!("AG Horizon could not start: {message}");
+    if let Some(w) = app.get_webview_window("splash") {
+        let _ = w.destroy();
+    }
     if std::env::var("AGH_NO_DIALOG").is_err() {
         app.dialog()
             .message(message)
@@ -542,31 +546,102 @@ fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
 
     #[cfg(windows)]
     {
-        let mut args = BROWSER_ARGS.to_string();
-        // tests drive the page through the Chrome DevTools Protocol (e2e/tauri-windows.js)
-        if let Ok(p) = std::env::var("AGH_DEVTOOLS_PORT") {
-            args.push_str(&format!(" --remote-debugging-port={p}"));
-        }
-        builder = builder.additional_browser_args(&args);
+        builder = builder.additional_browser_args(&browser_args());
     }
 
     let window = builder.build()?;
-    // closing the app window takes picture-in-picture and the mirror with it 
+    // closing the app window takes picture-in-picture, the mirror and the start-up window (closed early) with it
     let a = app.clone();
     window.on_window_event(move |e| {
         if let WindowEvent::Destroyed = e {
-            for label in ["pip", "mirror"] {
+            for label in ["pip", "mirror", "splash"] {
                 if let Some(w) = a.get_webview_window(label) {
                     let _ = w.destroy();
                 }
             }
         }
     });
+    // the page shows it (splash "done") once drawn, or after its update check; if it never says anything, after 8 s
+    let a = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio_sleep(Duration::from_secs(5)).await;
-        let _ = window.show();
+        tokio_sleep(Duration::from_secs(8)).await;
+        if !SPLASH_DRIVEN.load(Ordering::SeqCst) {
+            splash_done(&a);
+        }
+        let _ = window; // kept until then
     });
     Ok(())
+}
+
+/* ───────────────────────── the start-up window ───────────────────────── */
+
+// Like Discord's: a small window at once, while the server starts and the page looks for an update (ui.js
+// updStartup), with that update's progress. The main window shows when the page says it is ready ("done"), or
+// when Later is pressed in this one. loading/splash.html, built into the app.
+// Every window's WebView2 shares one browser process (the same data folder), and it must be started with the same
+// arguments each time: a window with others fails to open (0x8007139F). The start-up window, the first, sets them.
+#[cfg(windows)]
+fn browser_args() -> String {
+    let mut args = BROWSER_ARGS.to_string();
+    // tests drive the page through the Chrome DevTools Protocol (e2e/tauri-windows.js)
+    if let Ok(p) = std::env::var("AGH_DEVTOOLS_PORT") {
+        args.push_str(&format!(" --remote-debugging-port={p}"));
+    }
+    args
+}
+
+static SPLASH_DRIVEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn open_splash(app: &AppHandle) {
+    #[allow(unused_mut)]
+    let mut builder = WebviewWindowBuilder::new(app, "splash", WebviewUrl::App("splash.html".into()))
+        .title("AG Horizon")
+        .inner_size(300.0, 340.0)
+        .resizable(false)
+        .maximizable(false)
+        .decorations(false)
+        .shadow(true)
+        .center()
+        .focused(true)
+        .background_color(tauri::window::Color(0x18, 0x19, 0x1c, 0xff));
+    #[cfg(windows)]
+    {
+        builder = builder.additional_browser_args(&browser_args());
+    }
+    if let Err(e) = builder.build() {
+        eprintln!("the start-up window could not be opened: {e}");
+    }
+}
+
+fn splash_done(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    if let Some(w) = app.get_webview_window("splash") {
+        let _ = w.destroy();
+    }
+}
+
+// say: what the page is doing ({ text, sub, pct, later, accent }); done: the app is ready (from the page);
+// later: from the start-up window's button: the app starts, and the page is told (the update goes on in the background)
+#[tauri::command]
+fn splash(app: AppHandle, op: String, state: Option<Value>) -> Result<(), String> {
+    match op.as_str() {
+        "say" => {
+            SPLASH_DRIVEN.store(true, Ordering::SeqCst);
+            tauri::Emitter::emit_to(&app, "splash", "splash:say", state.unwrap_or(Value::Null)).map_err(|e| e.to_string())
+        }
+        "done" => {
+            splash_done(&app);
+            Ok(())
+        }
+        "later" => {
+            splash_done(&app);
+            tauri::Emitter::emit_to(&app, "main", "splash:later", Value::Null).map_err(|e| e.to_string())
+        }
+        _ => Err(format!("unknown splash operation {op}")),
+    }
 }
 
 /* ───────────────────────── picture-in-picture and the mirror window ───────────────────────── */

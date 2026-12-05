@@ -40,7 +40,7 @@ function load({ tauri = true, existing = null, tv = false } = {}) {
 const plain = (x) => JSON.parse(JSON.stringify(x));   // values made in the vm's realm have its prototypes
 const shape = (obj) => Object.keys(obj).sort().map((k) => (obj[k] && typeof obj[k] === 'object' ? `${k}{${shape(obj[k])}}` : k)).join(',');
 const MEMBERS = 'appInfo,displays,downloads{add,adopt,chooseFolder,list,onChange,openFolder,orphans,pause,remove,reorder,resume,reveal,setOption,setWatching},'
-  + 'focusWindow,ready,sync{chooseFolder,folderList,folderPut,folderRemove,getCode,info,setCode},titleBar,'
+  + 'focusWindow,ready,splash{onLater,say},sync{chooseFolder,folderList,folderPut,folderRemove,getCode,info,setCode},titleBar,'
   + 'updater{check,download,install,notes,onStatus,openReleases,setChannel,status}';
 
 test('the members the pages use', () => {

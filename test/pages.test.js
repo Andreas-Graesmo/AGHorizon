@@ -32,7 +32,7 @@ test('workspace: a list that arrives after the user moved on does not replace th
     state: { epg: {}, epgState: {} },
     wsPlaylist: () => ({ id: 'p1' }),
     loadItems: (p, mode) => { const d = deferred(); loads.push({ mode, d }); return d.promise; },
-    renderWsChrome() {}, renderWsBody() {}, loadEpg() {},
+    renderWsChrome() {}, renderWsBody() {}, loadEpg() {}, shownOnly: (l) => l,
   });
   const { ws } = ctx;
   // Movies is opened (a big list, slow), then Live TV before it arrives
@@ -206,4 +206,29 @@ test('every page script parses', () => {
   const files = dirs.flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.js')).map((f) => path.join(d, f)));
   assert.ok(files.length > 5);
   for (const f of files) assert.doesNotThrow(() => new vm.Script(fs.readFileSync(f, 'utf8'), { filename: f }), f);
+});
+
+test('hidden categories: what is in them is left out, per playlist and section; episodes stay', () => {
+  const store = {};
+  const core = source('core.js');
+  const block = core.slice(core.indexOf('const HIDDEN_CATS'), core.indexOf('\n', core.indexOf('const shownOnly')));
+  const ctx = run(piece('core.js', 'const modeOf =') + '\n' + block
+    + '\nthis.api = { setCatsHidden, shownOnly, ver: () => hiddenVer };', {
+    LS: { get: (k, d) => (k in store ? store[k] : d), set: (k, v) => { store[k] = v; } },
+  });
+  const { api } = ctx;
+  const items = [
+    { uid: 'a', pid: 'p1', group: 'News' }, { uid: 'b', pid: 'p1', group: 'Sport' },
+    { uid: 'c', pid: 'p1', kind: 'movie', group: 'News' }, { uid: 'd', pid: 'p2', group: 'News' },
+    { uid: 'e', pid: 'p1', kind: 'episode', group: 'News' },
+  ];
+  assert.strictEqual(api.shownOnly(items), items, 'nothing hidden: the same list');
+  api.setCatsHidden('p1', 'live', ['News']);
+  assert.deepStrictEqual(plain(api.shownOnly(items)).map((x) => x.uid), ['b', 'c', 'd', 'e']);
+  assert.deepStrictEqual(plain(store['tuner.hiddenCats']), { 'p1:live': ['News'] });
+  const v = api.ver();
+  api.setCatsHidden('p1', 'live', []);
+  assert.ok(api.ver() > v);
+  assert.deepStrictEqual(plain(store['tuner.hiddenCats']), {});
+  assert.strictEqual(api.shownOnly(items).length, 5);
 });

@@ -289,6 +289,18 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .cat.on { background: var(--sel); border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--accent); }
 .cat.on .count { color: var(--accent); }
 .cat-list.compact .cat { min-height: 24px; padding-top: 3px; padding-bottom: 3px; font-size: 12.5px; }
+/* choosing which categories show (the sliders button) */
+.cat-note { margin: 4px 4px 8px; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.cat-pick-all { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 4px 8px; }
+.cat-pick-all .pill-btn { font-size: 12px; }
+.cat.pick { color: var(--muted); }
+.cat.pick .name { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.cat.pick .tick { opacity: .35; }
+.cat.pick.shown { color: var(--text); }
+.cat.pick.shown .name { text-decoration: none; }
+.cat.pick.shown .tick { opacity: 1; color: var(--accent); }
+html.tv .cat-note { font-size: 15px; }
+html.tv .cat-pick-all .pill-btn { font-size: 15px; }
 
 .grid-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 .grid-head { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 46px; flex: none; background: var(--head); border-bottom: 1px solid var(--line); }
@@ -469,6 +481,11 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 /* ── the player ───────────────────────────────────── */
 .player { position: fixed; z-index: 30; background: #000; overflow: hidden; --pc: #fff; }
 .player video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+/* Windows can show a playing video on a hardware plane of its own, over the page: on a portrait (rotated) screen it
+   covered the player's controls, which could be clicked but not seen (owner's 1440x2560 screen). A video that isn't
+   fully opaque is never put there, so it is drawn with the page, under the controls. The WebView2 switch that should
+   do the same (--disable-direct-composition-video-overlays) did not help. */
+html.win-shell video { opacity: .99; }
 .player.mini { z-index: 60; border-radius: 12px; box-shadow: 0 14px 44px rgba(0, 0, 0, .6); border: 1px solid var(--line); }
 .player.fs { border-radius: 0; border: 0; }
 .player:not(.ctl-on):not(.paused) { cursor: none; }
@@ -584,6 +601,23 @@ html[data-route="multiview"] #toasts { top: 56px; bottom: auto; left: auto; righ
 /* "Settings › Playback" inside a sentence: reads as part of it, opens that page */
 .set-open { padding: 0; font: inherit; color: inherit; text-decoration: underline; }
 .toast.out { opacity: 0; transform: translateY(8px); }
+.upd-toast { display: flex; align-items: center; gap: 14px; padding: 8px 10px 8px 18px; }   /* "AG Horizon was updated to …" (ui.js, updSaySince) */
+/* the start-up screen (ui.js, updStartup): checking for an update, like Discord's. It lets clicks and keys through
+   (only Later takes them), so nothing waits on it but the eye. */
+#bootSplash { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; background: var(--bg); pointer-events: none; transition: opacity .3s; }
+#bootSplash.out { opacity: 0; }
+.bs-card { display: grid; justify-items: center; gap: 14px; width: min(300px, 80vw); }
+.bs-logo { width: 84px; height: 84px; color: var(--accent); animation: bs-pulse 1.6s ease-in-out infinite; }
+@keyframes bs-pulse { 50% { transform: scale(.92); opacity: .8; } }
+.bs-text { margin: 4px 0 0; font-weight: 600; font-size: 15px; color: var(--text); text-align: center; }
+.bs-bar { position: relative; width: 100%; height: 6px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
+.bs-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 3px; background: var(--accent); transition: width .25s; }
+.bs-bar.busy i { width: 35%; animation: bs-busy 1.1s ease-in-out infinite; }
+@keyframes bs-busy { from { left: -35%; } to { left: 100%; } }
+.bs-later { pointer-events: auto; }
+html.tv .bs-logo { width: 110px; height: 110px; }
+html.tv .bs-text { font-size: 20px; }
+@media (prefers-reduced-motion: reduce) { .bs-logo, .bs-bar.busy i { animation: none; } }
 .flash { position: fixed; top: 76px; right: 24px; z-index: 200; background: rgba(0, 0, 0, .78); color: #fff; font-size: 22px; font-weight: 700; padding: 10px 20px; border-radius: 12px; font-variant-numeric: tabular-nums; }
 .menu { position: fixed; z-index: 300; min-width: 220px; max-width: min(560px, calc(100vw - 16px)); max-height: min(70vh, 560px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 6px; }
 .menu-h { padding: 6px 10px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); font-weight: 700; }
@@ -773,14 +807,16 @@ dialog.switch-dlg::backdrop { background: rgba(4, 6, 12, .5); backdrop-filter: b
 .mv-pic { width: 26px; height: 18px; }
 .mv-pic i { background: currentColor; opacity: .55; border-radius: 1.5px; min-width: 0; min-height: 0; }
 .mv-lay.on .mv-pic i { background: var(--accent); opacity: 1; }
-.mv-grid { flex: 1; min-height: 0; gap: 6px; }
-[data-layout="2c"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
-[data-layout="2r"] { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
-[data-layout="3c"] { grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; }
+/* the pictures' grid: mvFit sets --u / --v to one small picture's width and height (16:9, as large as the space allows)
+   and --u2 / --v2 to a big one's, so the pictures sit together in the middle instead of in stretched cells */
+.mv-grid { flex: 1; min-height: 0; gap: 6px; place-content: center; }
+[data-layout="2c"] { grid-template-columns: var(--u, 1fr) var(--u, 1fr); grid-template-rows: var(--v, 1fr); }
+[data-layout="2r"] { grid-template-columns: var(--u, 1fr); grid-template-rows: var(--v, 1fr) var(--v, 1fr); }
+[data-layout="3c"] { grid-template-columns: var(--u2, 2fr) var(--u, 1fr); grid-template-rows: var(--v, 1fr) var(--v, 1fr); }
 [data-layout="3c"] > :first-child { grid-row: span 2; }
-[data-layout="3r"] { grid-template-columns: 1fr 1fr; grid-template-rows: 2fr 1fr; }
+[data-layout="3r"] { grid-template-columns: var(--u, 1fr) var(--u, 1fr); grid-template-rows: var(--v2, 2fr) var(--v, 1fr); }
 [data-layout="3r"] > :first-child { grid-column: span 2; }
-[data-layout="4"] { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+[data-layout="4"] { grid-template-columns: var(--u, 1fr) var(--u, 1fr); grid-template-rows: var(--v, 1fr) var(--v, 1fr); }
 .mv-pic[data-layout] { gap: 2px; }
 .mv-note { padding: 8px 12px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
 .mv-note.warn { border-color: var(--red); color: var(--text); background: color-mix(in srgb, var(--red) 12%, var(--panel)); }
@@ -1155,3 +1191,7 @@ dialog.fb-sched { width: min(860px, calc(100vw - 24px)); height: min(720px, calc
 .pc-nextep small { font-weight: 600; opacity: .6; font-size: 12.5px; }
 .pc-nextep:hover { background: #e8ebf2; }
 .player.mini .pc-nextep { display: none; }
+/* Top rated (toprated.js) */
+.tr-genres { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
+.tr-foot { display: grid; justify-items: center; gap: 10px; margin: 18px 0 8px; }
+.tr-foot p { margin: 0; text-align: center; }

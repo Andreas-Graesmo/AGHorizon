@@ -87,9 +87,11 @@ When the test version is good, merge `test` into `main` (a pull request), and on
 
 ## 5. What users see
 
-- On start (if "Check for updates when the app starts" is on) and whenever they press **Check for updates**, the app asks GitHub for the newest published release.
+- On start the desktop apps open a small start-up window of their own first, like Discord's (src-tauri/loading/splash.html), and the main window stays hidden behind it until the page is ready. With "Check for updates when the app starts" on, it says "Checking for updates…" for a second or two. An interface update (section 9) is put in place there and the app opens with it; a full update downloads there with a progress bar (MB of MB) and installs, and the app starts again with it (**Later** lets the app start meanwhile; a TV shows its banner instead, since Android asks). Offline or slow, the app starts after a few seconds as it would have. **Check for updates** asks again at any time.
+- On Windows the installer first waits (up to 8 s) for the app to finish closing (`src-tauri/windows/installer-hooks.nsh`), so an update started from inside the app doesn't stop with "Failed to kill AG Horizon".
 - If one is newer it shows "Version X is available" → **Download update** (progress bar) → **Restart and install**. A downloaded update also installs by itself the next time the app is closed.
 - Their playlists, favorites and history are kept; they live in the user data folder, not in the installation.
+- **Interface updates.** When a release changed only the pages (`public/`), an app that is one version behind doesn't get the installer at all: it takes `AG-Horizon-UI-<version>.tar.gz` (about 0.5 MB), checks its signature, and uses it once the window is hidden and nothing plays, or the next time it starts. No installer window, no download button, and on a TV no "Update?" from Android. About shows the newer version. See section 9.
 
 ## 6. Things to know
 
@@ -165,3 +167,14 @@ The desktop app (Windows, macOS, Linux) is built with Tauri. Its updates are acc
 - **Never** commit the private key, paste it anywhere, or use it in a test: the CI tests (`tauri-update.yml`) make their own throwaway key.
 - What a Windows release carries: `AG-Horizon-Setup-<version>.exe`, `AG-Horizon-Setup-<version>.exe.sig` and `latest.json`. No `latest.yml` / `beta.yml`: those were the Electron app's (2.x), which is no longer updated.
 - Channels work as before: Stable takes GitHub's latest release; Test takes the newest published release, beta or not, that has a `latest.json`. Never a downgrade.
+
+## 9. Interface updates
+
+Each release also carries `ui.json`, `AG-Horizon-UI-<version>.tar.gz` and its `.sig` (the release workflow's `ui` job, `scripts/ui-package.js`). The app's own server (`server-rs/src/ui_update.rs`) decides whether to use them:
+
+- **Which apps take them.** `ui.json` names the *native id* the pages were made for: a hash of the sources the pages talk to, one for the desktop app (`server-rs`, `src-tauri`, `scripts/tauri-prep.js`) and one for the TV (`server-rs`, `android`). The pages built into each app are stamped with the same ids at build time (`public/ui.json`, not in git). An app takes a release's pages only when its id is the same, so a release that changed anything native (the server, Tauri, the TV app, the ffmpeg pin) is a full update, as before. Nothing to decide by hand: the ids follow the code.
+- **Checked like the installers.** The package must carry a valid signature from the release key (the same secrets as the installers); a package whose signature, version or native id doesn't match is not used. Packages are taken only from this repository's releases.
+- **When they are used.** Unpacked into the app's data folder, then used when the window has been hidden for 20 seconds and nothing plays (the page reloads), or at the next start. Only a start counts as a try: switching pages mid-session doesn't (closing a window hides its page first). A version whose first start never reports back (`/api/ui/ok`, sent once the page has started) is dropped at the following start, and the app goes back to the pages it was installed with.
+- **Channels** work as for the installers: Stable takes the latest release's `ui.json`, Test the newest published release's.
+- A full update to a version the app already has this way is not offered.
+

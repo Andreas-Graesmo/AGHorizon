@@ -104,6 +104,9 @@ jobs:
             server-rs -> target
       - name: Sidecars (the Rust server, the pinned ffmpeg)
         run: node scripts/tauri-prep.js
+      # the built-in pages say which native parts they were made for: interface updates (scripts/ui-package.js)
+      - name: Stamp the pages
+        run: node scripts/ui-package.js --stamp
       - name: The signing key is there
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
@@ -230,6 +233,8 @@ jobs:
           fi
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      - name: Stamp the pages (interface updates, scripts/ui-package.js)
+        run: node scripts/ui-package.js --stamp
       - name: Build
         working-directory: android
         run: ./gradlew assembleRelease --stacktrace
@@ -248,12 +253,43 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
 
+  # The interface update (server-rs/src/ui_update.rs): the pages alone, signed with the release key like the
+  # installers. An app whose native parts are the same as this release's takes only this (a few hundred kB) instead
+  # of the installer. ui.json goes up last: an app that finds it finds the package too.
+  ui:
+    needs: draft
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      - name: The player libraries, as in the desktop app
+        run: for i in 1 2 3; do npm run setup && break; sleep 30; done
+      - name: The package
+        run: node scripts/ui-package.js --pack ui-out
+      - name: Sign it
+        run: |
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error title=Signing key::The repository secret TAURI_SIGNING_PRIVATE_KEY is missing."; exit 1; }
+          npx --yes @tauri-apps/cli@2.12.4 signer sign ui-out/AG-Horizon-UI-*.tar.gz
+          ls -la ui-out
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Add it to the draft release
+        run: |
+          gh release upload "$GITHUB_REF_NAME" ui-out/AG-Horizon-UI-*.tar.gz ui-out/AG-Horizon-UI-*.tar.gz.sig --clobber
+          gh release upload "$GITHUB_REF_NAME" ui-out/ui.json --clobber
+
   # Test versions (a tag with a dash, e.g. v2.5.0-beta.1). Their draft is always marked as a pre-release, even when a
   # build failed, so publishing it by hand can't make it GitHub's "latest release" (which every installed app takes).
   # Once the desktop and Android TV builds are done, it is published by itself:
   # only apps on the Test update channel pick it up. Stable versions stay drafts until you press Publish.
   publish-test:
-    needs: [tauri, latest-json, android-tv]
+    needs: [tauri, latest-json, android-tv, ui]
     if: ${{ !cancelled() && contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     env:
@@ -265,5 +301,5 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then gh release edit "$GITHUB_REF_NAME" --prerelease
           else echo "::warning::No release $GITHUB_REF_NAME was made (every build failed?)"; fi
       - name: Publish it
-        if: ${{ needs.tauri.result == 'success' && needs.latest-json.result == 'success' && needs.android-tv.result == 'success' }}
+        if: ${{ needs.tauri.result == 'success' && needs.latest-json.result == 'success' && needs.android-tv.result == 'success' && needs.ui.result == 'success' }}
         run: gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease
