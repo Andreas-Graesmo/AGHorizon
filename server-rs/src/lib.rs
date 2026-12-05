@@ -14,6 +14,7 @@ pub mod stream;
 pub mod subtitles;
 pub mod sync_folder;
 pub mod tmdb;
+pub mod ui_update;
 pub mod fixtures;
 pub mod util;
 
@@ -40,6 +41,12 @@ pub struct Config {
     pub tsdb_base: String,
     /// finished downloads by id; None: /api/local answers "Not downloaded"
     pub local_files: Option<local::LocalFiles>,
+    /// interface updates (ui_update.rs): where they are kept (None: none), for which kind of app ("desktop" / "tv"),
+    /// the key they must be signed with and where they may come from
+    pub ui_dir: Option<PathBuf>,
+    pub ui_kind: &'static str,
+    pub ui_pubkey: String,
+    pub ui_releases: String,
 }
 
 impl Config {
@@ -62,6 +69,15 @@ impl Config {
             opensubtitles_base: std::env::var("AGH_OPENSUBTITLES_BASE").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "https://api.opensubtitles.com/api/v1".into()),
             // with a data folder, the downloads engine runs here (main.rs) and hands out its finished files
             local_files: std::env::var_os("AGH_DATA_DIR").filter(|s| !s.is_empty()).map(|_| -> local::LocalFiles { std::sync::Arc::new(downloads::local_file) }),
+            // in the app's data folder (AGH_UI_DIR for the tests); AGH_UI_PUBKEY / AGH_UI_RELEASES: the tests' own key
+            // and fake releases
+            ui_dir: std::env::var_os("AGH_UI_DIR")
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| std::env::var_os("AGH_DATA_DIR").filter(|s| !s.is_empty()).map(|d| PathBuf::from(d).join("ui"))),
+            ui_kind: "desktop",
+            ui_pubkey: std::env::var("AGH_UI_PUBKEY").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| ui_update::RELEASE_PUBKEY.into()),
+            ui_releases: std::env::var("AGH_UI_RELEASES").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| ui_update::RELEASES.into()),
         }
     }
 }
@@ -265,7 +281,9 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
     let method = req.method().clone();
 
     if !path.starts_with("/api/") {
-        return serve_static(&cfg.public_dir, &path).await;
+        // the pages: the built-in ones, or an interface update's (ui_update.rs)
+        let root = ui_update::root().unwrap_or_else(|| cfg.public_dir.clone());
+        return serve_static(&root, &path).await;
     }
     let range = req.headers().get("range").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
     let result: ApiResult<Resp> = match (path.as_str(), &method) {
@@ -281,10 +299,20 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
             200,
             &json!({ "ffmpeg": ffmpeg(&cfg).await.is_some(), "opensubtitles": !cfg.opensubtitles_key.is_empty(), "tmdb": !cfg.tmdb_key.is_empty() }),
         )),
+        ("/api/ui", &Method::GET) => Ok(send_json(200, &ui_update::status())),
+        ("/api/ui/check", &Method::POST) => async {
+            let body = parse_json_body(&read_body(req.into_body(), 16 * 1024).await?)?;
+            Ok(send_json(200, &ui_update::check(body.get("url").and_then(|v| v.as_str()).unwrap_or("")).await?))
+        }
+        .await,
+        ("/api/ui/apply", &Method::POST) => Ok(send_json(200, &ui_update::apply())),
+        ("/api/ui/ok", &Method::POST) => Ok(send_json(200, &ui_update::ok())),
         ("/api/tmdb", &Method::GET) => tmdb::handle_tmdb(&cfg.tmdb_base, &cfg.tmdb_key, &q).await,
         ("/api/fixtures", &Method::GET) => fixtures::handle_fixtures(&cfg.tsdb_base, &cfg.tsdb_key, &q).await,
         ("/api/schedule", &Method::GET) => fixtures::handle_schedule(&cfg.tsdb_base, &cfg.tsdb_key, &q).await,
         ("/api/trending", &Method::GET) => tmdb::handle_trending(&cfg.tmdb_base, &cfg.tmdb_key).await,
+        ("/api/toprated", &Method::GET) => tmdb::handle_toprated(&cfg.tmdb_base, &cfg.tmdb_key, &q).await,
+        ("/api/genres", &Method::GET) => tmdb::handle_genres(&cfg.tmdb_base, &cfg.tmdb_key, &q).await,
         ("/api/probe", &Method::GET) => ffmpeg::probe(ffmpeg(&cfg).await, &q).await,
         ("/api/keyframe", &Method::GET) => ffmpeg::keyframe(ffmpeg(&cfg).await, &q).await,
         ("/api/transcode", &Method::GET) => ffmpeg::transcode(ffmpeg(&cfg).await, &q).await,
@@ -314,6 +342,13 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
 pub async fn start(cfg: Config, port: u16) -> std::io::Result<(u16, tokio::task::JoinHandle<()>)> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     subtitles::tc_sub_sweep();
+    ui_update::init(ui_update::UiConfig {
+        builtin: cfg.public_dir.clone(),
+        dir: cfg.ui_dir.clone(),
+        kind: cfg.ui_kind,
+        pubkey: cfg.ui_pubkey.clone(),
+        releases: cfg.ui_releases.clone(),
+    });
     let port = listener.local_addr()?.port();
     let cfg = Arc::new(cfg);
     let task = tokio::spawn(async move {

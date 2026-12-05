@@ -126,6 +126,7 @@
     <button class="nav-item" data-mode="guide" title="TV guide"><svg class="ic"><use href="#i-guide"/></svg></button>
     <button class="nav-item" data-mode="series" title="Series"><svg class="ic"><use href="#i-nav-series"/></svg></button>
     <button class="nav-item" data-mode="movie" title="Movies"><svg class="ic"><use href="#i-nav-movie"/></svg></button>
+    <button class="nav-item" data-route="toprated" title="Top rated"><svg class="ic"><use href="#i-star"/></svg></button>
     <button class="nav-item" data-route="football" title="Football"><svg class="ic"><use href="#i-football"/></svg></button>
     <button class="nav-item" data-route="multiview" data-count="0" title="Multi view (watch up to 4 channels)"><svg class="ic"><use href="#i-multi"/></svg></button>
     <div class="spacer"></div>
@@ -141,6 +142,7 @@
       <section class="view" id="v-favorites" hidden></section>
       <section class="view" id="v-recent" hidden></section>
       <section class="view" id="v-football" hidden></section>
+      <section class="view" id="v-toprated" hidden></section>
       <section class="view" id="v-search" hidden></section>
       <section class="view" id="v-settings" hidden></section>
       <section class="view" id="v-downloads" hidden></section>
@@ -170,7 +172,7 @@
               <div class="cats-head"><b>Categories</b><span class="grow"></span>
                 <button class="icon-btn sm" id="liveCatSearchBtn" title="Search categories" aria-label="Search categories"><svg class="ic"><use href="#i-search"/></svg></button>
                 <button class="icon-btn sm" id="liveCatCompact" title="Compact list" aria-label="Compact list"><svg class="ic"><use href="#i-rows"/></svg></button>
-                <button class="icon-btn sm" id="liveCatReset" title="Show all categories" aria-label="Show all categories"><svg class="ic"><use href="#i-sliders"/></svg></button>
+                <button class="icon-btn sm" id="liveCatReset" title="Choose categories" aria-label="Choose categories"><svg class="ic"><use href="#i-sliders"/></svg></button>
                 <button class="icon-btn sm" data-act="cats-collapse" title="Hide categories (Ctrl+B)" aria-label="Hide categories"><svg class="ic"><use href="#i-chev-left"/></svg></button>
               </div>
               <div class="cat-search" id="liveCatSearchBox" hidden><svg class="ic"><use href="#i-search"/></svg><input id="liveCatSearch" placeholder="Search categories" autocomplete="off" spellcheck="false"><button class="icon-btn sm" id="liveCatClear" aria-label="Clear"><svg class="ic"><use href="#i-x"/></svg></button></div>
@@ -243,7 +245,7 @@
               <div class="cats-head"><b id="vodCatsTitle">Categories</b><span class="grow"></span>
                 <button class="icon-btn sm" id="vodCatSearchBtn" title="Search categories" aria-label="Search categories"><svg class="ic"><use href="#i-search"/></svg></button>
                 <button class="icon-btn sm" id="vodCatCompact" title="Compact list" aria-label="Compact list"><svg class="ic"><use href="#i-rows"/></svg></button>
-                <button class="icon-btn sm" id="vodCatReset" title="Show all" aria-label="Show all"><svg class="ic"><use href="#i-sliders"/></svg></button>
+                <button class="icon-btn sm" id="vodCatReset" title="Choose categories" aria-label="Choose categories"><svg class="ic"><use href="#i-sliders"/></svg></button>
                 <button class="icon-btn sm" data-act="cats-collapse" title="Hide categories (Ctrl+B)" aria-label="Hide categories"><svg class="ic"><use href="#i-chev-left"/></svg></button>
               </div>
               <div class="cat-search" id="vodCatSearchBox" hidden><svg class="ic"><use href="#i-search"/></svg><input id="catSearch" placeholder="Search categories" autocomplete="off" spellcheck="false"><button class="icon-btn sm" id="vodCatClear" aria-label="Clear"><svg class="ic"><use href="#i-x"/></svg></button></div>
@@ -445,6 +447,7 @@
 <script src="js/ui.js"></script>
 <script src="js/football-core.js"></script>
 <script src="js/football.js"></script>
+<script src="js/toprated.js"></script>
 <script src="js/multiview.js"></script>
 <script src="js/downloads.js"></script>
 <script src="js/subtitles.js"></script>

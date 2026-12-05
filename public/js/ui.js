@@ -143,7 +143,7 @@ async function goBack() {
 $('#btnBack').addEventListener('click', goBack);
 
 function renderRoute(route) {
-  const fn = { dashboard: renderDashboard, playlists: renderPlaylists, favorites: renderFavorites, recent: renderRecent, search: renderSearch, football: renderFootball, settings: renderSettings, multiview: renderMultiview, downloads: openDownloads }[route];
+  const fn = { dashboard: renderDashboard, playlists: renderPlaylists, favorites: renderFavorites, recent: renderRecent, search: renderSearch, football: renderFootball, toprated: renderTopRated, settings: renderSettings, multiview: renderMultiview, downloads: openDownloads }[route];
   if (fn) fn();
 }
 
@@ -336,7 +336,7 @@ function playerFavItem(c) {
   return cardIndex.get(c.seriesUid) || list.find((s) => s.uid === c.seriesUid) || state.favdata[c.seriesUid] || c;
 }
 function uiMirrorChanged() { updatePlayerChrome(); }
-function uiCaps() { if (ui.route === 'settings') renderSettings(); }
+function uiCaps() { if (ui.route === 'settings' || ui.route === 'toprated') renderRoute(ui.route); }
 
 $('#pFav').addEventListener('click', () => { const c = state.current; if (c) toggleFavItem(playerFavItem(c)); });
 $('#pMirror').addEventListener('click', (e) => mirrorButton(e.currentTarget));
@@ -365,7 +365,7 @@ async function openItem(it) {
   let real = !inPlace && mode !== 'live' ? await dlOpen({ uid: wanted }) : null;
   if (!real) {
     if (!inPlace) await openWorkspace(it.pid, mode);
-    real = ws.items.find((i) => i.uid === wanted);
+    real = ws.items.find((i) => i.uid === wanted) || ws.all.find((i) => i.uid === wanted);   // history, favourites: also from a hidden category
   }
   if (!real) { toast('That title is not in the playlist any more.', 'err'); return; }
 
@@ -491,7 +491,8 @@ function catalogues(mode) {
   const last = LS.get('tuner.lastPid', '');
   return [...state.playlists].sort((a, b) => (b.id === last) - (a.id === last)).map((p) => {
     const own = state.cache[`${p.id}:${mode}`], base = state.cache[p.id];
-    return own ? own.channels : base && p.type !== 'xtream' ? base[mode === 'movie' ? 'movies' : 'series'] : null;
+    const list = own ? own.channels : base && p.type !== 'xtream' ? base[mode === 'movie' ? 'movies' : 'series'] : null;
+    return list && shownOnly(list);
   }).filter(Boolean);
 }
 // trending movies and series that are in the playlists and whose length checks out (below), alternating, most popular first
@@ -919,6 +920,7 @@ function allCachedItems() {
       else if (base && p.type !== 'xtream') out[m].push(...(m === 'movie' ? base.movies : base.series));
     }
   }
+  for (const k of Object.keys(out)) out[k] = shownOnly(out[k]);
   return out;
 }
 function runSearch() {
@@ -945,12 +947,12 @@ function runSearch() {
 /* "On TV": programmes in the guides whose title matches, now and over the next day. The titles are gathered once per
    guide, a slice at a time (a TV's big guide in one go held up the remote), then each search runs over that list. */
 function gsProgIndex() {
-  const key = state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
+  const key = hiddenVer + '#' + state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
   const cur = searchState.progs;
   if (cur && cur.key === key && (cur.done || cur.busy)) return cur.done ? cur.list : null;
   const job = { key, list: [], done: false, busy: true };
   searchState.progs = job;
-  const chans = state.playlists.flatMap((p) => (state.cache[p.id] ? state.cache[p.id].channels : []));
+  const chans = shownOnly(state.playlists.flatMap((p) => (state.cache[p.id] ? state.cache[p.id].channels : [])));
   const now = Date.now(), until = now + 30 * 3600e3;
   let i = 0;
   const step = () => {
@@ -1045,6 +1047,75 @@ const ffmpegCredit = () => {
   }
   return `<p class="muted center">${what}</p>`;
 };
+/* ── interface updates (server-rs/src/ui_update.rs): a release that changed only these pages is taken as a small
+   package, checked and kept by the app's server, and used once nobody is watching (or at the next start). The full
+   update for that version is then not offered: the app has it. ── */
+const uiUpd = { st: null, timer: 0 };   // st: GET /api/ui
+const UI_REPO = 'Andreas-Graesmo/AGHorizon';
+const uiApi = (p, body) => fetch(p, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}).then((r) => r.json());
+// which release's interface: Stable's newest release, or on Test the newest published one, beta or not
+async function uiUpdManifest() {
+  if (updChannel() !== 'test') return `https://github.com/${UI_REPO}/releases/latest/download/ui.json`;
+  const r = await fetch(`https://api.github.com/repos/${UI_REPO}/releases?per_page=30`, { headers: { Accept: 'application/vnd.github+json' } });
+  if (!r.ok) return null;
+  let best = null;
+  for (const rel of await r.json()) {
+    const a = !rel.draft && (rel.assets || []).find((x) => x.name === 'ui.json');
+    if (a && (!best || tvVersionCompare(rel.tag_name, best.tag) > 0)) best = { tag: rel.tag_name, url: a.browser_download_url };
+  }
+  return best && best.url;
+}
+// the version these pages are (an interface update's, or the app's own)
+// (the newer of the two: a build without stamped pages reports 0.0.0 for them)
+const uiVersion = () => {
+  const app = (upd.info && upd.info.version) || '', pages = (uiUpd.st && uiUpd.st.available && uiUpd.st.version) || '';
+  return pages && (!app || tvVersionCompare(pages, app) > 0) ? pages : app;
+};
+// a full update to this version brings nothing the app hasn't got: these pages are that version or newer
+const uiCovers = (v) => !!(v && uiUpd.st && [uiUpd.st.version, uiUpd.st.ready].some((x) => x && tvVersionCompare(x, v) >= 0));
+async function uiUpdCheck() {
+  try {
+    uiUpd.st = await uiApi('/api/ui');
+    if (!uiUpd.st.available) return;
+    const url = await uiUpdManifest();
+    if (!url) return;
+    const r = await uiApi('/api/ui/check', { url });
+    uiUpd.err = r.error || '';
+    uiUpd.st = await uiApi('/api/ui');
+    if (r.state === 'ready') uiUpdApplySoon();
+  } catch { /* offline, or GitHub's limit for the hour: the next check */ }
+}
+// nothing plays: no picture in the page, in a window of its own or (TV) in the TV's player
+const uiUpdIdle = () => !(TV && tv.away) && !pipWin && !mirrorWin && [...document.querySelectorAll('video')].every((v) => v.paused || !v.currentSrc);
+// new pages while nobody looks: the window hidden (minimised, closed to the Dock, the TV's Home) and nothing playing,
+// for a while. Not at once: closing the window on Windows hides the page first, and the app then quit before the new
+// pages could say they started, so the server took them for broken and went back (server-rs/src/ui_update.rs).
+const UI_APPLY_AFTER = 20e3;
+function uiUpdApplySoon() {
+  if (uiUpd.waiting) return;
+  uiUpd.waiting = true;
+  let t = 0;
+  const arm = () => { clearTimeout(t); if (document.hidden) t = setTimeout(tryNow, UI_APPLY_AFTER); };
+  const tryNow = async () => {
+    if (!document.hidden || !uiUpdIdle()) return;
+    const r = await uiApi('/api/ui/apply', {}).catch(() => null);
+    if (r && r.state === 'applied') {
+      try { sessionStorage.setItem('agh.uiReload', '1'); } catch { /* storage blocked */ }   // boot.js: the window stays as it is
+      location.reload();
+    }
+  };
+  document.addEventListener('visibilitychange', arm);
+  arm();
+}
+// the interface first: when it covers the newest version, the full update isn't needed
+// manual: Check for updates was pressed (an app that can't install still says whether a newer version exists)
+async function updCheckAll(manual = false) {
+  await uiUpdCheck();
+  const info = upd.info || {};
+  if (manual || info.updater || info.platform === 'darwin' || TV) window.tunerDesktop.updater.check();
+  else if (ui.route === 'settings') renderSettings();
+}
+
 function updatesCard() {
   const info = upd.info || {};
   const st = upd.st || { state: 'idle' };
@@ -1063,7 +1134,7 @@ function updatesCard() {
   const ch = updChannel();
   const chSeg = `<div class="seg">${[['stable', 'Stable'], ['test', 'Test']].map(([v, l]) => `<button data-act="upd-channel" data-val="${v}" class="${ch === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   return `<section class="set-card">
-    <div class="set-row"><div><b>AG Horizon ${info.version ? 'v' + esc(info.version) : ''}</b><p class="muted">${line}</p></div><div class="upd-btns">${whatsNewBtn} ${btn}</div></div>
+    <div class="set-row"><div><b>AG Horizon ${uiVersion() ? 'v' + esc(uiVersion()) : ''}</b><p class="muted">${line}</p>${uiUpd.st && uiUpd.st.ready && uiUpd.st.ready !== uiUpd.st.version ? `<p class="muted">Version ${esc(uiUpd.st.ready)} is downloaded and is used the next time AG Horizon starts.</p>` : ''}${uiUpd.err ? `<p class="muted">The update to the app’s pages didn’t work: ${esc(uiUpd.err)}</p>` : ''}</div><div class="upd-btns">${whatsNewBtn} ${btn}</div></div>
     <div class="set-row"><div><b>Check for updates when the app starts</b></div><label class="switch"><input type="checkbox" data-set="autoUpdate"${auto ? ' checked' : ''}><span></span></label></div>
     <div class="set-row"><div><b>Update channel</b><p class="muted">${ch === 'test'
       ? 'Test: you also get test versions (for example 2.5.0-beta.1) before they are released to everyone. They can have bugs.'
@@ -1126,7 +1197,7 @@ function notesHtml(md) {
 // What's new: the release notes of the newest version the app knows of (the one on offer, else the one running).
 async function whatsNew() {
   const st = upd.st || {};
-  const version = (['available', 'downloading', 'ready'].includes(st.state) && st.version) || (upd.info && upd.info.version) || '';
+  const version = (['available', 'downloading', 'ready'].includes(st.state) && st.version) || (uiUpd.st && uiUpd.st.ready) || uiVersion();
   $('#newsTitle').textContent = `What’s new in ${version}`;
   $('#newsBody').innerHTML = '<p class="muted">Fetching the release notes…</p>';
   if (!$('#newsDlg').open) $('#newsDlg').showModal();
@@ -1144,24 +1215,144 @@ async function setUpdChannel(ch) {
   const d = window.tunerDesktop;
   await d.updater.setChannel(ch).catch(() => {});
   renderSettings();
-  if (upd.info && (upd.info.updater || upd.info.platform === 'darwin' || TV)) d.updater.check();   // what this channel offers
+  updCheckAll();   // what this channel offers
 }
 function updStatus(s) {
+  // a version these pages already are, by an interface update: nothing to install
+  if (s && s.state === 'available' && uiCovers(s.version)) s = { state: 'current', checkedAt: Date.now() };
   upd.st = s || { state: 'idle' };
+  if (s && s.state === 'downloading') splashSay(null, s.percent || 0, { sub: dlSize(s) });   // the start-up screen's bar
+
   renderUpdBanner();
   if (ui.route === 'settings') renderSettings();
+}
+// The first start with a newer version (an interface update or a full one) says so: updates come in quietly, so
+// this is how you know one did. Not on the very first start.
+function updSaySince() {
+  const v = uiVersion();
+  if (!v) return;
+  const last = LS.get('tuner.lastVersion', '');
+  LS.set('tuner.lastVersion', v);
+  if (!last || tvVersionCompare(v, last) <= 0) return;
+  const el = document.createElement('div');
+  el.className = 'toast upd-toast';
+  el.innerHTML = `<span>AG Horizon was updated to <b>${esc(v)}</b>.</span> <button class="btn ghost" data-act="whats-new">What’s new?</button>`;
+  el.querySelector('button').addEventListener('click', () => { el.remove(); whatsNew(); });
+  $('#toasts').appendChild(el);
+  setTimeout(() => el.classList.add('out'), 9000);
+  setTimeout(() => el.remove(), 9500);
 }
 function initUpdates() {
   const d = window.tunerDesktop;
   d.updater.onStatus(updStatus);
-  Promise.all([d.appInfo(), d.updater.status()]).then(([info, st]) => {
+  Promise.all([d.appInfo(), d.updater.status(), uiApi('/api/ui').catch(() => null)]).then(([info, st, pages]) => {
     upd.info = info; upd.st = st || upd.st;
+    if (pages) uiUpd.st = pages;
+    updSaySince();
+    if (upd.st.state === 'available' && uiCovers(upd.st.version)) upd.st = { state: 'idle' };
     if (updChannel() !== info.channel) d.updater.setChannel(updChannel()).catch(() => {});
     renderUpdBanner();
     if (ui.route === 'settings') renderSettings();
-    // a Mac only checks for a newer version: it downloads it from GitHub
-    if ((info.updater || info.platform === 'darwin' || TV) && LS.get('tuner.autoUpdate', true)) setTimeout(() => d.updater.check(), 6000);
-  }).catch(() => {});
+    if (LS.get('tuner.autoUpdate', true)) {
+      updStartup(info);
+      setInterval(() => { if (LS.get('tuner.autoUpdate', true)) updCheckAll(); }, 6 * 3600e3);   // an app left running (a TV) checks again
+    } else splashHide();
+  }).catch(() => splashHide());
+}
+
+/* ── The start-up screen, like Discord's: while the app starts it looks for an update, and takes it before you begin.
+   An update of the pages (a few hundred kB) is in place in a second; a full update downloads with its progress and
+   installs (Later lets the app start meanwhile; it then installs when the app closes). A TV only takes the pages here:
+   for a new app Android asks, so that stays the banner. Offline or slow, the app starts after a few seconds as it
+   would have. ── */
+// The desktop apps have a window of their own for it (main.rs open_splash, loading/splash.html), up from the moment
+// the app starts, the main window hidden behind it until this is done. A TV draws it over the page.
+const bootSplash = { el: null, native: null, last: {} };
+// "12.3 of 48.0 MB", while a full update downloads
+const dlSize = (s) => (s.total ? `${(s.got / 1048576).toFixed(1)} of ${(s.total / 1048576).toFixed(1)} MB` : '');
+function splashShow() {
+  if (bootSplash.el) return;
+  const nat = !TV && window.tunerDesktop && window.tunerDesktop.splash;
+  if (nat) {
+    bootSplash.native = nat;
+    bootSplash.el = { native: true };
+    nat.onLater(() => { if (bootSplash.el) { bootSplash.el = null; } });   // the app is shown; the update goes on in the background
+    splashSay('Checking for updates…');
+    return;
+  }
+  const el = document.createElement('div');
+  el.id = 'bootSplash';
+  el.innerHTML = `<div class="bs-card"><svg class="bs-logo" aria-hidden="true"><use href="#i-logo"/></svg>
+    <p class="bs-text">Checking for updates…</p><div class="bs-bar busy"><i></i></div>
+    <button class="btn ghost bs-later" hidden>Later</button></div>`;
+  el.querySelector('.bs-later').addEventListener('click', splashHide);
+  document.body.appendChild(el);
+  bootSplash.el = el;
+}
+// pct: 0–100, or nothing for "working on it"; o.later: offer Later (a full update's download), o.sub: a second line
+function splashSay(text, pct, o = {}) {
+  const el = bootSplash.el;
+  if (!el) return;
+  if (bootSplash.native) {
+    const s = { ...bootSplash.last, ...(text ? { text } : {}), pct: pct == null ? null : pct, ...o };
+    s.accent = (ACCENTS[LS.get('tuner.accent', 'coral')] || ACCENTS.coral)[0];
+    bootSplash.last = s;
+    bootSplash.native.say(s);
+    return;
+  }
+  if (o.later != null) el.querySelector('.bs-later').hidden = !o.later;
+  if (text) el.querySelector('.bs-text').textContent = text;
+  const bar = el.querySelector('.bs-bar');
+  bar.classList.toggle('busy', pct == null);
+  bar.querySelector('i').style.width = pct == null ? '' : `${Math.max(2, Math.min(100, pct))}%`;
+}
+function splashHide() {
+  const el = bootSplash.el;
+  if (!el) return;
+  bootSplash.el = null;
+  if (bootSplash.native) { window.tunerDesktop.ready(); return; }   // the main window shows, that one closes
+  el.classList.add('out');
+  setTimeout(() => el.remove(), 350);
+}
+// the reload that brings in pages taken at start (boot.js shows no start-up screen after it)
+function updStartupReloaded() {
+  try { const v = sessionStorage.getItem('agh.uiStartup'); sessionStorage.removeItem('agh.uiStartup'); return !!v; } catch { return false; }
+}
+const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r('timeout'), ms))]);
+async function updStartup(info) {
+  const d = window.tunerDesktop;
+  let checkedFull = false;
+  try {
+    // the pages: when a newer version's are ready, use them now
+    const r = await within(uiUpdCheck(), 5000);
+    if (r !== 'timeout' && uiUpd.st && uiUpd.st.ready && uiUpd.st.ready !== uiUpd.st.version && bootSplash.el) {
+      splashSay('Installing update…', 100);
+      const a = await uiApi('/api/ui/apply', {}).catch(() => null);
+      if (a && a.state === 'applied') {
+        try { sessionStorage.setItem('agh.uiStartup', '1'); } catch { /* storage blocked */ }
+        location.reload();
+        return;
+      }
+    }
+    // a whole new version: download it here, with its progress, and install it (not on a TV: Android asks)
+    if (r !== 'timeout' && info.updater && !TV && bootSplash.el) {
+      checkedFull = true;
+      await within(d.updater.check(), 5000);
+      const st = upd.st || {};
+      if (st.state === 'available' && !st.manual && bootSplash.el) {
+        splashSay('Downloading update…', 0, { later: true, sub: '' });
+        await d.updater.download();
+        if (bootSplash.el && upd.st.state === 'ready') {
+          splashSay('Installing update…', 100, { later: false, sub: 'AG Horizon starts again by itself' });
+          await d.updater.install();   // the app restarts with it
+          return;
+        }
+      }
+    }
+  } catch { /* the app starts as it is */ }
+  splashHide();
+  // what the start-up screen didn't look at: a Mac that can't install, a TV, or a check that took too long
+  if (!checkedFull && (info.updater || info.platform === 'darwin' || TV)) d.updater.check();
 }
 
 function renderSettings() {
@@ -1208,7 +1399,7 @@ function renderSettings() {
       ${TV ? `<section class="set-card">${subLookRows()}</section>` : subSettingsCard()}`)}
     ${TV ? '' : pane('Downloads', 'i-download', 'Where downloads are saved, and when they run.', dlSettingsCard())}
     ${pane('Sync', 'i-cloud', 'The same history, progress and favorites on all your computers.', syncSettingsCard())}
-    ${pane('About & updates', 'i-info', 'Your version, and what is new.', updatesCard() + tmdbCredit() + ffmpegCredit())}
+    ${pane('About & updates', 'i-info', 'Your version, and what is new. Updates are checked for each time the app starts.', updatesCard() + tmdbCredit() + ffmpegCredit())}
     <p class="muted center">AG Horizon · use only with services you’re entitled to watch.</p></div></div>`;
   showSettingsPane();
 }
@@ -1320,7 +1511,7 @@ $('#views').addEventListener('click', (e) => {
     case 'favs-clear': askConfirm({ title: 'Remove all favorites?', text: 'This can’t be undone.', ok: 'Remove all', danger: true })
       .then((yes) => { if (yes) { state.favs.clear(); state.favdata = {}; persistFavs(); renderRoute(ui.route); toast('Favorites cleared'); } }); break;
     case 'whats-new': whatsNew(); break;
-    case 'upd-check': window.tunerDesktop.updater.check(); break;
+    case 'upd-check': updCheckAll(true); break;
     case 'upd-channel': setUpdChannel(a.dataset.val); break;
     case 'upd-download': window.tunerDesktop.updater.download(); break;
     case 'upd-install': window.tunerDesktop.updater.install(); break;

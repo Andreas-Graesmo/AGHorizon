@@ -34,13 +34,13 @@ function fbChannels() {
   if (p && state.cache[p.id] && !state.epg[p.id] && !state.epgState[p.id]) loadEpg(p);
   const out = [];
   for (const pl of state.playlists) { const info = state.cache[pl.id]; if (info && info.channels) out.push(...info.channels); }
-  return out;
+  return shownOnly(out);
 }
 // The guide and channel names, ready to search: built again when a playlist or its guide changes, a few hundred
 // channels at a time with a pause between (100: a TV does them in well under a tenth of a second), so the page (and a TV's remote) stays responsive while it builds.
 function fbIndex() {
   const chans = fbChannels();
-  const key = state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
+  const key = hiddenVer + '#' + state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
   if (fb.index && fb.index.key === key) return fb.index.done ? fb.index.data : null;
   if (fb.index && fb.index.key !== key && fb.index.job) clearTimeout(fb.index.job);
   const job = { key, data: fbNewIndex(), done: false, job: 0 };
@@ -119,7 +119,7 @@ const fbRowKey = (r) => `${r.p[0]}|${r.p[2]}`;
 const fbKickoff = (r) => fbWhen(r.fx && r.fx.at ? r.fx.at : r.p[0]);
 
 function fbRow(r, now, replay = false) {
-  const live = r.p[0] <= now && !replay && r.tag !== 'replay' && r.tag !== 'show';
+  const live = r.p[0] <= now && !replay && fbIsLiveMatch(r);
   const onNow = r.p[0] <= now && r.p[1] > now;
   const open = fb.open.has(fbRowKey(r));
   // a match from the fixture list: its English name and competition, and an English description if a channel has one
@@ -309,7 +309,7 @@ function fbLiveRows(teams) {
   for (const t of teams) {
     const r = fbSearchIndex((doc) => fbMatchDoc(t, doc), index, now);
     const fx = fbFixtures(t);
-    const live = fbSplitTeam(fbGroup(r.now), t, fx ? [...fx.next, ...fx.last] : null).main.filter((x) => x.p[0] <= now && x.p[1] > now);
+    const live = fbSplitTeam(fbGroup(r.now), t, fx ? [...fx.next, ...fx.last] : null).main.filter((x) => x.p[0] <= now && x.p[1] > now && fbIsLiveMatch(x));   // on now, and the match itself: not a replay or a show
     for (const m of live) if (!out.some((o) => o.p === m.p || o.chs.some((c) => m.chs.includes(c)))) out.push({ ...m, team: t });
   }
   return out;

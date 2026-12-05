@@ -15,6 +15,8 @@
   const invoke = T.core.invoke;
   const win = () => T.window.getCurrentWindow();
   const platform = /Windows/.test(navigator.userAgent) ? 'win32' : /Mac/.test(navigator.userAgent) ? 'darwin' : 'linux';
+  // style.css: video on Windows (html.win-shell video)
+  if (platform === 'win32') document.documentElement.classList.add('win-shell');
   const dl = (op) => (...args) => invoke('downloads', { op, args });
   const sy = (op) => (...args) => invoke('sync', { op, args });
   const up = (op, ...args) => invoke('updater', { op, args });
@@ -59,7 +61,13 @@
     async appInfo() {
       return { version: await T.app.getVersion(), platform, arch: 'x64', ...(await up('info')) };
     },
-    ready() { win().show().catch(() => {}); },   // the window starts hidden, so start-up shows no empty frame
+    // the window starts hidden behind the start-up window (main.rs open_splash): this shows it and closes that
+    ready() { invoke('splash', { op: 'done' }).catch(() => win().show().catch(() => {})); },
+    // the start-up window: what the page is doing ({ text, sub, pct, later, accent }); Later there starts the app
+    splash: {
+      say: (state) => invoke('splash', { op: 'say', state }).catch(() => {}),
+      onLater(cb) { T.event.listen('splash:later', () => cb()); },
+    },
     titleBar() {},                               // the HTML caption buttons are drawn by the page (titleBar below)
     updater: {
       status: () => up('status'),

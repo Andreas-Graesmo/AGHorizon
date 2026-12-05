@@ -25,6 +25,8 @@ pub fn start(port: u16, public_dir: PathBuf, tmp_dir: PathBuf, opensubtitles_key
         let _ = std::fs::create_dir_all(&tmp_dir);
         std::env::set_var("TMPDIR", &tmp_dir);
     }
+    // interface updates next to the copied-out pages (AppServer.kt: <files>/server-public), in <files>/ui-updates
+    let ui_dir = public_dir.parent().map(|p| p.join("ui-updates"));
     let cfg = aghorizon_server::Config {
         public_dir,
         ffmpeg_path: None,
@@ -36,6 +38,10 @@ pub fn start(port: u16, public_dir: PathBuf, tmp_dir: PathBuf, opensubtitles_key
         tsdb_key: "123".into(),
         tsdb_base: "https://www.thesportsdb.com/api/v1/json".into(),
         local_files: None,
+        ui_dir,
+        ui_kind: "tv",
+        ui_pubkey: aghorizon_server::ui_update::RELEASE_PUBKEY.into(),
+        ui_releases: aghorizon_server::ui_update::RELEASES.into(),
     };
     let (tx, rx) = mpsc::channel::<Result<u16, String>>();
     std::thread::Builder::new()
