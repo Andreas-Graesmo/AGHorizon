@@ -1,5 +1,5 @@
-//! TMDB, with the app's key: /api/tmdb (runtime and cast of one title) and /api/trending (this week's most
-//! popular). AGH_TMDB_BASE points it at the test suite's fake TMDB.
+//! TMDB, with the app's key: /api/tmdb (runtime and cast of one title), /api/trending (this week's most
+//! popular), /api/toprated and /api/genres (the Top rated page). AGH_TMDB_BASE points it at the test suite's fake TMDB.
 
 use crate::util::*;
 use serde_json::{json, Value};
@@ -104,28 +104,7 @@ async fn trending_page(base: &str, key: &str, typ: &str, page: u32) -> ApiResult
     let (status, j) = get_json(&format!("{base}/trending/{typ}/week?page={page}&api_key={}", encode_uri_component(key))).await?;
     let Some(j) = j else { return Err(ApiError::new(502, format!("TMDB answered HTTP {status}"))) };
     let results = j.get("results").filter(|r| truthy(Some(r))).and_then(|r| r.as_array()).cloned().unwrap_or_default();
-    Ok(results
-        .iter()
-        .map(|x| {
-            let mut o = serde_json::Map::new();
-            if let Some(id) = x.get("id") {
-                o.insert("id".into(), id.clone());
-            }
-            o.insert("title".into(), js_or(x.get("title"), js_or(x.get("name"), json!(""))));
-            o.insert("original".into(), js_or(x.get("original_title"), js_or(x.get("original_name"), json!(""))));
-            let date = js_or(x.get("release_date"), js_or(x.get("first_air_date"), json!("")));
-            o.insert("year".into(), json!(slice_utf16(&js_string(&date), 4)));
-            o.insert("overview".into(), js_or(x.get("overview"), json!("")));
-            o.insert(
-                "backdrop".into(),
-                match x.get("backdrop_path") {
-                    Some(p) if truthy(Some(p)) => json!(format!("https://image.tmdb.org/t/p/w1280{}", js_string(p))),
-                    _ => json!(""),
-                },
-            );
-            Value::Object(o)
-        })
-        .collect())
+    Ok(results.iter().map(tmdb_item).collect())
 }
 
 /// GET /api/trending -> { movie: [...], tv: [...] }: 40 of each, kept 6 hours; a failed ask is tried again next time
@@ -168,4 +147,85 @@ pub async fn handle_trending(base: &str, key: &str) -> ApiResult<Resp> {
             return Err(ApiError::new(502, "TMDB did not answer"));
         }
     }
+}
+
+/// One title from a TMDB list (trending, discover): what the pages match against the playlists and show
+fn tmdb_item(x: &Value) -> Value {
+    let mut o = serde_json::Map::new();
+    if let Some(id) = x.get("id") {
+        o.insert("id".into(), id.clone());
+    }
+    o.insert("title".into(), js_or(x.get("title"), js_or(x.get("name"), json!(""))));
+    o.insert("original".into(), js_or(x.get("original_title"), js_or(x.get("original_name"), json!(""))));
+    let date = js_or(x.get("release_date"), js_or(x.get("first_air_date"), json!("")));
+    o.insert("year".into(), json!(slice_utf16(&js_string(&date), 4)));
+    o.insert("overview".into(), js_or(x.get("overview"), json!("")));
+    let img = |field: &str, size: &str| match x.get(field) {
+        Some(p) if truthy(Some(p)) => json!(format!("https://image.tmdb.org/t/p/{size}{}", js_string(p))),
+        _ => json!(""),
+    };
+    o.insert("backdrop".into(), img("backdrop_path", "w1280"));
+    o.insert("poster".into(), img("poster_path", "w342"));
+    o.insert("rating".into(), x.get("vote_average").cloned().unwrap_or(json!(0)));
+    o.insert("votes".into(), x.get("vote_count").cloned().unwrap_or(json!(0)));
+    Value::Object(o)
+}
+
+/* ── the Top rated page: TMDB's best rated titles, of the genres picked, a page (20) at a time ── */
+static LISTS: LazyLock<Mutex<VecDeque<(String, f64, Value)>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
+const LISTS_TTL_MS: f64 = 24.0 * 3600e3;
+
+async fn cached(path: &str, base: &str, key: &str) -> ApiResult<Value> {
+    if let Some((_, t, v)) = LISTS.lock().unwrap().iter().find(|(k, _, _)| k == path) {
+        if now_ms() - t <= LISTS_TTL_MS {
+            return Ok(v.clone());
+        }
+    }
+    let sep = if path.contains('?') { '&' } else { '?' };
+    let (status, j) = get_json(&format!("{base}{path}{sep}api_key={}", encode_uri_component(key))).await?;
+    let Some(j) = j else { return Err(ApiError::new(502, format!("TMDB answered HTTP {status}"))) };
+    let mut l = LISTS.lock().unwrap();
+    l.retain(|(k, _, _)| k != path);
+    l.push_back((path.to_string(), now_ms(), j.clone()));
+    while l.len() > 300 {
+        l.pop_front();
+    }
+    Ok(j)
+}
+
+fn list_type(q: &Query) -> &'static str {
+    if q.get("type") == Some("tv") { "tv" } else { "movie" }
+}
+
+/// GET /api/genres?type=movie|tv -> { genres: [{ id, name }] }
+pub async fn handle_genres(base: &str, key: &str, q: &Query) -> ApiResult<Resp> {
+    if key.is_empty() {
+        return Err(ApiError::new(501, "TMDB isn’t available in this build"));
+    }
+    let j = cached(&format!("/genre/{}/list?language=en", list_type(q)), base, key).await?;
+    Ok(send_json(200, &json!({ "genres": j.get("genres").cloned().unwrap_or(json!([])) })))
+}
+
+/// GET /api/toprated?type=movie|tv&genres=28,35&page=1 -> { page, pages, results: [...] }: best rated first, among
+/// titles enough people rated (one great vote isn't a top title); with genres: titles of any of them
+pub async fn handle_toprated(base: &str, key: &str, q: &Query) -> ApiResult<Resp> {
+    if key.is_empty() {
+        return Err(ApiError::new(501, "TMDB isn’t available in this build"));
+    }
+    let typ = list_type(q);
+    let genres = q.get("genres").unwrap_or("");
+    let ids: Vec<&str> = genres.split(',').filter(|g| !g.is_empty()).collect();
+    if ids.len() > 20 || ids.iter().any(|g| g.len() > 6 || !g.bytes().all(|b| b.is_ascii_digit())) {
+        return Err(ApiError::new(400, "Invalid genres"));
+    }
+    let page: u32 = q.get("page").and_then(|p| p.parse().ok()).filter(|p| (1..=500).contains(p)).unwrap_or(1);
+    let votes = if typ == "tv" { 200 } else { 500 };
+    let mut path = format!("/discover/{typ}?sort_by=vote_average.desc&vote_count.gte={votes}&include_adult=false&language=en-US&page={page}");
+    if !ids.is_empty() {
+        path.push_str(&format!("&with_genres={}", ids.join("%7C")));   // | : any of them
+    }
+    let j = cached(&path, base, key).await?;
+    let results: Vec<Value> = j.get("results").and_then(|r| r.as_array()).map(|a| a.iter().map(tmdb_item).collect()).unwrap_or_default();
+    let pages = j.get("total_pages").and_then(|p| p.as_u64()).unwrap_or(1).min(500);
+    Ok(send_json(200, &json!({ "page": page, "pages": pages, "results": results })))
 }

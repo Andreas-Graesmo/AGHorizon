@@ -143,7 +143,7 @@ async function goBack() {
 $('#btnBack').addEventListener('click', goBack);
 
 function renderRoute(route) {
-  const fn = { dashboard: renderDashboard, playlists: renderPlaylists, favorites: renderFavorites, recent: renderRecent, search: renderSearch, football: renderFootball, settings: renderSettings, multiview: renderMultiview, downloads: openDownloads }[route];
+  const fn = { dashboard: renderDashboard, playlists: renderPlaylists, favorites: renderFavorites, recent: renderRecent, search: renderSearch, football: renderFootball, toprated: renderTopRated, settings: renderSettings, multiview: renderMultiview, downloads: openDownloads }[route];
   if (fn) fn();
 }
 
@@ -336,7 +336,7 @@ function playerFavItem(c) {
   return cardIndex.get(c.seriesUid) || list.find((s) => s.uid === c.seriesUid) || state.favdata[c.seriesUid] || c;
 }
 function uiMirrorChanged() { updatePlayerChrome(); }
-function uiCaps() { if (ui.route === 'settings') renderSettings(); }
+function uiCaps() { if (ui.route === 'settings' || ui.route === 'toprated') renderRoute(ui.route); }
 
 $('#pFav').addEventListener('click', () => { const c = state.current; if (c) toggleFavItem(playerFavItem(c)); });
 $('#pMirror').addEventListener('click', (e) => mirrorButton(e.currentTarget));

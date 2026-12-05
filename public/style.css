@@ -1186,3 +1186,7 @@ dialog.fb-sched { width: min(860px, calc(100vw - 24px)); height: min(720px, calc
 .pc-nextep small { font-weight: 600; opacity: .6; font-size: 12.5px; }
 .pc-nextep:hover { background: #e8ebf2; }
 .player.mini .pc-nextep { display: none; }
+/* Top rated (toprated.js) */
+.tr-genres { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
+.tr-foot { display: grid; justify-items: center; gap: 10px; margin: 18px 0 8px; }
+.tr-foot p { margin: 0; text-align: center; }
