@@ -316,9 +316,22 @@ function fbLiveRows(teams) {
 }
 function fbDashHtml() {
   if (!fb.dashReady) return fb.dash;
-  const rows = fbDashLive();
-  fb.dash = rows.map((m) => dashRail(`Live football · ${m.fx ? `${m.fx.home} – ${m.fx.away}` : m.p[2] || m.team.name}`, m.chs, chanCard)).join('');
+  // one row, one card per match: several of your teams playing at once no longer fill the dashboard
+  fb.dash = dashRail('Live football', fbDashLive(), fbMatchCard);
   return fb.dash;
+}
+// A match on now: the teams, the league, how far it has come, and a button per channel showing it (OK / a click
+// plays that channel; on a TV ← → moves between them as between cards)
+function fbMatchCard(m) {
+  const now = Date.now();
+  const title = m.fx ? `${m.fx.home} – ${m.fx.away}` : m.p[2] || m.team.name;
+  const pct = Math.max(0, Math.min(100, ((now - m.p[0]) / (m.p[1] - m.p[0])) * 100));
+  for (const ch of m.chs) cardIndex.set(ch.uid, ch);
+  const chips = m.chs.slice(0, 6).map((ch) => `<button class="chip-btn fb-ch" data-ch-uid="${esc(ch.uid)}" title="Watch on ${esc(ch.name)}">${esc(ch.name)}</button>`).join('');
+  return `<div class="fb-mcard"><div class="fb-mc-top"><span class="live-badge"><i></i>LIVE</span><span class="muted">${esc((m.fx && m.fx.league) || m.team.name)}</span></div>
+    <b class="fb-mc-title" title="${esc(title)}">${esc(title)}</b>
+    <div class="bar"><i style="width:${pct.toFixed(0)}%"></i></div><small class="muted">Kick-off ${esc(fbKickoff(m))}</small>
+    <div class="fb-mc-chs">${chips}${m.chs.length > 6 ? `<span class="muted">+${m.chs.length - 6}</span>` : ''}</div></div>`;
 }
 // the row again, in place; not while the remote is on it, unless the matches themselves changed
 function fbDashRefresh() {

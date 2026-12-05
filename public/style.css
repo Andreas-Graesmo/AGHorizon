@@ -221,6 +221,16 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .chan-card .cc-live { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin-top: 2px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .chan-card .cc-live .bar { flex: 1; height: 3px; }
 .chan-card .cc-live .bar i { background: var(--red); }
+/* the dashboard's Live football: a card per match, with a button per channel showing it */
+.fb-mcard { flex: none; width: 280px; display: grid; gap: 5px; align-content: start; padding: 11px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); scroll-snap-align: start; }
+.fb-mc-top { display: flex; align-items: center; gap: 8px; font-size: 11px; min-width: 0; }
+.fb-mc-top .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fb-mc-title { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fb-mcard .bar { height: 3px; }
+.fb-mcard .bar i { background: var(--red); }
+.fb-mcard small { font-size: 11px; }
+.fb-mc-chs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 3px; }
+.fb-mc-chs .fb-ch { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 800; letter-spacing: .5px; color: var(--red); text-transform: uppercase; }
 .live-badge i { width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
 /* dashboard: the hero picture fills the whole width and most of the height, the rails run out to the edges */

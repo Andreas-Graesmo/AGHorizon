@@ -392,6 +392,9 @@ async function openItem(it) {
 
 // one click handler for every poster / tile in the app
 document.addEventListener('click', (e) => {
+  // a channel button on a card (a live match's channels on the dashboard)
+  const chip = e.target.closest('[data-ch-uid]');
+  if (chip && cardIndex.has(chip.dataset.chUid)) { openItem(cardIndex.get(chip.dataset.chUid)); return; }
   const card = e.target.closest('.card[data-uid]');
   if (!card) return;
   const it = cardIndex.get(card.dataset.uid);
@@ -581,7 +584,8 @@ function renderHero() {
 // version adds (and the list knows nothing of) goes in at its usual place, on.
 const DASH_ROWS = [
   ['favorites', 'Live now on your favorites', 'Your favorite channels.'],
-  ['football', 'Live football', 'Your teams’ matches while they are on (the Football page). Only shows during a match.'],
+  ['fav-vod', 'Your favorite series and movies', ''],
+  ['football', 'Live football', 'Your teams’ matches while they are on, one card per match with the channels showing it. Only shows during a match.'],
   ['recent-live', 'Recently watched live TV', ''],
   ['recent-series', 'Recently watched series', ''],
   ['recent-movies', 'Recently watched movies', ''],
@@ -599,6 +603,25 @@ function dashRows() {
   return out;
 }
 const dashOn = (id) => dashRows().some((r) => r.id === id && r.on);
+// Auto sort (Settings › Dashboard, on unless switched off): your favorites first (channels, then series and movies),
+// live football, then the Recently watched rows with the kind you watched last first, then Trending. Off: the order
+// set with the arrows.
+const dashAuto = () => LS.get('tuner.dashAuto', true) !== false;
+const DASH_RECENT = { live: 'recent-live', episode: 'recent-series', series: 'recent-series', movie: 'recent-movies' };
+function dashOrder() {
+  const rows = dashRows();
+  if (!dashAuto()) return rows;
+  const first = ['favorites', 'fav-vod', 'football'];
+  const last = new Map();   // recent row -> how long ago it was watched (its place in the history, newest first)
+  state.recent.forEach((r, i) => { const id = DASH_RECENT[r.kind]; if (id && !last.has(id) && playlistById(r.pid)) last.set(id, i); });
+  const rank = (r) => {
+    const f = first.indexOf(r.id);
+    if (f >= 0) return f;
+    if (last.has(r.id)) return 10 + last.get(r.id);
+    return r.id === 'trending' ? 1e6 : 1e5 + DASH_ROWS.findIndex(([id]) => id === r.id);
+  };
+  return [...rows].sort((a, b) => rank(a) - rank(b));
+}
 
 function renderDashboard() {
   const el = $('#v-dashboard');
@@ -622,6 +645,8 @@ function renderDashboard() {
   const mine = (list) => list.filter((r) => playlistById(r.pid));
   const live = (list) => mine(list).filter((r) => r.kind === 'live');
   const favLive = live(Object.values(state.favdata).reverse());
+  // favorite series and movies together, the newest favorite first
+  const favVod = mine(Object.values(state.favdata)).filter((r) => r.kind === 'series' || r.kind === 'movie').sort((a, b) => (b.ts || 0) - (a.ts || 0));
   const recLive = live(state.recent);
   // one card per show: its latest episode (or the series itself, if only its page was opened)
   const shows = new Set();
@@ -631,6 +656,7 @@ function renderDashboard() {
   const card = (s) => cardHtml(s, { tag: '' });
   const rows = {
     favorites: () => dashRail('Live now on your favorites', favLive, chanCard, 'favorites'),
+    'fav-vod': () => dashRail('Your favorite series and movies', favVod, card, 'favorites'),
     // filled in afterwards, when the guide has been searched (football.js): it never holds the dashboard up
     football: () => `<div id="dashFb">${typeof fbDashHtml === 'function' ? fbDashHtml() : ''}</div>`,
     'recent-live': () => dashRail('Recently watched live TV', recLive, chanCard, 'recent', 'recent-live'),
@@ -639,7 +665,7 @@ function renderDashboard() {
     trending: () => (trending.length >= 5 ? dashRail('Trending this week', trending.map((x) => x.it), (s) => cardHtml(s))   // too few found: the newest instead
       : dashRail('Recently added', added, (s) => cardHtml(s))),
   };
-  const body = dashRows().filter((r) => r.on).map((r) => rows[r.id]()).join('');
+  const body = dashOrder().filter((r) => r.on).map((r) => rows[r.id]()).join('');
   el.innerHTML = `<div class="dash">
     ${heroWait ? '<div class="hero hero-wait" aria-label="Loading"><div class="spinner"></div></div>'   // same height, so the rails don't jump when it arrives
     : hero.items.length ? '<div class="hero" id="heroBox"></div>'
@@ -1375,11 +1401,13 @@ function renderSettings() {
       <div class="set-row"><div><b>Light palette</b><p class="muted">Used when the app is light. Channel logos get a dark backdrop so white logos stay visible.</p></div>${palSeg('light')}</div>
       <div class="set-row"><div><b>Accent colour</b></div><div class="swatches">${Object.entries(ACCENTS).map(([k, [c]]) => `<button class="swatch${accent === k ? ' on' : ''}" data-set="accent" data-val="${k}" style="--c:${c}" title="${k}" aria-label="${k}"></button>`).join('')}</div></div>
     </section>`)}
-    ${pane('Dashboard', 'i-dashboard', 'What the dashboard shows, and in which order.', `<section class="set-card dash-rows">${dashRows().map((r, i, all) => {
+    ${pane('Dashboard', 'i-dashboard', 'What the dashboard shows, and in which order.', `<section class="set-card">
+      <div class="set-row"><div><b>Auto sort</b><p class="muted">What you watched last moves up: watch a series, and Recently watched series comes first. Your favorites always stay at the top. Switch off to set the order yourself.</p></div><label class="switch"><input type="checkbox" data-dash-auto${dashAuto() ? ' checked' : ''}><span></span></label></div></section>
+      <section class="set-card dash-rows">${dashOrder().map((r, i, all) => {
       const [, name, about] = DASH_ROWS.find(([id]) => id === r.id);
       return `<div class="set-row"><div><b>${esc(name)}</b>${about ? `<p class="muted">${esc(about)}</p>` : ''}</div>
-        <div class="dash-move"><button class="icon-btn sm up" data-dash-move="${r.id}" data-dir="-1" title="Move up" aria-label="Move ${esc(name)} up"${i ? '' : ' disabled'}><svg class="ic"><use href="#i-chev-down"/></svg></button>
-        <button class="icon-btn sm" data-dash-move="${r.id}" data-dir="1" title="Move down" aria-label="Move ${esc(name)} down"${i < all.length - 1 ? '' : ' disabled'}><svg class="ic"><use href="#i-chev-down"/></svg></button></div>
+        ${dashAuto() ? '' : `<div class="dash-move"><button class="icon-btn sm up" data-dash-move="${r.id}" data-dir="-1" title="Move up" aria-label="Move ${esc(name)} up"${i ? '' : ' disabled'}><svg class="ic"><use href="#i-chev-down"/></svg></button>
+        <button class="icon-btn sm" data-dash-move="${r.id}" data-dir="1" title="Move down" aria-label="Move ${esc(name)} down"${i < all.length - 1 ? '' : ' disabled'}><svg class="ic"><use href="#i-chev-down"/></svg></button></div>`}
         <label class="switch"><input type="checkbox" data-dash-on="${r.id}"${r.on ? ' checked' : ''} aria-label="Show ${esc(name)}"><span></span></label></div>`;
     }).join('')}</section>`)}
     ${pane('Football', 'i-football', 'Your teams, your main team, and live football on the dashboard.', fbSettingsHtml())}
@@ -1442,6 +1470,14 @@ $('#v-settings').addEventListener('click', (e) => {
   (again && !again.disabled ? again : $(`#v-settings [data-dash-move="${b.dataset.dashMove}"]:not([disabled])`))?.focus();
 });
 $('#v-settings').addEventListener('change', (e) => {
+  if (e.target.matches('[data-dash-auto]')) {
+    // switched off: the arrows start from the order auto sort had
+    if (!e.target.checked) LS.set('tuner.dashRows', dashOrder());
+    LS.set('tuner.dashAuto', e.target.checked);
+    renderSettings();
+    $('#v-settings [data-dash-auto]')?.focus();
+    return;
+  }
   const c = e.target.closest('[data-dash-on]');
   if (!c) return;
   LS.set('tuner.dashRows', dashRows().map((r) => (r.id === c.dataset.dashOn ? { ...r, on: c.checked } : r)));
