@@ -759,12 +759,20 @@ function dockedInDetail() {
 
 function openDetail(it) {
   ws.detail = it;
+  ws.plotOpen = false;
   loadDetail(it);
   dlDetailShown(it);
   renderWsChrome();
   renderDetail();
   $('#wsDetail').scrollTop = 0;
 }
+// "More" only when the plot is cut off: how much fits in its four lines depends on the screen (a TV's are long)
+function dtMoreFit() {
+  const p = $('#dtPlot'), b = p && p.nextElementSibling;
+  if (!b || !b.classList.contains('dt-more')) return;
+  b.hidden = !p.classList.contains('open') && p.scrollHeight <= p.clientHeight + 2;
+}
+window.addEventListener('resize', dtMoreFit);
 function closeDetail() { ws.detail = null; renderWsChrome(); renderVod(); }
 
 function runtimeLabel(info) {
@@ -906,7 +914,7 @@ function renderDetail() {
           <div class="dt-eyebrow">${it.kind === 'movie' ? 'Movie' : 'Series'} · ${esc(pl ? pl.name : '')}${offline ? ' · Offline' : ''}</div>
           <h2>${esc(it.name)}</h2>
           ${chips.length ? `<div class="dt-chips">${chips.map((c) => `<span>${esc(c)}</span>`).join('')}</div>` : ''}
-          ${plot ? `<p class="dt-plot" id="dtPlot">${esc(plot)}</p>${plot.length > 260 ? '<button class="dt-more" data-act="more">More ⌄</button>' : ''}` : d.loading ? '<p class="muted">Loading details…</p>' : ''}
+          ${plot ? `<p class="dt-plot${ws.plotOpen ? ' open' : ''}" id="dtPlot">${esc(plot)}</p><button class="dt-more" data-act="more" hidden>${ws.plotOpen ? 'Less ⌃' : 'More ⌄'}</button>` : d.loading ? '<p class="muted">Loading details…</p>' : ''}
           <div class="dt-btns">
             ${primary ? `<button class="btn white" data-act="${primaryAct}"><svg class="ic fill"><use href="#i-play"/></svg><span>${esc(primary)}${primarySub ? `<small>${esc(primarySub)}</small>` : ''}</span></button>` : ''}
             ${trailer ? `<button class="btn ghost" data-act="trailer" data-href="${esc(trailer)}"><svg class="ic fill"><use href="#i-youtube"/></svg>Trailer</button>` : ''}
@@ -923,6 +931,7 @@ function renderDetail() {
     </div>
     ${seriesBlock ? `<div class="dt-sec">${seriesBlock}</div>` : '<div class="dt-end"></div>'}</div>`;
   box.scrollTop = keep;
+  dtMoreFit();
   layoutPlayer();
 }
 
@@ -957,7 +966,7 @@ $('#wsDetail').addEventListener('click', (e) => {
     dlStart(eps.filter((x) => !dlOf(x.uid) || dlOf(x.uid).state === 'failed'));
   } else if (act === 'copy') copyLink(withBestUrl(it), b);
   else if (act === 'fav') toggleFavItem(it);
-  else if (act === 'more') { const p = $('#dtPlot'); p.classList.toggle('open'); b.textContent = p.classList.contains('open') ? 'Less ⌃' : 'More ⌄'; }
+  else if (act === 'more') { ws.plotOpen = $('#dtPlot').classList.toggle('open'); b.textContent = ws.plotOpen ? 'Less ⌃' : 'More ⌄'; }
   else if (act === 'trailer') window.open(b.dataset.href, '_blank', 'noopener');
   else if (act === 'watched') {
     const p = progressOf(it.uid);
