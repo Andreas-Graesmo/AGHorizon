@@ -221,7 +221,8 @@ async fn download(app: &AppHandle) -> Value {
     }
 }
 
-// runs the installer (passive: a progress window, no questions) and exits; the installer starts the app again
+// runs the installer (quiet: no window of its own; the start-up window has shown the download) and exits; the
+// installer starts the app again
 fn install(app: &AppHandle) -> Value {
     let Some((update, bytes)) = app.state::<Updater>().ready.lock().unwrap().take() else {
         return app.state::<Updater>().status.lock().unwrap().clone();
