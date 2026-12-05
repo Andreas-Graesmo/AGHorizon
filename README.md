@@ -2,16 +2,19 @@
 
 An IPTV player for Windows, macOS, Linux and **Android TV**.
 
-- **Dashboard** with a slideshow, *Trending this week* (TMDB, matched to your playlists), live channels on your favorites and what you watched recently
+- **Dashboard** with a slideshow, *Trending this week* (TMDB, matched to your playlists), your favorites, *Continue watching*, *New episodes* of the series you follow, and what you watched last first (Auto sort)
 - **Top rated**: TMDB's best rated movies and series that are in your playlists, by genre
 - **Live TV** with channel numbers, search and the programme in the player; a full TV guide that also finds programmes
+- **Catch-up** on channels with an archive (Xtream): watch what was on earlier, or the programme on now from its start
+- **Reminders** for programmes and matches, with a button to the channel when they start
 - **Movies and series** with posters, cast, seasons, Resume, and a **Next episode** button in the credits
 - **Football** – your teams' matches from the TV guide and channel names, checked against the real fixtures (see below)
 - **Several playlists** – Xtream Codes (server + login, or a `get.php?…` link) and M3U / M3U8 by URL or file
 - **Multi view**, **Mirror picture** onto another monitor or TV, and a mini player that keeps playing while you browse
 - **Audio language and subtitles** with a preferred language, remembered for each series, movie or channel
 - **Compatibility mode** – HEVC video and DTS / AC-3 audio converted on the fly with ffmpeg
-- **Sync** of history, where you stopped and favorites, end-to-end encrypted
+- **Profiles** – everyone in the house with their own history, favorites and dashboard
+- **Sync** of profiles, history, where you stopped and favorites, end-to-end encrypted
 - Global search, command palette (**Ctrl K**), light / dark theme, 24- or 12-hour clock; press **?** for keyboard shortcuts
 
 ## Download

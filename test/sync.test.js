@@ -205,3 +205,36 @@ test('records are kept within limits', () => {
   assert.strictEqual(Object.keys(applied.progress).length, 500);
   assert.strictEqual(applied.recent.length, 60);
 });
+
+test("each profile's history, favorites and teams sync apart from the others'", () => {
+  const kid = S.ptOf('kid4');
+  assert.strictEqual(S.ptOf('main'), '');
+  const mine = { progress: { 'aaa:m1': { t: 60, d: 600, w: 0, ts: 10 } }, recent: [{ ...snapOf('aaa', 'm1', { kind: 'movie' }), ts: 10 }], favs: [], favdata: {}, fbTeams: [{ id: 'man-utd', ts: 5 }] };
+  const theirs = { progress: {}, recent: [{ ...snapOf('aaa', 'm2', { kind: 'movie' }), ts: 20 }], favs: ['aaa:5'], favdata: { 'aaa:5': { ...snapOf('aaa', '5', { kind: 'live' }), ts: 30 } }, fbTeams: [{ id: 'rosenborg', ts: 6 }] };
+  const db = newDb();
+  S.mergeRecs(db, S.exportLocal(mine, A.pkOf));
+  S.mergeRecs(db, S.exportLocal(theirs, A.pkOf, kid));
+  assert.deepStrictEqual(Object.keys(db.recs).sort(), ['f~kid4|K1|5', 'p|K1|m1', 'r|K1|m1', 'r~kid4|K1|m2', 't|*|man-utd', 't~kid4|*|rosenborg'].sort());
+
+  const main = S.applyRecs(db, empty(), B.pidOf, B.pkOf);
+  assert.deepStrictEqual(main.recent.map((r) => r.uid), ['bbb:m1']);
+  assert.deepStrictEqual(main.favs, []);
+  assert.deepStrictEqual(main.fbTeams.map((t) => t.id), ['man-utd']);
+  const k = S.applyRecs(db, empty(), B.pidOf, B.pkOf, kid);
+  assert.deepStrictEqual(k.recent.map((r) => r.uid), ['bbb:m2']);
+  assert.deepStrictEqual(k.favs, ['bbb:5']);
+  assert.deepStrictEqual(Object.keys(k.progress), []);
+  assert.deepStrictEqual(k.fbTeams.map((t) => t.id), ['rosenborg']);
+
+  // the kid's profile removing its favorite doesn't touch the main profile's records, and the other way round
+  const known = Object.keys(S.exportLocal(theirs, A.pkOf, kid));
+  S.markRemoved(db, known, S.exportLocal({ ...theirs, favs: [], favdata: {} }, A.pkOf, kid), new Set(['K1']), 99, kid);
+  assert.ok(db.recs['f~kid4|K1|5'].del);
+  S.markRemoved(db, known, S.exportLocal(mine, A.pkOf), new Set(['K1']), 99, '');
+  assert.ok(!db.recs['r~kid4|K1|m2'].del, "the main profile's round leaves the kid's records alone");
+
+  // clearing the kid's history leaves the main profile's
+  S.mergePayload(db, { recs: {}, clearedBy: { [kid]: 50 } });
+  assert.deepStrictEqual(S.applyRecs(db, empty(), B.pidOf, B.pkOf, kid).recent, []);
+  assert.deepStrictEqual(S.applyRecs(db, empty(), B.pidOf, B.pkOf).recent.map((r) => r.uid), ['bbb:m1']);
+});

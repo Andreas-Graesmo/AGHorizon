@@ -109,17 +109,22 @@ async function syncCycle({ full = false } = {}) {
     }
     if (all) cfg.fullAt = now;
     // read this computer's state only now, after the last await: a change made while we waited isn't overwritten
-    const local = exportLocal(syncState(), pkOf);
-    markRemoved(db, cfg.known, local, pks, now);
+    const pt = ptOf(profileId);   // this profile's records only (sync-core.js)
+    const local = exportLocal(syncState(), pkOf, pt);
+    const known = pt ? (cfg.knownBy || {})[pt] : cfg.known;
+    markRemoved(db, known, local, pks, now, pt);
     const gone = LS.get('tuner.recentGone', []);
-    markShowsRemoved(db, gone, pkOf, now);
+    markShowsRemoved(db, gone, pkOf, now, pt);
     mergeRecs(db, local);
+    mergeRecs(db, profileRecs());   // the list of profiles, the same on every computer
     pruneRecs(db, now);
-    syncApply(applyRecs(db, state, pidOf, pkOf));
-    cfg.known = Object.keys(exportLocal(syncState(), pkOf));
+    syncApply(applyRecs(db, state, pidOf, pkOf, pt));
+    profilesApply(db);
+    const nowKnown = Object.keys(exportLocal(syncState(), pkOf, pt));
+    if (pt) cfg.knownBy = { ...(cfg.knownBy || {}), [pt]: nowKnown }; else cfg.known = nowKnown;
     saveSyncDb(db);
 
-    const payload = { v: 1, name: syncName(), recs: db.recs, cleared: db.cleared || 0 };
+    const payload = { v: 1, name: syncName(), recs: db.recs, cleared: db.cleared || 0, clearedBy: db.clearedBy || {} };
     const hash = toHex(await crypto.subtle.digest('SHA-256', syncTe.encode(JSON.stringify(payload))));
     if (hash !== cfg.pushed || now - (cfg.pushedAt || 0) > 7 * 864e5 || !devices[cfg.device]) {
       const at = await t.put(cfg.device, await syncSeal(keys.key, payload, aad(cfg.device)));
@@ -136,7 +141,7 @@ async function syncCycle({ full = false } = {}) {
   } finally {
     const cur = syncCfg();   // turned off or another code meanwhile: don't write this round's state over it
     if (cur.on && cur.device === cfg.device && sy.keys === keys) {
-      saveSyncCfg({ ...cur, known: cfg.known || cur.known, since: cfg.since, fullAt: cfg.fullAt, devices: cfg.devices || cur.devices, pushed: cfg.pushed, pushedAt: cfg.pushedAt, last: cfg.last });
+      saveSyncCfg({ ...cur, known: cfg.known || cur.known, knownBy: cfg.knownBy || cur.knownBy, since: cfg.since, fullAt: cfg.fullAt, devices: cfg.devices || cur.devices, pushed: cfg.pushed, pushedAt: cfg.pushedAt, last: cfg.last });
     }
     sy.busy = false;
     syncRenderCard();
@@ -190,7 +195,7 @@ function syncSoon(delay) {
   sy.due = due;
   sy.timer = setTimeout(() => { sy.timer = 0; syncCycle(); }, due - Date.now());
 }
-const SYNC_WATCH = { 'tuner.fbTeams': 3000, 'tuner.recent': 8000, 'tuner.favs': 8000, 'tuner.favdata': 8000, 'tuner.playlists': 3000, 'tuner.progress': 8000 };
+const SYNC_WATCH = { 'tuner.profiles': 3000, 'tuner.fbTeams': 3000, 'tuner.recent': 8000, 'tuner.favs': 8000, 'tuner.favdata': 8000, 'tuner.playlists': 3000, 'tuner.progress': 8000 };
 const lsSetPlain = LS.set;
 LS.set = (k, v) => {
   lsSetPlain(k, v);
@@ -205,7 +210,8 @@ window.addEventListener('focus', () => { if (Date.now() - sy.lastRun > 60e3) syn
 function syncHistoryCleared() {
   if (!syncCfg().on) return;
   const db = loadSyncDb();
-  db.cleared = Date.now();
+  const pt = ptOf(profileId);
+  if (pt) db.clearedBy = { ...(db.clearedBy || {}), [pt]: Date.now() }; else db.cleared = Date.now();   // this profile's history only
   saveSyncDb(db);
   syncSoon(3000);
 }

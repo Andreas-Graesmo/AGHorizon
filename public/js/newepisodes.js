@@ -65,4 +65,4 @@ function newEpSeen(uid) {
 function newEpItems() {
   return Object.entries(newEps).filter(([, r]) => r.fresh.length && playlistById(r.s.pid)).sort((a, b) => b[1].at - a[1].at).map(([, r]) => r.s);
 }
-window.addEventListener('storage', (e) => { if (e.key === NE_KEY) newEps = LS.get(NE_KEY, {}); });
+window.addEventListener('storage', (e) => { if (e.key === lsKey(NE_KEY)) newEps = LS.get(NE_KEY, {}); });
