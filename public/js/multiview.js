@@ -549,7 +549,7 @@ const pick = { i: -1, items: [], sel: 0 };
 function mvPickItems(q) {
   const toks = q.toLowerCase().split(/\s+/).filter(Boolean);
   const all = [];
-  for (const p of state.playlists) { const b = state.cache[p.id]; if (b) all.push(...b.channels); }
+  for (const p of state.playlists) { const b = state.cache[p.id]; if (b) all.push(...shownOnly(b.channels)); }
   if (toks.length) return all.filter((c) => toks.every((t) => c.name.toLowerCase().includes(t) || (c.group || '').toLowerCase().includes(t))).slice(0, 60);
   const byUid = new Map(all.map((c) => [c.uid, c]));
   const out = [];

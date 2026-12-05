@@ -289,6 +289,18 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .cat.on { background: var(--sel); border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--accent); }
 .cat.on .count { color: var(--accent); }
 .cat-list.compact .cat { min-height: 24px; padding-top: 3px; padding-bottom: 3px; font-size: 12.5px; }
+/* choosing which categories show (the sliders button) */
+.cat-note { margin: 4px 4px 8px; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.cat-pick-all { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 4px 8px; }
+.cat-pick-all .pill-btn { font-size: 12px; }
+.cat.pick { color: var(--muted); }
+.cat.pick .name { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.cat.pick .tick { opacity: .35; }
+.cat.pick.shown { color: var(--text); }
+.cat.pick.shown .name { text-decoration: none; }
+.cat.pick.shown .tick { opacity: 1; color: var(--accent); }
+html.tv .cat-note { font-size: 15px; }
+html.tv .cat-pick-all .pill-btn { font-size: 15px; }
 
 .grid-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 .grid-head { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 46px; flex: none; background: var(--head); border-bottom: 1px solid var(--line); }

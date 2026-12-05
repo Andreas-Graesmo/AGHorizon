@@ -468,6 +468,27 @@ const isVod = (ch) => ch.kind === 'movie' || ch.kind === 'series' || ch.kind ===
 const modeOf = (it) => (it.kind === 'movie' ? 'movie' : it.kind === 'series' || it.kind === 'episode' ? 'series' : 'live');
 const KIND_LABEL = { live: 'Live TV', movie: 'Movie', series: 'Series', episode: 'Episode' };
 const kindOf = (it) => it.kind || 'live';
+
+/* Categories hidden with the sliders button by the categories: per playlist and section, on this device. What's in
+   them is left out everywhere – All channels / movies / series, search, the dashboard, Multi view, Football. */
+const HIDDEN_CATS = 'tuner.hiddenCats';
+let hiddenCats = LS.get(HIDDEN_CATS, {});   // "pid:mode" -> [group]
+let hiddenSets = new Map();
+let hiddenVer = 0;   // changes with every change: lists built from them are built again
+const catsHidden = (pid, mode) => {
+  const k = `${pid}:${mode}`;
+  if (!hiddenSets.has(k)) hiddenSets.set(k, new Set(hiddenCats[k] || []));
+  return hiddenSets.get(k);
+};
+function setCatsHidden(pid, mode, groups) {
+  const k = `${pid}:${mode}`;
+  if (groups.length) hiddenCats[k] = [...groups]; else delete hiddenCats[k];
+  hiddenSets = new Map(); hiddenVer++;
+  LS.set(HIDDEN_CATS, hiddenCats);
+}
+// an episode belongs to its series, whose category the episode doesn't carry: it stays
+const isHiddenItem = (it) => it.kind !== 'episode' && !!it.pid && catsHidden(it.pid, modeOf(it)).has(it.group);
+const shownOnly = (list) => (Object.keys(hiddenCats).length ? list.filter((it) => !isHiddenItem(it)) : list);
 const logoHtml = (ch) =>
   ch.logo && /^https?:\/\//i.test(ch.logo)
     ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(ch.logo)}" data-i="${esc(initials(ch.name))}" alt="">`

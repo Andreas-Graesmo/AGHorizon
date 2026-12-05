@@ -365,7 +365,7 @@ async function openItem(it) {
   let real = !inPlace && mode !== 'live' ? await dlOpen({ uid: wanted }) : null;
   if (!real) {
     if (!inPlace) await openWorkspace(it.pid, mode);
-    real = ws.items.find((i) => i.uid === wanted);
+    real = ws.items.find((i) => i.uid === wanted) || ws.all.find((i) => i.uid === wanted);   // history, favourites: also from a hidden category
   }
   if (!real) { toast('That title is not in the playlist any more.', 'err'); return; }
 
@@ -491,7 +491,8 @@ function catalogues(mode) {
   const last = LS.get('tuner.lastPid', '');
   return [...state.playlists].sort((a, b) => (b.id === last) - (a.id === last)).map((p) => {
     const own = state.cache[`${p.id}:${mode}`], base = state.cache[p.id];
-    return own ? own.channels : base && p.type !== 'xtream' ? base[mode === 'movie' ? 'movies' : 'series'] : null;
+    const list = own ? own.channels : base && p.type !== 'xtream' ? base[mode === 'movie' ? 'movies' : 'series'] : null;
+    return list && shownOnly(list);
   }).filter(Boolean);
 }
 // trending movies and series that are in the playlists and whose length checks out (below), alternating, most popular first
@@ -919,6 +920,7 @@ function allCachedItems() {
       else if (base && p.type !== 'xtream') out[m].push(...(m === 'movie' ? base.movies : base.series));
     }
   }
+  for (const k of Object.keys(out)) out[k] = shownOnly(out[k]);
   return out;
 }
 function runSearch() {
@@ -945,12 +947,12 @@ function runSearch() {
 /* "On TV": programmes in the guides whose title matches, now and over the next day. The titles are gathered once per
    guide, a slice at a time (a TV's big guide in one go held up the remote), then each search runs over that list. */
 function gsProgIndex() {
-  const key = state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
+  const key = hiddenVer + '#' + state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
   const cur = searchState.progs;
   if (cur && cur.key === key && (cur.done || cur.busy)) return cur.done ? cur.list : null;
   const job = { key, list: [], done: false, busy: true };
   searchState.progs = job;
-  const chans = state.playlists.flatMap((p) => (state.cache[p.id] ? state.cache[p.id].channels : []));
+  const chans = shownOnly(state.playlists.flatMap((p) => (state.cache[p.id] ? state.cache[p.id].channels : [])));
   const now = Date.now(), until = now + 30 * 3600e3;
   let i = 0;
   const step = () => {

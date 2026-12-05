@@ -34,13 +34,13 @@ function fbChannels() {
   if (p && state.cache[p.id] && !state.epg[p.id] && !state.epgState[p.id]) loadEpg(p);
   const out = [];
   for (const pl of state.playlists) { const info = state.cache[pl.id]; if (info && info.channels) out.push(...info.channels); }
-  return out;
+  return shownOnly(out);
 }
 // The guide and channel names, ready to search: built again when a playlist or its guide changes, a few hundred
 // channels at a time with a pause between (100: a TV does them in well under a tenth of a second), so the page (and a TV's remote) stays responsive while it builds.
 function fbIndex() {
   const chans = fbChannels();
-  const key = state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
+  const key = hiddenVer + '#' + state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
   if (fb.index && fb.index.key === key) return fb.index.done ? fb.index.data : null;
   if (fb.index && fb.index.key !== key && fb.index.job) clearTimeout(fb.index.job);
   const job = { key, data: fbNewIndex(), done: false, job: 0 };
