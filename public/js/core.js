@@ -33,9 +33,17 @@ function hashStr(s) {
   return (h >>> 0).toString(36);
 }
 
+/* Profiles: one person's history, favorites, where they stopped, reminders, teams, dashboard and languages are kept
+   apart from the others'. The first profile ("main") keeps the plain keys, as before profiles; another one's keys end
+   in @<its id>. Everything else (playlists, the app's settings) is the same for everyone on this device. */
+const PROFILE_KEYS = new Set(['tuner.recent', 'tuner.favs', 'tuner.favdata', 'tuner.progress', 'tuner.recentGone', 'tuner.reminders',
+  'tuner.newEps', 'tuner.fbTeams', 'tuner.fbTeamsAt', 'tuner.fbMain', 'tuner.fbTeam', 'tuner.fbTeamLast', 'tuner.fbDash',
+  'tuner.dashRows', 'tuner.dashAuto', 'tuner.hiddenCats', 'tuner.audioLang', 'tuner.subLang']);
+const profileId = (() => { try { const v = JSON.parse(localStorage.getItem('tuner.profile')); return typeof v === 'string' && /^[a-z0-9]{1,16}$/.test(v) ? v : 'main'; } catch { return 'main'; } })();
+const lsKey = (k) => (profileId !== 'main' && PROFILE_KEYS.has(k) ? `${k}@${profileId}` : k);
 const LS = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ } },
+  get(k, d) { try { const v = localStorage.getItem(lsKey(k)); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(lsKey(k), JSON.stringify(v)); } catch { /* storage full or blocked */ } },
 };
 
 /* IndexedDB – used for playlists loaded from a local file (too big for localStorage) */

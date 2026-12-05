@@ -1226,3 +1226,11 @@ dialog.fb-sched { width: min(860px, calc(100vw - 24px)); height: min(720px, calc
 .fb-when .fb-bell.on { color: var(--accent); }
 /* the mini player floats at the bottom right: the picked programme's buttons stay to the left of it */
 html.has-mini .guide-detail { padding-right: calc(min(390px, 100vw - 24px) + 36px); }
+
+/* profiles: the top bar's avatar, and Settings › Profiles */
+.prof-av { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--pc); color: #fff; font-size: 12px; font-weight: 750; flex: none; }
+.prof-av.lg { width: 34px; height: 34px; font-size: 15px; }
+.prof-btn { width: 34px; }
+.prof-row { display: flex; align-items: center; gap: 12px; }
+.prof-row input[type=text] { flex: 1; min-width: 0; max-width: 320px; }
+.set-note { margin: 10px 4px 0; font-size: 12.5px; }

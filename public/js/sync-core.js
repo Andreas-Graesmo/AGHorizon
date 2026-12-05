@@ -109,22 +109,28 @@ function localSnap(v, pid, rest) {
   return { ...o, uid: `${pid}:${rest}`, pid, seriesUid: sr ? `${pid}:${sr}` : '' };
 }
 
+// Profiles: each person's records carry their profile in the type ("p~kids|…"); the first profile's have none, as
+// before profiles. pt: '' or '~<profile id>'.
+const ptOf = (profile) => (!profile || profile === 'main' ? '' : `~${profile}`);
+const recOfProfile = (k, pt) => { const ty = k.slice(0, k.indexOf('|')); return ty.length === 1 + pt.length && ty.slice(1) === pt; };
+const clearedOf = (db, pt) => (pt ? (db.clearedBy && db.clearedBy[pt]) || 0 : db.cleared || 0);
+
 // This computer's history, progress and favorites as records. pkOf: playlist id -> playlist key; items from a playlist
 // that isn't here any more are left out (and are left alone).
-function exportLocal(st, pkOf) {
+function exportLocal(st, pkOf, pt = '') {
   const recs = {};
   const put = (ty, uid, v, ts) => {
     const [pid, rest] = splitUid(uid);
     const pk = pid && pkOf[pid];
     if (!pk) return;
-    const k = recKey(ty, pk, rest);
+    const k = recKey(ty + pt, pk, rest);
     if (!recs[k] || recs[k].ts < ts) recs[k] = { v, ts };
   };
   for (const [uid, p] of Object.entries(st.progress || {})) if (p) put('p', uid, { t: p.t, d: p.d, w: p.w }, p.ts || 0);
   for (const r of st.recent || []) put('r', r.uid, portableSnap(r), r.ts || 0);
   for (const uid of st.favs || []) { const f = st.favdata && st.favdata[uid]; if (f) put('f', uid, portableSnap(f), f.ts || 1); }
   // the Football page's teams: the same on every playlist, so under "*" ("t|*|man-utd"); older versions pass them on
-  for (const t of st.fbTeams || []) if (t && t.id) recs[recKey('t', '*', t.id)] = { v: {}, ts: t.ts || 1 };
+  for (const t of st.fbTeams || []) if (t && t.id) recs[recKey('t' + pt, '*', t.id)] = { v: {}, ts: t.ts || 1 };
   return recs;
 }
 
@@ -138,14 +144,18 @@ function mergeRecs(db, recs) {
 function mergePayload(db, payload) {
   let changed = mergeRecs(db, payload.recs);
   if ((payload.cleared || 0) > (db.cleared || 0)) { db.cleared = payload.cleared; changed = true; }
+  for (const [pt, at] of Object.entries(payload.clearedBy || {})) {
+    if (typeof at === 'number' && at > clearedOf(db, pt)) { db.clearedBy = { ...(db.clearedBy || {}), [pt]: at }; changed = true; }
+  }
   return changed;
 }
 
 // What was here after the last sync but is gone now was removed on this computer: say so, so it goes everywhere.
 // Only for playlists that are here (pks), so removing a playlist doesn't remove its history on the other computers.
-function markRemoved(db, known, recs, pks, now) {
+function markRemoved(db, known, recs, pks, now, pt = '') {
   let changed = false;
   for (const k of known || []) {
+    if (!recOfProfile(k, pt)) continue;   // another profile's: not this one's to remove
     const pk = parseRecKey(k).pk;
     if (recs[k] || !(pks.has(pk) || pk === '*')) continue;
     const r = db.recs[k];
@@ -157,14 +167,14 @@ function markRemoved(db, known, recs, pks, now) {
 // A show removed from Recently viewed (gone: [{ uid: the series' uid, or the item's, ts }]): every episode of it in the
 // records goes, also those this computer no longer had (it keeps only the newest 60). Otherwise an older episode of
 // the show came back from the records, and the show with it.
-function markShowsRemoved(db, gone, pkOf, now) {
+function markShowsRemoved(db, gone, pkOf, now, pt = '') {
   let changed = false;
   for (const g of gone || []) {
     const [pid, rest] = splitUid(g.uid);
     const pk = pid && pkOf[pid];
     if (!pk) continue;
     for (const [k, r] of Object.entries(db.recs)) {
-      if (r.del || !k.startsWith('r|') || r.ts > g.ts) continue;   // watched again after it was removed: stays
+      if (r.del || !k.startsWith(`r${pt}|`) || r.ts > g.ts) continue;   // watched again after it was removed: stays
       const p = parseRecKey(k);
       if (p.pk === pk && (p.rest === rest || (r.v && r.v.sr === rest))) { db.recs[k] = { del: 1, ts: now }; changed = true; }
     }
@@ -175,17 +185,17 @@ function markShowsRemoved(db, gone, pkOf, now) {
 // The synced records -> this computer's progress / Recently viewed / favorites. pidOf: playlist key -> the playlist id
 // here. Items of playlists that aren't here stay as they are; records for playlists that aren't here are kept in the
 // records (and passed on) until that playlist is added.
-function applyRecs(db, st, pidOf, pkOf) {
+function applyRecs(db, st, pidOf, pkOf, pt = '') {
   const here = (uid) => !!pkOf[splitUid(uid)[0]];
-  const cleared = db.cleared || 0;
+  const cleared = clearedOf(db, pt);
   const progress = {}, recent = [], favs = [];
   for (const [uid, p] of Object.entries(st.progress || {})) if (!here(uid)) progress[uid] = p;
   for (const r of st.recent || []) if (!here(r.uid) && (r.ts || 0) > cleared) recent.push(r);
   for (const uid of st.favs || []) if (!here(uid)) favs.push([uid, st.favdata && st.favdata[uid]]);
   const fbTeams = [];
   for (const [k, r] of Object.entries(db.recs)) {
-    if (r.del) continue;
-    const { ty, pk, rest } = parseRecKey(k);
+    if (r.del || !recOfProfile(k, pt)) continue;   // only this profile's
+    const { pk, rest } = parseRecKey(k), ty = k[0];
     if (ty === 't' && pk === '*') { fbTeams.push({ id: rest, ts: r.ts }); continue; }
     const pid = pidOf[pk];
     if (!pid) continue;
@@ -213,7 +223,7 @@ function pruneRecs(db, now) {
   const by = { p: [], r: [] };
   for (const [k, r] of Object.entries(db.recs)) {
     if (r.del) { if (now - r.ts > 90 * SYNC_DAY) delete db.recs[k]; continue; }
-    if (k[0] === 'r' && r.ts <= (db.cleared || 0)) { delete db.recs[k]; continue; }
+    if (k[0] === 'r' && r.ts <= clearedOf(db, k.slice(1, k.indexOf('|')))) { delete db.recs[k]; continue; }
     if (by[k[0]]) by[k[0]].push([k, r.ts]);
   }
   for (const ty of Object.keys(by)) by[ty].sort((a, b) => b[1] - a[1]).slice(cap[ty]).forEach(([k]) => delete db.recs[k]);
@@ -222,6 +232,6 @@ function pruneRecs(db, now) {
 if (typeof module !== 'undefined') {
   module.exports = {
     codeFromSecret, secretFromCode, newSyncSecret, syncKeys, syncSeal, syncOpen, bytesToB64, b64ToBytes, toHex,
-    exportLocal, mergeRecs, mergePayload, markRemoved, markShowsRemoved, applyRecs, pruneRecs, recKey, parseRecKey,
+    exportLocal, mergeRecs, mergePayload, markRemoved, markShowsRemoved, applyRecs, pruneRecs, recKey, parseRecKey, ptOf,
   };
 }

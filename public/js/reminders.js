@@ -68,4 +68,4 @@ function remCheck() {
 setInterval(remCheck, 15e3);
 setTimeout(remCheck, 3000);   // once the page has drawn: one that came due while the app was closed shows now
 // another window (or sync) changed them
-window.addEventListener('storage', (e) => { if (e.key === REM_KEY) reminders = LS.get(REM_KEY, []); });
+window.addEventListener('storage', (e) => { if (e.key === lsKey(REM_KEY)) reminders = LS.get(REM_KEY, []); });

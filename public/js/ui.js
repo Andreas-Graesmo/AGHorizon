@@ -1430,6 +1430,7 @@ function renderSettings() {
         <button class="icon-btn sm" data-dash-move="${r.id}" data-dir="1" title="Move down" aria-label="Move ${esc(name)} down"${i < all.length - 1 ? '' : ' disabled'}><svg class="ic"><use href="#i-chev-down"/></svg></button></div>`}
         <label class="switch"><input type="checkbox" data-dash-on="${r.id}"${r.on ? ' checked' : ''} aria-label="Show ${esc(name)}"><span></span></label></div>`;
     }).join('')}</section>`)}
+    ${pane('Profiles', 'i-user', 'Everyone in the house with their own history, favorites and dashboard.', profilesSettingsCard())}
     ${pane('Football', 'i-football', 'Your teams, your main team, and live football on the dashboard.', fbSettingsHtml())}
     ${TV ? '' : pane('Playback', 'i-play', 'Compatibility mode, the next episode, Multi view and mirroring.', `<section class="set-card">
       ${TV ? '' : `<div class="set-row"><div><b>Compatibility mode</b><p class="muted">${state.ffmpeg ? 'ffmpeg found. Streams the player can’t handle are converted on the fly: DTS / AC-3 / E-AC-3 sound to AAC, and the picture to H.264 when needed.' : 'ffmpeg was not found, so unsupported streams can’t be converted.'}</p></div>
@@ -1504,7 +1505,7 @@ $('#v-settings').addEventListener('change', (e) => {
 });
 // "Settings › Playback" in a message becomes a link that opens that page. For text that is already HTML-safe.
 function setLinks(html) {
-  return html.replace(/Settings › (Appearance|Dashboard|Football|Playback|Languages|Downloads|Sync|About &amp; updates)/g,
+  return html.replace(/Settings › (Appearance|Dashboard|Profiles|Football|Playback|Languages|Downloads|Sync|About &amp; updates)/g,
     (text, page) => `<button class="link set-open" data-set-open="${page}">${text}</button>`);
 }
 document.addEventListener('click', (e) => {
