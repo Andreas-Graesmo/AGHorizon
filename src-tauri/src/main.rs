@@ -550,11 +550,11 @@ fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
     }
 
     let window = builder.build()?;
-    // closing the app window takes picture-in-picture and the mirror with it 
+    // closing the app window takes picture-in-picture, the mirror and the start-up window (closed early) with it
     let a = app.clone();
     window.on_window_event(move |e| {
         if let WindowEvent::Destroyed = e {
-            for label in ["pip", "mirror"] {
+            for label in ["pip", "mirror", "splash"] {
                 if let Some(w) = a.get_webview_window(label) {
                     let _ = w.destroy();
                 }
