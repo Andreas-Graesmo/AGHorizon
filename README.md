@@ -3,6 +3,7 @@
 An IPTV player for Windows, macOS, Linux and **Android TV**.
 
 - **Dashboard** with a slideshow, *Trending this week* (TMDB, matched to your playlists), live channels on your favorites and what you watched recently
+- **Top rated**: TMDB's best rated movies and series that are in your playlists, by genre
 - **Live TV** with channel numbers, search and the programme in the player; a full TV guide that also finds programmes
 - **Movies and series** with posters, cast, seasons, Resume, and a **Next episode** button in the credits
 - **Football** – your teams' matches from the TV guide and channel names, checked against the real fixtures (see below)
@@ -87,4 +88,4 @@ scripts/       build and release helpers
 
 ## Credits
 
-Navigation icons from [Font Awesome Free](https://fontawesome.com) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Cast photos and trending titles from [TMDB](https://www.themoviedb.org): this product uses the TMDB API but is not endorsed or certified by TMDB. Fixtures from [TheSportsDB](https://www.thesportsdb.com). The Android TV app plays with [AndroidX Media3 / ExoPlayer](https://github.com/androidx/media), with the [Jellyfin ffmpeg decoder](https://github.com/jellyfin/jellyfin-media3-ffmpeg-decoder) (GPL).
+Navigation icons from [Font Awesome Free](https://fontawesome.com) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Cast photos, trending and top rated titles from [TMDB](https://www.themoviedb.org): this product uses the TMDB API but is not endorsed or certified by TMDB. Fixtures from [TheSportsDB](https://www.thesportsdb.com). The Android TV app plays with [AndroidX Media3 / ExoPlayer](https://github.com/androidx/media), with the [Jellyfin ffmpeg decoder](https://github.com/jellyfin/jellyfin-media3-ffmpeg-decoder) (GPL).

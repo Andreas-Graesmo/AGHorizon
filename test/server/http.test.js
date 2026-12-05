@@ -230,6 +230,18 @@ function tmdb(req, res, u) {
     ];
     return json(200, { page, results });
   }
+  if (p.startsWith('/discover/')) {
+    hits.discover = (hits.discover || 0) + 1;
+    const type = p.split('/')[2];
+    assert.strictEqual(u.searchParams.get('sort_by'), 'vote_average.desc');
+    assert.strictEqual(u.searchParams.get('vote_count.gte'), type === 'tv' ? '200' : '500');
+    const page = Number(u.searchParams.get('page'));
+    return json(200, { page, total_pages: 9999, results: [
+      { id: 238, title: 'The Godfather', original_title: 'The Godfather', release_date: '1972-03-14', poster_path: '/g.jpg', vote_average: 8.7, vote_count: 21000, genre_ids: [18, 80] },
+      { id: page, title: `genres ${u.searchParams.get('with_genres') || 'all'}`, release_date: '' },
+    ] });
+  }
+  if (p === '/genre/movie/list') return json(200, { genres: [{ id: 28, name: 'Action' }, { id: 18, name: 'Drama' }] });
   hits.tmdb++;
   if (p === '/movie/603') {
     assert.strictEqual(u.searchParams.get('append_to_response'), 'credits');
@@ -796,13 +808,31 @@ test('trending: this week\'s 40 of each, kept', async () => {
   const j = r.json();
   assert.deepStrictEqual(Object.keys(j), ['movie', 'tv']);
   assert.strictEqual(j.movie.length, 6);
-  assert.deepStrictEqual(j.movie[0], { id: 11, title: 'movie 1 a', original: 'Orig', year: '2024', overview: 'Story', backdrop: 'https://image.tmdb.org/t/p/w1280/b.jpg' });
-  assert.deepStrictEqual(j.tv[1], { id: 12, title: 'tv 1 b', original: 'Orig b', year: '2019', overview: '', backdrop: '' });
-  assert.deepStrictEqual(j.movie[2], { title: 'no id', original: '', year: '2024', overview: '', backdrop: '' });
+  const none = { poster: '', rating: 0, votes: 0 };
+  assert.deepStrictEqual(j.movie[0], { id: 11, title: 'movie 1 a', original: 'Orig', year: '2024', overview: 'Story', backdrop: 'https://image.tmdb.org/t/p/w1280/b.jpg', ...none });
+  assert.deepStrictEqual(j.tv[1], { id: 12, title: 'tv 1 b', original: 'Orig b', year: '2019', overview: '', backdrop: '', ...none });
+  assert.deepStrictEqual(j.movie[2], { title: 'no id', original: '', year: '2024', overview: '', backdrop: '', ...none });
   assert.strictEqual(j.movie[3].id, 21);
   const before = hits.trending;
   assert.deepStrictEqual((await req('/api/trending')).json(), j);
   assert.strictEqual(hits.trending, before);
+});
+
+test('top rated: best rated first, by genre (any of them), a page at a time, kept; and the genres', async () => {
+  let r = await req('/api/toprated?type=movie&genres=28,18&page=2');
+  assert.strictEqual(r.status, 200, r.text);
+  const j = r.json();
+  assert.strictEqual(j.page, 2);
+  assert.strictEqual(j.pages, 500, 'TMDB gives no more than 500');
+  assert.deepStrictEqual(j.results[0], { id: 238, title: 'The Godfather', original: 'The Godfather', year: '1972', overview: '', backdrop: '', poster: 'https://image.tmdb.org/t/p/w342/g.jpg', rating: 8.7, votes: 21000 });
+  assert.strictEqual(j.results[1].title, 'genres 28|18');
+  const before = hits.discover;
+  assert.deepStrictEqual((await req('/api/toprated?type=movie&genres=28,18&page=2')).json(), j);
+  assert.strictEqual(hits.discover, before, 'kept');
+  assert.strictEqual((await req('/api/toprated?type=tv')).json().results[1].title, 'genres all');
+  for (const bad of ['genres=28;rm', 'genres=1234567', 'genres=' + Array(21).fill(1).join(',')]) assert.strictEqual((await req('/api/toprated?' + bad)).status, 400, bad);
+  r = await req('/api/genres?type=movie');
+  assert.deepStrictEqual(r.json(), { genres: [{ id: 28, name: 'Action' }, { id: 18, name: 'Drama' }] });
 });
 
 /* ───────────── OpenSubtitles ───────────── */

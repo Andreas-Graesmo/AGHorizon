@@ -311,6 +311,8 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
         ("/api/fixtures", &Method::GET) => fixtures::handle_fixtures(&cfg.tsdb_base, &cfg.tsdb_key, &q).await,
         ("/api/schedule", &Method::GET) => fixtures::handle_schedule(&cfg.tsdb_base, &cfg.tsdb_key, &q).await,
         ("/api/trending", &Method::GET) => tmdb::handle_trending(&cfg.tmdb_base, &cfg.tmdb_key).await,
+        ("/api/toprated", &Method::GET) => tmdb::handle_toprated(&cfg.tmdb_base, &cfg.tmdb_key, &q).await,
+        ("/api/genres", &Method::GET) => tmdb::handle_genres(&cfg.tmdb_base, &cfg.tmdb_key, &q).await,
         ("/api/probe", &Method::GET) => ffmpeg::probe(ffmpeg(&cfg).await, &q).await,
         ("/api/keyframe", &Method::GET) => ffmpeg::keyframe(ffmpeg(&cfg).await, &q).await,
         ("/api/transcode", &Method::GET) => ffmpeg::transcode(ffmpeg(&cfg).await, &q).await,
