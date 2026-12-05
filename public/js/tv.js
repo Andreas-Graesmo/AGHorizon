@@ -761,7 +761,7 @@ function tvLiveFocus(el) {
 // TV guide: OK on a programme shows what it is about, with a button to watch the channel.
 function tvGuidePicked(cell) {
   tv.guideFrom = tvSig(cell);
-  tvFocus($('#gWatch'));
+  tvFocus($('#guideDetail [data-g]'));
 }
 
 /* ───────────────────────────── start (boot.js calls this) ───────────────────────────── */

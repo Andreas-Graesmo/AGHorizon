@@ -1205,3 +1205,24 @@ dialog.fb-sched { width: min(860px, calc(100vw - 24px)); height: min(720px, calc
 .tr-genres { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
 .tr-foot { display: grid; justify-items: center; gap: 10px; margin: 18px 0 8px; }
 .tr-foot p { margin: 0; text-align: center; }
+
+/* the guide: a programme in the channel's archive (catch-up) or with a reminder set; the picked programme's buttons */
+.g-prog .g-mark { width: 12px; height: 12px; margin-right: 4px; vertical-align: -1px; opacity: .8; }
+.g-prog.arch { cursor: pointer; }
+.guide-detail .g-acts { grid-column: 2; grid-row: 1 / span 3; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.guide-detail .g-acts .btn { grid-column: auto; grid-row: auto; }
+.guide-detail .g-acts .btn.on { background: transparent; border: 1px solid var(--accent); color: var(--accent); }
+/* the live player's programme: From start (catch-up) */
+.lp-restart { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 2px 8px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, .3); background: rgba(255, 255, 255, .1); color: #fff; font: inherit; font-size: 11px; cursor: pointer; }
+.lp-restart:hover, .lp-restart:focus-visible { background: rgba(255, 255, 255, .22); }
+.lp-restart .ic { width: 12px; height: 12px; }
+/* a reminder's notice: stays until Watch or ✕ */
+.toast.rem-notice { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 10px 12px; padding: 10px 12px 10px 16px; }
+.toast.rem-notice > .ic { width: 20px; height: 20px; color: var(--accent); }
+.toast.rem-notice b { display: block; }
+.toast.rem-notice small { color: var(--muted); }
+/* the schedule: a reminder for a match not started yet */
+.fb-when .fb-bell { justify-self: start; width: 28px; height: 28px; color: var(--muted); }
+.fb-when .fb-bell.on { color: var(--accent); }
+/* the mini player floats at the bottom right: the picked programme's buttons stay to the left of it */
+html.has-mini .guide-detail { padding-right: calc(min(390px, 100vw - 24px) + 36px); }

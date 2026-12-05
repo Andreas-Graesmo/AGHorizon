@@ -563,7 +563,8 @@ function drawGuide() {
         const w = Math.max(4, ((e - s) / 60e3) * G.px - 3);
         const live = p[0] <= now && now < p[1];
         const sel = guideState.selected && guideState.selected.uid === ch.uid && guideState.selected.start === p[0];
-        cells += `<div class="g-prog${live ? ' live' : ''}${sel ? ' sel' : ''}${guideHit(p, gq) ? ' hit' : ''}" data-i="${i}" data-j="${j}" style="left:${x}px;width:${w}px" title="${esc(p[2])}"><b>${esc(p[2] || 'Untitled')}</b>${w > 90 ? `<small>${fmtTime(p[0])}–${fmtTime(p[1])}</small>` : ''}</div>`;
+        const arch = p[1] <= now && canCatchup(ch, p, now), rem = p[0] > now && hasReminder(remKey(ch.uid, p[0]));
+        cells += `<div class="g-prog${live ? ' live' : ''}${sel ? ' sel' : ''}${guideHit(p, gq) ? ' hit' : ''}${arch ? ' arch' : ''}" data-i="${i}" data-j="${j}" style="left:${x}px;width:${w}px" title="${esc(p[2])}${arch ? ' · catch-up' : ''}"><b>${rem ? '<svg class="ic g-mark"><use href="#i-bell"/></svg>' : arch && w > 60 ? '<svg class="ic g-mark"><use href="#i-rewind"/></svg>' : ''}${esc(p[2] || 'Untitled')}</b>${w > 90 ? `<small>${fmtTime(p[0])}–${fmtTime(p[1])}</small>` : ''}</div>`;
       }
     }
     html += `<div class="g-row" style="top:${G.headH + i * G.rowH}px;width:${width}px">
@@ -598,17 +599,36 @@ gRows.addEventListener('click', (e) => {
   const prog = list && list[+pEl.dataset.j];
   if (!prog) return;
   guideState.selected = { uid: ch.uid, start: prog[0] };
-  const box = $('#guideDetail');
-  const live = prog[0] <= Date.now() && Date.now() < prog[1];
-  box.hidden = false;
-  box.innerHTML = `<h4>${esc(prog[2] || 'Untitled')}</h4>
-    <button class="btn" id="gWatch">${live ? 'Watch now' : 'Watch channel'}</button>
-    <p class="muted">${esc(ch.name)} · ${esc(fmtDay(prog[0]))} ${fmtTime(prog[0])} – ${fmtTime(prog[1])}</p>
-    ${prog[3] ? `<p>${esc(prog[3])}</p>` : ''}`;
-  $('#gWatch').onclick = () => playChannel(ch);
+  guideDetailDraw(ch, prog);
   renderGuide();
   if (TV) tvGuidePicked(pEl);   // the focus goes to "Watch", and Back returns it to the programme
 });
+// A programme picked in the guide: watch it (on now), from its start or again (the channel's archive, catch-up), or
+// a reminder (not started yet)
+function guideDetailDraw(ch, prog) {
+  const box = $('#guideDetail');
+  const now = Date.now();
+  const live = prog[0] <= now && now < prog[1], past = prog[1] <= now, future = prog[0] > now;
+  const archive = canCatchup(ch, prog, now);
+  const rk = future && progReminder(ch, prog);
+  const btns = [];
+  if (past && archive) btns.push('<button class="btn" data-g="catchup"><svg class="ic"><use href="#i-play"/></svg>Watch</button>');
+  if (live) btns.push('<button class="btn" data-g="live">Watch now</button>');
+  if (live && archive) btns.push('<button class="btn ghost" data-g="catchup"><svg class="ic"><use href="#i-rewind"/></svg>From start</button>');
+  if (future) btns.push(`<button class="btn${hasReminder(rk.key) ? ' ghost on' : ''}" data-g="remind" aria-pressed="${hasReminder(rk.key)}"><svg class="ic"><use href="#i-bell"/></svg>${hasReminder(rk.key) ? 'Reminder set' : 'Remind me'}</button>`);
+  if (!live) btns.push(`<button class="btn${past && archive || future ? ' ghost' : ''}" data-g="live">${past && !archive ? 'Watch channel' : 'Watch channel live'}</button>`);
+  box.hidden = false;
+  box.innerHTML = `<h4>${esc(prog[2] || 'Untitled')}</h4>
+    <div class="g-acts">${btns.join('')}</div>
+    <p class="muted">${esc(ch.name)} · ${esc(fmtDay(prog[0]))} ${fmtTime(prog[0])} – ${fmtTime(prog[1])}${past && !archive && ch.archive ? ' · older than the channel’s archive' : ''}</p>
+    ${prog[3] ? `<p>${esc(prog[3])}</p>` : ''}`;
+  box.querySelectorAll('[data-g]').forEach((b) => { b.onclick = () => {
+    if (b.dataset.g === 'live') playChannel(ch);
+    else if (b.dataset.g === 'catchup') playCatchup(ch, prog);
+    else { toggleReminder(rk); guideDetailDraw(ch, prog); renderGuide(); box.querySelector('[data-g="remind"]')?.focus(); }
+  }; });
+}
+
 $('#gPrev').onclick = () => { guideState.t0 -= 4 * 3600e3; renderGuide(); };
 $('#gNext').onclick = () => { guideState.t0 += 4 * 3600e3; renderGuide(); };
 $('#gNow').onclick = () => { guideReset(); renderGuide(); gScroll.scrollLeft = 0; };
@@ -648,7 +668,8 @@ function cardHtml(it, o = {}) {
   // a channel: what is on it now, under its name (unless the page says something else there, e.g. "16 h ago")
   if (!vod && !sub) { const now = nowNext(it).now; if (now && now[2]) sub = now[2]; }
   const rating = vod && it.rating ? `<span class="badge"><svg class="ic"><use href="#i-star"/></svg>${esc(it.rating)}</span>` : '';
-  const tag = o.tag ? `<span class="badge kind">${esc(o.tag)}</span>` : '';
+  const fresh = kind === 'series' ? newCount(it.uid) : 0;   // new episodes (newepisodes.js)
+  const tag = o.tag ? `<span class="badge kind">${esc(o.tag)}</span>` : fresh ? `<span class="badge kind new">${fresh} new</span>` : '';
   const remove = o.remove ? `<button class="c-remove" data-remove title="${esc(o.remove)}" aria-label="${esc(o.remove)}"><svg class="ic"><use href="#i-x"/></svg></button>` : '';
   return `<div class="card ${vod ? 'poster-card' : 'live-card'}${remove ? ' removable' : ''}" data-uid="${esc(it.uid)}" tabindex="0" role="button" title="${esc(title)}">
     <div class="c-img">${imgHtml(pic, vod)}${rating}${tag}${remove}${vod ? '' : '<button class="multi-btn" data-multi title="Add to Multi view" aria-label="Add to Multi view"><svg class="ic"><use href="#i-multi"/></svg></button>'}${o.fav === false ? '' : `<button class="fav${fav ? ' on' : ''}" data-fav aria-label="Favorite"><svg class="ic"><use href="#${fav ? 'i-heart-fill' : 'i-heart'}"/></svg></button>`}${pct ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
@@ -759,6 +780,7 @@ function dockedInDetail() {
 
 function openDetail(it) {
   ws.detail = it;
+  if (it.kind === 'series') newEpSeen(it.uid);   // its new episodes are seen
   ws.plotOpen = false;
   loadDetail(it);
   dlDetailShown(it);

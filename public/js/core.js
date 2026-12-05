@@ -167,8 +167,36 @@ async function loadXtream(p) {
     epgId: s.epg_channel_id || '',
     url: `${base}/live/${enc(p.username)}/${enc(p.password)}/${s.stream_id}.${fmt}`,
     xtream: true,
+    archive: Number(s.tv_archive) === 1 ? Math.max(1, Number(s.tv_archive_duration) || 1) : 0,   // catch-up: days kept
   }));
   return { channels, epgUrl: p.epgUrl || `${base}/xmltv.php?username=${enc(p.username)}&password=${enc(p.password)}` };
+}
+
+/* Catch-up: a channel with an archive (tv_archive) keeps what it showed for some days. A programme that has started
+   plays from its start through the provider's timeshift address, whose start time is in the provider's own time zone
+   (server_info.timezone, asked once per playlist). */
+const xtZones = {};
+function xtTimezone(p) {
+  return (xtZones[p.id] ||= apiJson(xt.api(p, ''), p).then((j) => (j && j.server_info && j.server_info.timezone) || 'UTC').catch(() => { delete xtZones[p.id]; return 'UTC'; }));
+}
+const canCatchup = (ch, prog, now = Date.now()) => !!(ch && ch.archive && ch.xtream && prog && prog[0] < now && prog[0] > now - ch.archive * 86400e3);
+function tzStamp(ms, tz) {
+  let parts;
+  try { parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(ms); }
+  catch { parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(ms); }
+  const g = (t) => parts.find((x) => x.type === t).value;
+  return `${g('year')}-${g('month')}-${g('day')}:${g('hour')}-${g('minute')}`;
+}
+// The programme as something to play: the channel, from the programme's start, as long as the programme lasts
+async function catchupItem(ch, prog) {
+  const p = playlistById(ch.pid);
+  const tz = await xtTimezone(p);
+  const mins = Math.max(1, Math.ceil((prog[1] - prog[0]) / 60e3));
+  return {
+    ...ch, uid: `${ch.uid}@${prog[0]}`,
+    url: `${normServer(p.server)}/timeshift/${enc(p.username)}/${enc(p.password)}/${mins}/${tzStamp(prog[0], tz)}/${ch.id}.ts`,
+    catchup: { title: prog[2] || 'Untitled', start: prog[0], end: prog[1], chUid: ch.uid },
+  };
 }
 
 async function loadShortEpg(ch) {
@@ -405,7 +433,10 @@ async function loadItems(p, mode, force) {
     const base = await loadPlaylist(p, force);
     res = { channels: mode === 'movie' ? base.movies : base.series };
   }
-  return (state.cache[key] = res).channels;
+  state.cache[key] = res;
+  // new episodes of the series followed (newepisodes.js), a little later: the page that asked comes first
+  if (mode === 'series' && typeof newEpScan === 'function') setTimeout(() => newEpScan(p), 3000);
+  return res.channels;
 }
 
 
