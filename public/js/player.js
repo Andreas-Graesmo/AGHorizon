@@ -515,6 +515,14 @@ function liveProgInfo(c) {
   if (c.uid === liveProgUid && Date.now() - liveProgAt < 5000) return;   // the controls redraw many times a second
   liveProgUid = c.uid; liveProgAt = Date.now();
   const el = $('#pcLiveTime');
+  if (c.catchup) {   // a programme from the archive: its own title and times, and GO LIVE back to the channel
+    const k = `${c.uid}|cu|${clock24()}`;
+    if (k === liveProgKey) return;
+    liveProgKey = k;
+    el.hidden = false;
+    el.innerHTML = `<div class="lp-now"><b>${esc(c.catchup.title)}</b><span>${esc(fmtDay(c.catchup.start))} ${esc(fmtTime(c.catchup.start))} – ${esc(fmtTime(c.catchup.end))}</span></div><div class="lp-next">Catch-up · from the start</div>`;
+    return;
+  }
   const { now, next } = nowNext(c);
   const t = Date.now();
   const pct = now ? Math.max(0, Math.min(100, ((t - now[0]) / (now[1] - now[0])) * 100)) : 0;
@@ -523,13 +531,13 @@ function liveProgInfo(c) {
   liveProgKey = key;
   el.hidden = !now;
   if (!now) { el.innerHTML = ''; return; }
-  el.innerHTML = `<div class="lp-now"><b>${esc(now[2] || 'On now')}</b><span>${esc(fmtTime(now[0]))} – ${esc(fmtTime(now[1]))}</span></div>
+  el.innerHTML = `<div class="lp-now"><b>${esc(now[2] || 'On now')}</b><span>${esc(fmtTime(now[0]))} – ${esc(fmtTime(now[1]))}</span>${canCatchup(c, now) ? '<button class="lp-restart" data-startover title="Watch this programme from the start"><svg class="ic"><use href="#i-rewind"/></svg>From start</button>' : ''}</div>
     <div class="lp-bar"><i style="width:${pct.toFixed(1)}%"></i></div>${next ? `<div class="lp-next">Next ${esc(fmtTime(next[0]))} · ${esc(next[2] || '')}</div>` : ''}`;
 }
 function liveRender() {
   liveTick();
-  const behind = liveBehind();
-  const text = behind && liveClock.lag >= 1 ? '−' + fmtClock(Math.round(liveClock.lag)) : '';
+  const behind = liveBehind() || !!(state.current && state.current.catchup);   // catch-up: always behind live
+  const text = behind && liveClock.lag >= 1 && !state.current.catchup ? '−' + fmtClock(Math.round(liveClock.lag)) : '';
   const key = `${behind}|${text}`;
   if (key === liveShown) return;
   liveShown = key;
@@ -545,6 +553,7 @@ function liveRender() {
 // Back to live: hls.js knows where live is, so jump there; other streams are tuned in again, which is live.
 function goLive() {
   const c = state.current;
+  if (c && c.catchup) { playLiveOf(c); return; }   // from the archive back to the channel, live
   if (!c || isVod(c) || TV) return;
   if (hlsPlayer && !tcState.on && hlsPlayer.liveSyncPosition != null) {
     video.currentTime = hlsPlayer.liveSyncPosition;
@@ -562,6 +571,24 @@ video.addEventListener('waiting', () => { if (liveClock.wall) liveClock.held = t
 setInterval(() => { if (state.current && !isVod(state.current)) liveRender(); }, 500);   // the delay counts on while paused
 $('#pcLive').addEventListener('click', goLive);
 
+/* ─────────────────────────── catch-up ─────────────────────────── */
+// the live channel a catch-up item came from (from the playlist; the item itself carries the archive address)
+function liveChannelOf(c) {
+  const base = state.cache[c.pid];
+  return (base && base.channels.find((x) => x.uid === c.catchup.chUid)) || { ...c, uid: c.catchup.chUid, url: c.url.replace(/\/timeshift\/([^/]+)\/([^/]+)\/\d+\/[^/]+\/(\d+)\.ts$/, '/live/$1/$2/$3.ts'), catchup: undefined };
+}
+const playLiveOf = (c) => playChannel(liveChannelOf(c));
+// a programme from the channel's archive (the guide, or From start in the player)
+async function playCatchup(ch, prog) {
+  try { playChannel(await catchupItem(ch, prog)); } catch (e) { toast(`Catch-up could not be started: ${e.message}`, 'err'); }
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-startover]')) return;
+  const c = state.current;
+  const now = c && nowNext(c).now;
+  if (now && canCatchup(c, now)) playCatchup(c, now);
+});
+
 /* ─────────────────────────── play / stop / controls ─────────────────────────── */
 function playChannel(ch) {
   ch = dlLocal(ch);   // a downloaded copy plays from disk
@@ -570,8 +597,8 @@ function playChannel(ch) {
   resumeAt = null;
   audReset(ch);   // and the sound track
   const token = ++playToken;
-  pushRecent(ch);
-  if (!isVod(ch)) loadShortEpg(ch);
+  if (!ch.catchup) pushRecent(ch);   // catch-up: the channel stays in the history, not each programme
+  if (!isVod(ch) && !ch.catchup) loadShortEpg(ch);
   if (TV) tvPlay(ch, token);   // the TV's own player, full screen (tv.js)
   else audStart(ch, token);   // startPlayback, after checking a marked live channel's languages when there's a wish
   mirrorTitle(ch.name);

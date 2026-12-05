@@ -481,10 +481,20 @@ function fbSchedChannels(evs, index, now, done, alive) {
 }
 
 const fbSchedChips = (chs) => `${chs.slice(0, 4).map((ch) => `<button class="chip-btn fb-ch" data-fb-play="${esc(ch.uid)}">${esc(ch.name)}</button>`).join('')}${chs.length > 4 ? `<span class="muted">+${chs.length - 4}</span>` : ''}`;
+// a match not started yet: a reminder (reminders.js), with the first channel showing it once one is known
+const fbBell = (ev, i) => { const on = hasReminder(matchReminder(ev).key); return `<button class="icon-btn sm fb-bell${on ? ' on' : ''}" data-fb-remind="${i}" title="${on ? 'Reminder set' : 'Remind me'}" aria-label="${on ? 'Reminder set' : 'Remind me'}" aria-pressed="${on}"><svg class="ic"><use href="#i-bell"/></svg></button>`; };
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fb-remind]');
+  const list = b && b.closest('.fb-sched-list, .fb-list');
+  const ev = list && list.fbEvents && list.fbEvents[+b.dataset.fbRemind];
+  if (!ev) return;
+  const on = toggleReminder(matchReminder(ev, ev.chs));
+  b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.title = b.ariaLabel = on ? 'Reminder set' : 'Remind me';
+});
 function fbSchedRowHtml(ev, i, now, withLeague) {
   const live = !ev.score && ev.at <= now && now < ev.at + 2 * 3600e3;
   return `<div class="fb-row fb-sched-row${live ? ' live' : ''}" data-ev="${i}">
-      <div class="fb-when">${live ? '<span class="live-badge"><i></i>LIVE</span>' : `<b>${esc(fmtTime(ev.at))}</b>`}</div>
+      <div class="fb-when">${live ? '<span class="live-badge"><i></i>LIVE</span>' : `<b>${esc(fmtTime(ev.at))}</b>`}${ev.at > now && !ev.score ? fbBell(ev, i) : ''}</div>
       <div class="fb-what"><b>${esc(ev.home)} – ${esc(ev.away)}${ev.score ? ` <span class="fb-score">${esc(ev.score)}</span>` : ''}</b>${withLeague && ev.league ? `<p class="muted">${esc(ev.league)}</p>` : ''}</div>
       <div class="fb-chs"></div></div>`;
 }
@@ -507,7 +517,8 @@ async function fbTodayRender() {
   if (!evs.length) { list.innerHTML = `<p class="muted fb-none">No ${esc(name)} matches today.</p>`; return; }
   const now = Date.now();
   list.innerHTML = evs.map((ev, i) => fbSchedRowHtml(ev, i, now, false)).join('');
-  fbSchedChannels(evs, fbIndex(), now, (i, chs) => { const el = list.querySelector(`[data-ev="${i}"] .fb-chs`); if (el) el.innerHTML = fbSchedChips(chs); }, () => box.isConnected);
+  list.fbEvents = evs;
+  fbSchedChannels(evs, fbIndex(), now, (i, chs) => { evs[i].chs = chs; const el = list.querySelector(`[data-ev="${i}"] .fb-chs`); if (el) el.innerHTML = fbSchedChips(chs); }, () => box.isConnected);
 }
 
 async function fbSchedRender() {
@@ -537,7 +548,8 @@ async function fbSchedRender() {
   const now = Date.now(), index = fbIndex();
   const token = fb.sched.token = (fb.sched.token || 0) + 1;
   list.innerHTML = evs.map((ev, i) => fbSchedRowHtml(ev, i, now, league === 'mine')).join('');
+  list.fbEvents = evs;
   // the channels, as they are found (a newer choice of league or day stops this one)
-  fbSchedChannels(evs, index, now, (i, chs) => { const el = list.querySelector(`[data-ev="${i}"] .fb-chs`); if (el) el.innerHTML = fbSchedChips(chs); },
+  fbSchedChannels(evs, index, now, (i, chs) => { evs[i].chs = chs; const el = list.querySelector(`[data-ev="${i}"] .fb-chs`); if (el) el.innerHTML = fbSchedChips(chs); },
     () => fb.sched.token === token && dlg.open);
 }
