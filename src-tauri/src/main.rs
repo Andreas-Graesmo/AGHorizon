@@ -608,9 +608,45 @@ fn open_splash(app: &AppHandle) {
     {
         builder = builder.additional_browser_args(&browser_args());
     }
-    if let Err(e) = builder.build() {
-        eprintln!("the start-up window could not be opened: {e}");
+    // on the screen the app window opens on (where it was last), not always the main one
+    let screen = main_window_screen(app);
+    if screen.is_some() {
+        builder = builder.visible(false);
     }
+    match builder.build() {
+        Err(e) => eprintln!("the start-up window could not be opened: {e}"),
+        Ok(w) => {
+            if let Some(m) = screen {
+                let (sf, pos, size) = (m.scale_factor(), m.position(), m.size());
+                let (w_px, h_px) = ((300.0 * sf) as i32, (340.0 * sf) as i32);
+                let _ = w.set_position(tauri::PhysicalPosition::new(
+                    pos.x + (size.width as i32 - w_px) / 2,
+                    pos.y + (size.height as i32 - h_px) / 2,
+                ));
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }
+    }
+}
+
+// The screen the main window was on when the app last closed: the window-state plugin keeps its place (physical
+// pixels) in .window-state.json in the app's config folder, and puts it back there when the window opens.
+fn main_window_screen(app: &AppHandle) -> Option<tauri::Monitor> {
+    let file = app.path().app_config_dir().ok()?.join(tauri_plugin_window_state::DEFAULT_FILENAME);
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+    let main = saved.get("main")?;
+    let num = |k: &str| main.get(k).and_then(Value::as_i64);
+    let (x, y) = (num("x")?, num("y")?);
+    let (w, h) = (num("width").unwrap_or(0), num("height").unwrap_or(0));
+    let (cx, cy) = (x + w / 2, y + h / 2);
+    let monitors = app.available_monitors().ok()?;
+    let inside = |m: &&tauri::Monitor, px: i64, py: i64| {
+        let (p, s) = (m.position(), m.size());
+        px >= p.x as i64 && py >= p.y as i64 && px < p.x as i64 + s.width as i64 && py < p.y as i64 + s.height as i64
+    };
+    // its middle, else its top-left corner (a window partly off every screen)
+    monitors.iter().find(|m| inside(m, cx, cy)).or_else(|| monitors.iter().find(|m| inside(m, x + 8, y + 8))).cloned()
 }
 
 fn splash_done(app: &AppHandle) {
