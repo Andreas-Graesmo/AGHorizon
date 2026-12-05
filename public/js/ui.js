@@ -1221,7 +1221,7 @@ function updStatus(s) {
   // a version these pages already are, by an interface update: nothing to install
   if (s && s.state === 'available' && uiCovers(s.version)) s = { state: 'current', checkedAt: Date.now() };
   upd.st = s || { state: 'idle' };
-  if (s && s.state === 'downloading') splashSay(null, s.percent || 0, { sub: [s.version, dlSize(s)].filter(Boolean).join(' · ') });   // the start-up screen's bar
+  if (s && s.state === 'downloading') splashSay(null, s.percent || 0, { sub: dlSize(s) });   // the start-up screen's bar
 
   renderUpdBanner();
   if (ui.route === 'settings') renderSettings();
@@ -1326,7 +1326,7 @@ async function updStartup(info) {
     // the pages: when a newer version's are ready, use them now
     const r = await within(uiUpdCheck(), 5000);
     if (r !== 'timeout' && uiUpd.st && uiUpd.st.ready && uiUpd.st.ready !== uiUpd.st.version && bootSplash.el) {
-      splashSay(bootSplash.native ? 'Installing update…' : `Installing update ${uiUpd.st.ready}…`, 100, { sub: uiUpd.st.ready });
+      splashSay('Installing update…', 100);
       const a = await uiApi('/api/ui/apply', {}).catch(() => null);
       if (a && a.state === 'applied') {
         try { sessionStorage.setItem('agh.uiStartup', '1'); } catch { /* storage blocked */ }
@@ -1340,10 +1340,10 @@ async function updStartup(info) {
       await within(d.updater.check(), 5000);
       const st = upd.st || {};
       if (st.state === 'available' && !st.manual && bootSplash.el) {
-        splashSay('Downloading update…', 0, { later: true, sub: st.version });
+        splashSay('Downloading update…', 0, { later: true, sub: '' });
         await d.updater.download();
         if (bootSplash.el && upd.st.state === 'ready') {
-          splashSay('Installing update…', 100, { later: false, sub: `${st.version} · AG Horizon starts again by itself` });
+          splashSay('Installing update…', 100, { later: false, sub: 'AG Horizon starts again by itself' });
           await d.updater.install();   // the app restarts with it
           return;
         }
