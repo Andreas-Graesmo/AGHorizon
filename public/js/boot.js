@@ -45,6 +45,9 @@ go('dashboard', { push: false });
 // desktop app: the window is hidden until this first view has been drawn (after the next frame). Not after the
 // reload that brings in an interface update (ui.js, uiUpdApplySoon): the window was hidden or minimised on purpose.
 const uiReloaded = (() => { try { const v = sessionStorage.getItem('agh.uiReload'); sessionStorage.removeItem('agh.uiReload'); return !!v; } catch { return false; } })();
+// the start-up screen (ui.js, updStartup): from the first frame, while the app looks for an update. Only in the apps,
+// not after a reload that already brought one in.
+if ((window.__TAURI__ || TV) && !uiReloaded && !updStartupReloaded() && LS.get('tuner.autoUpdate', true)) splashShow();
 if (!uiReloaded || TV) requestAnimationFrame(() => setTimeout(tunerDesktop.ready));
 
 /* Reload every playlist when the app starts (last used one first), so lists, guide and status are fresh. */

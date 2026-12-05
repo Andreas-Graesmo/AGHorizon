@@ -1219,6 +1219,7 @@ function updStatus(s) {
   // a version these pages already are, by an interface update: nothing to install
   if (s && s.state === 'available' && uiCovers(s.version)) s = { state: 'current', checkedAt: Date.now() };
   upd.st = s || { state: 'idle' };
+  if (s && s.state === 'downloading') splashSay(null, s.percent || 0);   // the start-up screen's bar
   renderUpdBanner();
   if (ui.route === 'settings') renderSettings();
 }
@@ -1241,20 +1242,94 @@ function updSaySince() {
 function initUpdates() {
   const d = window.tunerDesktop;
   d.updater.onStatus(updStatus);
-  Promise.all([d.appInfo(), d.updater.status(), uiApi('/api/ui').catch(() => null)]).then(([info, st, ui]) => {
+  Promise.all([d.appInfo(), d.updater.status(), uiApi('/api/ui').catch(() => null)]).then(([info, st, pages]) => {
     upd.info = info; upd.st = st || upd.st;
-    if (ui) uiUpd.st = ui;
+    if (pages) uiUpd.st = pages;
     updSaySince();
     if (upd.st.state === 'available' && uiCovers(upd.st.version)) upd.st = { state: 'idle' };
     if (updChannel() !== info.channel) d.updater.setChannel(updChannel()).catch(() => {});
     renderUpdBanner();
     if (ui.route === 'settings') renderSettings();
-    // a Mac only checks for a newer version: it downloads it from GitHub
     if (LS.get('tuner.autoUpdate', true)) {
-      setTimeout(() => updCheckAll(), 6000);
+      updStartup(info);
       setInterval(() => { if (LS.get('tuner.autoUpdate', true)) updCheckAll(); }, 6 * 3600e3);   // an app left running (a TV) checks again
+    } else splashHide();
+  }).catch(() => splashHide());
+}
+
+/* ── The start-up screen, like Discord's: while the app starts it looks for an update, and takes it before you begin.
+   An update of the pages (a few hundred kB) is in place in a second; a full update downloads with its progress and
+   installs (Later lets the app start meanwhile; it then installs when the app closes). A TV only takes the pages here:
+   for a new app Android asks, so that stays the banner. Offline or slow, the app starts after a few seconds as it
+   would have. ── */
+const bootSplash = { el: null };
+function splashShow() {
+  if (bootSplash.el) return;
+  const el = document.createElement('div');
+  el.id = 'bootSplash';
+  el.innerHTML = `<div class="bs-card"><svg class="bs-logo" aria-hidden="true"><use href="#i-logo"/></svg>
+    <p class="bs-text">Checking for updates…</p><div class="bs-bar busy"><i></i></div>
+    <button class="btn ghost bs-later" hidden>Later</button></div>`;
+  el.querySelector('.bs-later').addEventListener('click', splashHide);
+  document.body.appendChild(el);
+  bootSplash.el = el;
+}
+// pct: 0–100, or nothing for "working on it"
+function splashSay(text, pct) {
+  const el = bootSplash.el;
+  if (!el) return;
+  if (text) el.querySelector('.bs-text').textContent = text;
+  const bar = el.querySelector('.bs-bar');
+  bar.classList.toggle('busy', pct == null);
+  bar.querySelector('i').style.width = pct == null ? '' : `${Math.max(2, Math.min(100, pct))}%`;
+}
+function splashHide() {
+  const el = bootSplash.el;
+  if (!el) return;
+  bootSplash.el = null;
+  el.classList.add('out');
+  setTimeout(() => el.remove(), 350);
+}
+// the reload that brings in pages taken at start (boot.js shows no start-up screen after it)
+function updStartupReloaded() {
+  try { const v = sessionStorage.getItem('agh.uiStartup'); sessionStorage.removeItem('agh.uiStartup'); return !!v; } catch { return false; }
+}
+const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r('timeout'), ms))]);
+async function updStartup(info) {
+  const d = window.tunerDesktop;
+  let checkedFull = false;
+  try {
+    // the pages: when a newer version's are ready, use them now
+    const r = await within(uiUpdCheck(), 5000);
+    if (r !== 'timeout' && uiUpd.st && uiUpd.st.ready && uiUpd.st.ready !== uiUpd.st.version && bootSplash.el) {
+      splashSay(`Installing update ${uiUpd.st.ready}…`, 100);
+      const a = await uiApi('/api/ui/apply', {}).catch(() => null);
+      if (a && a.state === 'applied') {
+        try { sessionStorage.setItem('agh.uiStartup', '1'); } catch { /* storage blocked */ }
+        location.reload();
+        return;
+      }
     }
-  }).catch(() => {});
+    // a whole new version: download it here, with its progress, and install it (not on a TV: Android asks)
+    if (r !== 'timeout' && info.updater && !TV && bootSplash.el) {
+      checkedFull = true;
+      await within(d.updater.check(), 5000);
+      const st = upd.st || {};
+      if (st.state === 'available' && !st.manual && bootSplash.el) {
+        bootSplash.el.querySelector('.bs-later').hidden = false;
+        splashSay(`Downloading update ${st.version}…`, 0);
+        await d.updater.download();
+        if (bootSplash.el && upd.st.state === 'ready') {
+          splashSay(`Installing update ${st.version}…`, 100);
+          await d.updater.install();   // the app restarts with it
+          return;
+        }
+      }
+    }
+  } catch { /* the app starts as it is */ }
+  splashHide();
+  // what the start-up screen didn't look at: a Mac that can't install, a TV, or a check that took too long
+  if (!checkedFull && (info.updater || info.platform === 'darwin' || TV)) d.updater.check();
 }
 
 function renderSettings() {
