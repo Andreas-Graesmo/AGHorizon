@@ -87,7 +87,8 @@ When the test version is good, merge `test` into `main` (a pull request), and on
 
 ## 5. What users see
 
-- On start (if "Check for updates when the app starts" is on) and whenever they press **Check for updates**, the app asks GitHub for the newest published release.
+- On start (if "Check for updates when the app starts" is on) a start-up screen, like Discord's, says "Checking for updates…" for a second or two. An interface update (section 9) is put in place there and the app opens with it; a full update downloads there with its progress and installs (**Later** lets the app start meanwhile; a TV shows its banner instead, since Android asks). Offline or slow, the app starts after a few seconds as it would have. **Check for updates** asks again at any time.
+- On Windows the installer first waits (up to 8 s) for the app to finish closing (`src-tauri/windows/installer-hooks.nsh`), so an update started from inside the app doesn't stop with "Failed to kill AG Horizon".
 - If one is newer it shows "Version X is available" → **Download update** (progress bar) → **Restart and install**. A downloaded update also installs by itself the next time the app is closed.
 - Their playlists, favorites and history are kept; they live in the user data folder, not in the installation.
 - **Interface updates.** When a release changed only the pages (`public/`), an app that is one version behind doesn't get the installer at all: it takes `AG-Horizon-UI-<version>.tar.gz` (about 0.5 MB), checks its signature, and uses it once the window is hidden and nothing plays, or the next time it starts. No installer window, no download button, and on a TV no "Update?" from Android. About shows e.g. "v3.2.1 (app 3.2.0)". See section 9.
