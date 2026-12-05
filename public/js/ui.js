@@ -1221,7 +1221,8 @@ function updStatus(s) {
   // a version these pages already are, by an interface update: nothing to install
   if (s && s.state === 'available' && uiCovers(s.version)) s = { state: 'current', checkedAt: Date.now() };
   upd.st = s || { state: 'idle' };
-  if (s && s.state === 'downloading') splashSay(null, s.percent || 0);   // the start-up screen's bar
+  if (s && s.state === 'downloading') splashSay(null, s.percent || 0, { sub: [s.version, dlSize(s)].filter(Boolean).join(' · ') });   // the start-up screen's bar
+
   renderUpdBanner();
   if (ui.route === 'settings') renderSettings();
 }
@@ -1264,9 +1265,21 @@ function initUpdates() {
    installs (Later lets the app start meanwhile; it then installs when the app closes). A TV only takes the pages here:
    for a new app Android asks, so that stays the banner. Offline or slow, the app starts after a few seconds as it
    would have. ── */
-const bootSplash = { el: null };
+// The desktop apps have a window of their own for it (main.rs open_splash, loading/splash.html), up from the moment
+// the app starts, the main window hidden behind it until this is done. A TV draws it over the page.
+const bootSplash = { el: null, native: null, last: {} };
+// "12.3 of 48.0 MB", while a full update downloads
+const dlSize = (s) => (s.total ? `${(s.got / 1048576).toFixed(1)} of ${(s.total / 1048576).toFixed(1)} MB` : '');
 function splashShow() {
   if (bootSplash.el) return;
+  const nat = !TV && window.tunerDesktop && window.tunerDesktop.splash;
+  if (nat) {
+    bootSplash.native = nat;
+    bootSplash.el = { native: true };
+    nat.onLater(() => { if (bootSplash.el) { bootSplash.el = null; } });   // the app is shown; the update goes on in the background
+    splashSay('Checking for updates…');
+    return;
+  }
   const el = document.createElement('div');
   el.id = 'bootSplash';
   el.innerHTML = `<div class="bs-card"><svg class="bs-logo" aria-hidden="true"><use href="#i-logo"/></svg>
@@ -1276,10 +1289,18 @@ function splashShow() {
   document.body.appendChild(el);
   bootSplash.el = el;
 }
-// pct: 0–100, or nothing for "working on it"
-function splashSay(text, pct) {
+// pct: 0–100, or nothing for "working on it"; o.later: offer Later (a full update's download), o.sub: a second line
+function splashSay(text, pct, o = {}) {
   const el = bootSplash.el;
   if (!el) return;
+  if (bootSplash.native) {
+    const s = { ...bootSplash.last, ...(text ? { text } : {}), pct: pct == null ? null : pct, ...o };
+    s.accent = (ACCENTS[LS.get('tuner.accent', 'coral')] || ACCENTS.coral)[0];
+    bootSplash.last = s;
+    bootSplash.native.say(s);
+    return;
+  }
+  if (o.later != null) el.querySelector('.bs-later').hidden = !o.later;
   if (text) el.querySelector('.bs-text').textContent = text;
   const bar = el.querySelector('.bs-bar');
   bar.classList.toggle('busy', pct == null);
@@ -1289,6 +1310,7 @@ function splashHide() {
   const el = bootSplash.el;
   if (!el) return;
   bootSplash.el = null;
+  if (bootSplash.native) { window.tunerDesktop.ready(); return; }   // the main window shows, that one closes
   el.classList.add('out');
   setTimeout(() => el.remove(), 350);
 }
@@ -1304,7 +1326,7 @@ async function updStartup(info) {
     // the pages: when a newer version's are ready, use them now
     const r = await within(uiUpdCheck(), 5000);
     if (r !== 'timeout' && uiUpd.st && uiUpd.st.ready && uiUpd.st.ready !== uiUpd.st.version && bootSplash.el) {
-      splashSay(`Installing update ${uiUpd.st.ready}…`, 100);
+      splashSay(bootSplash.native ? 'Installing update…' : `Installing update ${uiUpd.st.ready}…`, 100, { sub: uiUpd.st.ready });
       const a = await uiApi('/api/ui/apply', {}).catch(() => null);
       if (a && a.state === 'applied') {
         try { sessionStorage.setItem('agh.uiStartup', '1'); } catch { /* storage blocked */ }
@@ -1318,11 +1340,10 @@ async function updStartup(info) {
       await within(d.updater.check(), 5000);
       const st = upd.st || {};
       if (st.state === 'available' && !st.manual && bootSplash.el) {
-        bootSplash.el.querySelector('.bs-later').hidden = false;
-        splashSay(`Downloading update ${st.version}…`, 0);
+        splashSay('Downloading update…', 0, { later: true, sub: st.version });
         await d.updater.download();
         if (bootSplash.el && upd.st.state === 'ready') {
-          splashSay(`Installing update ${st.version}…`, 100);
+          splashSay('Installing update…', 100, { later: false, sub: `${st.version} · AG Horizon starts again by itself` });
           await d.updater.install();   // the app restarts with it
           return;
         }

@@ -23,6 +23,7 @@
     "allow-sync",
     "allow-popups",
     "allow-updater",
-    "allow-keep-awake"
+    "allow-keep-awake",
+    "allow-splash"
   ]
 }

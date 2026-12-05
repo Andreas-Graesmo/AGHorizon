@@ -204,7 +204,7 @@ async fn download(app: &AppHandle) -> Value {
                     let percent = (got * 100 / total).min(100);
                     if percent != shown {
                         shown = percent;
-                        send(&progress, json!({ "state": "downloading", "version": v, "percent": percent }));
+                        send(&progress, json!({ "state": "downloading", "version": v, "percent": percent, "got": got, "total": total }));
                     }
                 }
             },

@@ -48,7 +48,8 @@ const uiReloaded = (() => { try { const v = sessionStorage.getItem('agh.uiReload
 // the start-up screen (ui.js, updStartup): from the first frame, while the app looks for an update. Only in the apps,
 // not after a reload that already brought one in.
 if ((window.__TAURI__ || TV) && !uiReloaded && !updStartupReloaded() && LS.get('tuner.autoUpdate', true)) splashShow();
-if (!uiReloaded || TV) requestAnimationFrame(() => setTimeout(tunerDesktop.ready));
+// (with the desktop apps' own start-up window, the app shows when that is done: splashHide)
+if (!uiReloaded || TV) requestAnimationFrame(() => setTimeout(() => { if (!bootSplash.native || !bootSplash.el) tunerDesktop.ready(); }));
 
 /* Reload every playlist when the app starts (last used one first), so lists, guide and status are fresh. */
 async function startupReload() {
