@@ -18,6 +18,10 @@
   - patch: only fixes and small polish.
   Betas carry the version they lead up to (e.g. 3.3.0-beta.1). If the betas were numbered for a smaller bump than the
   changes deserve, say so before tagging the stable version.
+- Always write release notes before tagging, betas included: `docs/release-notes/<version>.md` on the branch that is
+  tagged. The release is made with them (release.yml), and Tag a release refuses a version without them. Written for
+  the people using the app: what is new and what is fixed since the last release (for a stable version, since the
+  last stable one), in plain words, no commit hashes. Also give them in the chat.
 - Stable versions are tagged from `main` only, betas from `test` only, through the Tag a release workflow (RELEASING.md).
 - Release a beta only when CI is green.
 - Stable releases stay drafts until the owner publishes them.

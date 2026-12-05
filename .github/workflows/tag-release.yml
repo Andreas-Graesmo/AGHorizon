@@ -38,6 +38,7 @@ jobs:
             *) [ "$BRANCH" = main ] || { echo "::error::a stable version ($VERSION) is tagged from main only"; exit 1; } ;;
           esac
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then echo "::error::$tag exists already"; exit 1; fi
+          [ -s "docs/release-notes/$VERSION.md" ] || { echo "::error::no release notes: write docs/release-notes/$VERSION.md on $BRANCH first"; exit 1; }
           echo "tagging $tag at $(git rev-parse --short HEAD) ($(git log -1 --format=%s)) on $BRANCH"
       - name: Tag
         run: |
