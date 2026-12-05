@@ -1132,7 +1132,7 @@ function updatesCard() {
   const ch = updChannel();
   const chSeg = `<div class="seg">${[['stable', 'Stable'], ['test', 'Test']].map(([v, l]) => `<button data-act="upd-channel" data-val="${v}" class="${ch === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   return `<section class="set-card">
-    <div class="set-row"><div><b>AG Horizon ${uiVersion() ? 'v' + esc(uiVersion()) : ''}</b>${info.version && uiVersion() !== info.version ? ` <span class="muted">(app ${esc(info.version)})</span>` : ''}<p class="muted">${line}</p>${uiUpd.st && uiUpd.st.ready && uiUpd.st.ready !== uiUpd.st.version ? `<p class="muted">Version ${esc(uiUpd.st.ready)} is downloaded and is used the next time AG Horizon starts.</p>` : ''}${uiUpd.err ? `<p class="muted">The update to the app’s pages didn’t work: ${esc(uiUpd.err)}</p>` : ''}</div><div class="upd-btns">${whatsNewBtn} ${btn}</div></div>
+    <div class="set-row"><div><b>AG Horizon ${uiVersion() ? 'v' + esc(uiVersion()) : ''}</b><p class="muted">${line}</p>${uiUpd.st && uiUpd.st.ready && uiUpd.st.ready !== uiUpd.st.version ? `<p class="muted">Version ${esc(uiUpd.st.ready)} is downloaded and is used the next time AG Horizon starts.</p>` : ''}${uiUpd.err ? `<p class="muted">The update to the app’s pages didn’t work: ${esc(uiUpd.err)}</p>` : ''}</div><div class="upd-btns">${whatsNewBtn} ${btn}</div></div>
     <div class="set-row"><div><b>Check for updates when the app starts</b></div><label class="switch"><input type="checkbox" data-set="autoUpdate"${auto ? ' checked' : ''}><span></span></label></div>
     <div class="set-row"><div><b>Update channel</b><p class="muted">${ch === 'test'
       ? 'Test: you also get test versions (for example 2.5.0-beta.1) before they are released to everyone. They can have bugs.'
