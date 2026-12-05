@@ -25,10 +25,13 @@ const START_TIMEOUT: Duration = Duration::from_secs(20);
 
 // WebView2 flags (tested before the move to Tauri). Tauri's own defaults come first, because
 // setting additional_browser_args replaces them.
+// No video overlays: Windows can show a playing video on a hardware plane of its own, over the page, and on a
+// portrait (rotated) screen that plane covered the player's controls – they could be hovered and clicked but not
+// seen (owner's 1440x2560 screen). Every video is drawn as part of the page instead.
 #[cfg(windows)]
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
     --enable-features=PlatformHEVCDecoderSupport --enable-blink-features=AudioVideoTracks \
-    --autoplay-policy=no-user-gesture-required";
+    --autoplay-policy=no-user-gesture-required --disable-direct-composition-video-overlays";
 
 struct Server(Mutex<Option<CommandChild>>);
 
