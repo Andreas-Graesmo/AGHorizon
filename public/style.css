@@ -1080,7 +1080,7 @@ html.tv [data-multi], html.tv .multi-btn, html.tv [data-dl], html.tv .ep-dl, htm
 html.tv #typeTiles [data-type="file"], html.tv #player, html.tv [data-copy], html.tv [data-sync="copy"], html.tv .card .c-remove { display: none !important; }
 /* the top bar on a TV: the playlist and search only. Adding a playlist is on the Playlists page (and the welcome page),
    the theme in Settings › Appearance, reloading on the Playlists page; the categories always show; the remote has Back */
-html.tv #btnAdd, html.tv #btnTheme, html.tv #wsRefresh, html.tv #wsSideToggle, html.tv #btnBack, html.tv [data-act="cats-collapse"] { display: none !important; }
+html.tv #btnTheme, html.tv #wsRefresh, html.tv #wsSideToggle, html.tv #btnBack, html.tv [data-act="cats-collapse"] { display: none !important; }
 html.tv #topbar { -webkit-app-region: no-drag; }
 html.tv, html.tv body { cursor: default; }
 /* the focus ring: what the remote is on */
@@ -1254,9 +1254,9 @@ dialog.prof-pick::backdrop { background: rgba(4, 6, 12, .78); backdrop-filter: b
 /* ───────────────────────────── phones: a tab bar at the bottom (ui.js: More) ───────────────────────────── */
 .nav-more { display: none; }
 .more-sheet[hidden] { display: none; }
-/* the iOS app (mobile.js): no keyboard shortcuts, other windows or downloads */
+/* the iOS app (mobile.js): no keyboard shortcuts, Multi view, other windows or downloads (picture-in-picture is iOS's own) */
 html.ios #btnKeys, html.ios #btnPalette, html.ios #nav [data-route="multiview"], html.ios #nav [data-route="downloads"],
-html.ios [data-multi], html.ios .multi-btn, html.ios [data-dl], html.ios .ep-dl, html.ios [data-act="dl-season"], html.ios #pPip, html.ios #pMirror { display: none !important; }
+html.ios [data-multi], html.ios .multi-btn, html.ios #pMulti, html.ios [data-dl], html.ios .ep-dl, html.ios [data-act="dl-season"], html.ios #pMirror { display: none !important; }
 /* The app fills the screen (viewport-fit=cover); what is under the clock, the Dynamic Island or the home indicator is
    the safe area's to leave free. On a computer all of it is 0. */
 html { background: var(--nav); }
@@ -1326,6 +1326,24 @@ html { background: var(--nav); }
   .type-tiles button b { font-size: 12.5px; }
   .type-tiles button small { display: none; }
   .form-actions { flex-wrap: wrap; }
+  /* a page scrolls up and down only: what is too wide shortens or wraps instead of letting the page be dragged sideways */
+  .view { overflow-x: hidden; }
+  /* the dashboard's picture: a third of the screen, so the rails show under it */
+  .hero { height: clamp(280px, 44vh, 400px); }
+  .hero-in { padding-bottom: 60px; }
+  .hero h1 { font-size: 28px; }
+  .hero-plot { -webkit-line-clamp: 2; }
+  /* Categories: the whole screen above the tab bar; choosing one closes them (workspace.js) */
+  .ws-body[data-side=on] .cats-col { position: fixed; z-index: 120; left: 0; right: 0; top: 0; bottom: calc(var(--tabbar) + var(--safe-bottom)); width: auto; height: auto;
+    padding: var(--safe-top) var(--safe-right) 0 var(--safe-left); border: 0; }
+  .ws-body[data-side=on] .cats-col .cats-head { min-height: var(--topbar); }
+  .ws-body[data-side=on] .cats-col .cat { min-height: 44px; font-size: 15px; }
+  /* Football: the team picker and its buttons wrap; a match is one column, its channels under it */
+  .fb-pick { flex-wrap: wrap; }
+  .fb-pick select { flex: 1 1 160px; min-width: 0; }
+  .fb-row { grid-template-columns: minmax(0, 1fr); }
+  .fb-sched-row .fb-chs { grid-column: 1; }
+  .page-head { flex-wrap: wrap; }
   /* the tab bar is under the page: a toast or the mini player stays above it */
   #toasts { bottom: calc(var(--tabbar) + var(--safe-bottom) + 10px); }
 }

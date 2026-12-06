@@ -67,6 +67,7 @@ async function loadWs({ force = false } = {}) {
 // In a window under 1100 px wide the categories fold away (three columns and the player don't fit); the categories
 // button shows them again, for as long as the app runs. Not on a TV: the remote walks through that column.
 const narrowWs = matchMedia('(max-width: 1100px)');
+const phoneWs = matchMedia('(max-width: 700px)');   // style.css: there the categories cover the screen
 const wsSideShown = () => (TV ? true : narrowWs.matches ? !!ws.sideNarrow : ws.side);   // a TV has no button to hide them
 narrowWs.addEventListener('change', () => { if (ui.route === 'ws') { renderWsChrome(); if (ws.mode === 'live' && ws.lv === 'channels') renderLiveList(); } });
 function renderWsChrome() {
@@ -214,7 +215,9 @@ function wireCats(prefix, listId, onPick) {
       redraw(k);
       return;
     }
-    const b = e.target.closest('[data-cat]'); if (!b) return; ws.cat = (ws.cat === b.dataset.cat && ws.cat !== '*') ? '*' : b.dataset.cat; ws.lists = true; onPick(false); });
+    const b = e.target.closest('[data-cat]'); if (!b) return; ws.cat = (ws.cat === b.dataset.cat && ws.cat !== '*') ? '*' : b.dataset.cat; ws.lists = true; onPick(false);
+    if (phoneWs.matches && ws.sideNarrow && !TV) toggleWsSide();   // on a phone they cover the screen: the choice is made
+  });
 }
 wireCats('live', 'liveCatList', (catsOnly) => { if (catsOnly) renderLiveCats(); else { ws.q = ''; syncTopSearch(); $('#topInput').value = ''; renderLive(); } });
 

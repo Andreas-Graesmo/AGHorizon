@@ -474,9 +474,21 @@ const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
 $('#pcSpeed').addEventListener('click', () => { const i = SPEEDS.indexOf(video.playbackRate || 1); video.playbackRate = SPEEDS[(i + 1) % SPEEDS.length]; syncCtl(); osd('Speed ' + video.playbackRate + '×'); });
 // one click toggles play, a double click goes full screen. Not in the PiP window (#32): there a click only shows the
 // controls, since moving the window starts with a click on the picture; the button, Space and K still pause.
+// On a touch screen a tap shows the controls and the next one hides them; pausing is the button's (a phone has no pointer
+// to show them by, and a tap that paused the video was a tap to see the controls).
 let clickTimer = 0;
+let tapCtlWasOn = null;   // a finger came down on the player: were the controls showing then (the tap's mousemove shows them)
+playerEl.addEventListener('pointerdown', (e) => { tapCtlWasOn = e.pointerType === 'touch' ? playerEl.classList.contains('ctl-on') : null; }, true);
+// the picture, or the controls' empty room around their buttons
+playerEl.addEventListener('click', (e) => {
+  const was = tapCtlWasOn;
+  tapCtlWasOn = null;
+  if (was === null || e.target.closest('button, input, select, a, label, .menu, .p-mini')) return;
+  if (was) { clearTimeout(ctlTimer); playerEl.classList.remove('ctl-on'); } else showCtl();
+});
 video.addEventListener('click', () => {
   clearTimeout(clickTimer);
+  if (tapCtlWasOn !== null) return;   // a tap: the player's click below
   if (pipDoc) { showCtl(); return; }
   clickTimer = setTimeout(() => { if (state.current) togglePlay(); }, 230);
 });
@@ -684,7 +696,18 @@ const onPipDoc = (type, fn, capture = false) => { pipHandlers.push([type, fn, ca
 
 // A frameless always-on-top pop-up (src-tauri/src/main.rs); the web view doesn't create document picture-in-picture windows.
 function togglePip() {
+  if (IOS) { iosPip(); return; }
   if (pipWin) pipWin.close(); else openPipWindow();
+}
+// The iOS app has no other windows: there iOS's own picture-in-picture takes the video (it plays on over other apps)
+function iosPip() {
+  if (!state.current) return;
+  if (document.pictureInPictureElement) { document.exitPictureInPicture().catch(() => {}); return; }
+  if (video.requestPictureInPicture && document.pictureInPictureEnabled !== false) {
+    video.requestPictureInPicture().catch((e) => toast('Picture-in-picture is not available: ' + e.message, 'err'));
+  } else if (video.webkitSupportsPresentationMode && video.webkitSupportsPresentationMode('picture-in-picture')) {
+    video.webkitSetPresentationMode(video.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
+  } else toast('Picture-in-picture is not available.', 'err');
 }
 
 async function openPipWindow() {
