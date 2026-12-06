@@ -88,6 +88,14 @@ targets:
       - sdk: WebKit.framework
     preBuildScripts:
       - script: |
+          # Xcode runs this without the terminal's PATH, so npm (nvm, nodejs.org) and cargo (rustup) aren't found: take the
+          # PATH of a login shell, as the terminal has it
+          for sh in "$SHELL" /bin/zsh /bin/bash; do
+            [ -x "$sh" ] || continue
+            p=$("$sh" -ilc 'echo "__PATH__$PATH"' 2>/dev/null </dev/null | sed -n 's/^__PATH__//p' | tail -n 1)
+            [ -n "$p" ] && { PATH="$p:$PATH"; break; }
+          done
+          export PATH="$HOME/.cargo/bin:/usr/local/bin:/opt/homebrew/bin:$PATH"
           npm run -- tauri ios xcode-script -v --platform "${PLATFORM_DISPLAY_NAME:?}" --sdk-root "${SDKROOT:?}" --framework-search-paths "${FRAMEWORK_SEARCH_PATHS:?}" --header-search-paths "${HEADER_SEARCH_PATHS:?}" --gcc-preprocessor-definitions "${GCC_PREPROCESSOR_DEFINITIONS:-}" --configuration "${CONFIGURATION:?}" ${FORCE_COLOR} ${ARCHS:?}
         name: Build Rust Code
         basedOnDependencyAnalysis: false
