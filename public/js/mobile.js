@@ -11,6 +11,10 @@ const IOS = typeof window !== 'undefined' && !!window.AGHorizonIOS && !window.AG
 if (IOS && !window.tunerDesktop) {
   document.documentElement.classList.add('ios');
   window.tunerDesktop = iosShell();
+  // An app doesn't zoom: iOS zoomed into the page when a text box got the focus, and stayed there (too big for the
+  // screen). Only in the app: a phone's browser keeps pinch-to-zoom.
+  const vp = document.querySelector('meta[name=viewport]');
+  if (vp && !/maximum-scale/.test(vp.content)) vp.content += ', maximum-scale=1';
 }
 
 function iosShell() {
