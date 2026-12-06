@@ -112,11 +112,28 @@ $('#btnTheme').addEventListener('click', () => {
 /* ─────────────────────────────── navigation ─────────────────────────────── */
 function updateBack() { $('#btnBack').hidden = !(ui.hist.length || (ui.route === 'ws' && ws.detail)); }
 
+// what scrolls on the page shown now: Back puts it where it was
+function pageScroller() {
+  if (ui.route !== 'ws') return $('#v-' + ui.route);
+  if (ws.detail) return $('#wsDetail');
+  return ws.mode === 'live' ? (ws.lv === 'channels' ? $('#liveGridScroll') : null) : $('#vodScroll');
+}
+// a step back to the page as it is now
+function pushHist() {
+  const sc = pageScroller();
+  ui.hist.push({ route: ui.route, ws: ui.route === 'ws' ? { pid: ws.pid, mode: ws.mode, detail: ws.detail ? ws.detail.uid : null } : null, scroll: sc ? sc.scrollTop : 0 });
+  if (ui.hist.length > 40) ui.hist.shift();
+}
+function restoreScroll(y) {
+  if (!y) return;
+  // the page may still be filling in (rails, a grid drawn in parts): try again until it is long enough
+  let n = 0;
+  const put = () => { const sc = pageScroller(); if (!sc) return; sc.scrollTop = y; if (Math.abs(sc.scrollTop - y) > 2 && ++n < 12) setTimeout(put, 120); };
+  requestAnimationFrame(put);
+}
+
 function go(route, { push = true } = {}) {
-  if (push && ui.route && (ui.route !== route || route === 'ws')) {
-    ui.hist.push({ route: ui.route, ws: ui.route === 'ws' ? { pid: ws.pid, mode: ws.mode, detail: ws.detail ? ws.detail.uid : null } : null });
-    if (ui.hist.length > 40) ui.hist.shift();
-  }
+  if (push && ui.route && (ui.route !== route || route === 'ws')) pushHist();
   if (ui.route === 'multiview' && route !== 'multiview') mvLeave();
   ui.route = route;
   document.documentElement.dataset.route = route;   // for style.css (e.g. notifications away from Multi view's pictures)
@@ -130,14 +147,24 @@ function go(route, { push = true } = {}) {
   dlSyncWatching();   // multi view streams count as watching too
 }
 
+// Back goes to where you were before, the way you came: a title opened from the dashboard (or search, favourites…)
+// goes back there, not to the grid of its playlist; one opened from that grid goes back to the grid.
+const wsHere = (h) => ui.route === 'ws' && !ws.loading && ws.pid === h.pid && ws.mode === h.mode;
+const sameAsNow = (h) => h.route === ui.route && (h.route !== 'ws' || (h.ws && wsHere(h.ws) && (h.ws.detail || null) === (ws.detail ? ws.detail.uid : null)));
 async function goBack() {
-  if (ui.route === 'ws' && ws.detail) { closeDetail(); updateBack(); return; }
-  const h = ui.hist.pop();
-  if (!h) { updateBack(); return; }
+  let h = ui.hist.pop();
+  while (h && sameAsNow(h)) h = ui.hist.pop();   // a page closed some other way (its ×) is not a step back
+  if (!h) { if (ui.route === 'ws' && ws.detail) closeDetail(); updateBack(); return; }
   if (h.route === 'ws' && h.ws && playlistById(h.ws.pid)) {
-    await openWorkspace(h.ws.pid, h.ws.mode, { push: false });
-    if (h.ws.detail) { const it = ws.items.find((i) => i.uid === h.ws.detail); if (it) openDetail(it); }
-  } else go(h.route === 'ws' ? 'dashboard' : h.route, { push: false });
+    if (!wsHere(h.ws)) await openWorkspace(h.ws.pid, h.ws.mode, { push: false });
+    const it = h.ws.detail && (ws.items.find((i) => i.uid === h.ws.detail) || ws.all.find((i) => i.uid === h.ws.detail));
+    if (it) { if (!ws.detail || ws.detail.uid !== it.uid) openDetail(it); }
+    else if (ws.detail) closeDetail();
+  } else {
+    if (ui.route === 'ws' && ws.detail) { ws.detail = null; renderWsChrome(); renderVod(); }   // left behind: the tab opens on its grid
+    go(h.route === 'ws' ? 'dashboard' : h.route, { push: false });
+  }
+  restoreScroll(h.scroll);
   updateBack();
 }
 $('#btnBack').addEventListener('click', goBack);
@@ -466,12 +493,12 @@ async function openItem(it) {
     playChannel(real);
     setTimeout(() => scrollLiveTo(real.uid), 60);
   } else if (it.kind === 'episode') {
-    openDetail(real);
+    openDetail(real, { push: inPlace });
     const d = await detailReady(real);
     const ep = allEpisodes((d && d.seasons) || {}).find((e) => e.uid === it.uid);
     if (ep) { state.season[real.uid] = ep.season; playChannel(ep); }
   } else {
-    openDetail(real);
+    openDetail(real, { push: inPlace });   // from this page's own grid: back comes back to it; from elsewhere, back goes there
   }
 }
 
@@ -1797,7 +1824,7 @@ function onAppKeydown(e) {
   if (key === '?') { e.preventDefault(); openHelp(); return; }
   if (key === '/') { e.preventDefault(); focusContextSearch(); return; }
   if (ui.route === 'multiview') return;     // Multi view has its own keys (multiview.js)
-  if (key === 'Escape') { if (!document.fullscreenElement && ui.route === 'ws' && ws.detail) closeDetail(); return; }
+  if (key === 'Escape') { if (!document.fullscreenElement && ui.route === 'ws' && ws.detail) goBack(); return; }
   if (/^[0-9]$/.test(key) && ui.route === 'ws' && ws.mode === 'live' && ws.items.length) {
     numBuf += key; flash('Channel ' + numBuf);
     clearTimeout(numTimer);

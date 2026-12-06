@@ -781,7 +781,8 @@ function dockedInDetail() {
   return !pipWin && !!(ws.detail && c && (c.uid === ws.detail.uid || c.seriesUid === ws.detail.uid));   // no empty slot while it's in picture-in-picture
 }
 
-function openDetail(it) {
+function openDetail(it, { push = false } = {}) {
+  if (push && ui.route === 'ws') pushHist();   // a step back to this page as it is now (goBack)
   ws.detail = it;
   if (it.kind === 'series') newEpSeen(it.uid);   // its new episodes are seen
   ws.plotOpen = false;
@@ -972,7 +973,7 @@ $('#wsDetail').addEventListener('click', (e) => {
   if (!b || !it) return;
   const act = b.dataset.act;
   const toPlayer = () => { $('#wsDetail').scrollTop = 0; };   // bring the picture into view before it starts
-  if (act === 'close') closeDetail();
+  if (act === 'close') goBack();   // as the back button: to where the title was opened from
   else if (act === 'play') { toPlayer(); playChannel(withBestUrl(it)); }
   else if (act === 'restart') { delete state.progress[it.uid]; persistProgress(); toPlayer(); playChannel(withBestUrl(it)); }
   else if (act === 'season') { state.season[it.uid] = b.dataset.s === 'dl' ? 'dl' : Number(b.dataset.s); renderDetail(); }
