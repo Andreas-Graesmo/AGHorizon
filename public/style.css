@@ -1334,9 +1334,8 @@ html { background: var(--nav); }
   .hero h1 { font-size: 28px; }
   .hero-plot { -webkit-line-clamp: 2; }
   /* Categories: the whole screen above the tab bar; choosing one closes them (workspace.js) */
-  .ws-body[data-side=on] .cats-col { position: fixed; z-index: 120; left: 0; right: 0; top: 0; bottom: calc(var(--tabbar) + var(--safe-bottom)); width: auto; height: auto;
-    padding: var(--safe-top) var(--safe-right) 0 var(--safe-left); border: 0; }
-  .ws-body[data-side=on] .cats-col .cats-head { min-height: var(--topbar); }
+  .ws-body[data-side=on] .cats-col { position: fixed; z-index: 120; left: 0; right: 0; top: calc(var(--topbar) + var(--safe-top)); bottom: calc(var(--tabbar) + var(--safe-bottom)); width: auto; height: auto;
+    padding: 0 var(--safe-right) 0 var(--safe-left); border: 0; border-top: 1px solid var(--line); }
   .ws-body[data-side=on] .cats-col .cat { min-height: 44px; font-size: 15px; }
   /* Football: the team picker and its buttons wrap; a match is one column, its channels under it */
   .fb-pick { flex-wrap: wrap; }
@@ -1347,3 +1346,22 @@ html { background: var(--nav); }
   /* the tab bar is under the page: a toast or the mini player stays above it */
   #toasts { bottom: calc(var(--tabbar) + var(--safe-bottom) + 10px); }
 }
+
+/* Touch screens (no mouse to point with). What a pointer's hover shows (a card's heart and ×, a row's buttons) stays
+   hidden: iOS took the first tap on a card as that hover and opened it only on the second. The card's menu is a long
+   press (ui.js), without the system's own menu or text selection. */
+@media (hover: none) {
+  .card .fav:not(.on), .card .c-remove, .card .multi-btn, .row .multi-btn { display: none; }
+  .card.removable:hover .badge:not(.kind) { opacity: 1; }
+  .card:hover .c-img { transform: none; }
+  .src-row .src-act { opacity: 1; }
+  .ep:not(.playing) .ep-play { opacity: 0; }
+  .card, .row, .ep, .chan-card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+}
+/* swipe in from the left edge to go back (ui.js) */
+.swipe-back { position: fixed; z-index: 400; left: -44px; top: 50%; width: 40px; height: 40px; margin-top: -20px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--panel-2); color: var(--muted); box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .12s, background .12s, color .12s; }
+.swipe-back.on { opacity: 1; }
+.swipe-back.go { background: var(--accent); color: var(--accent-ink); }
+.swipe-back:not(.on) { transition: opacity .12s, transform .2s; }
+.swipe-back .ic { width: 20px; height: 20px; }
