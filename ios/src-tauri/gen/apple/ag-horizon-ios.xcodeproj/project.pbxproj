@@ -319,8 +319,8 @@
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
 				ARCHS = (
 					arm64,
-					x86_64,
 				);
+				"ARCHS[sdk=iphonesimulator*]" = "$(NATIVE_ARCH_ACTUAL)";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "ag-horizon-ios_iOS/ag-horizon-ios_iOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
@@ -407,8 +407,8 @@
 				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
 				ARCHS = (
 					arm64,
-					x86_64,
 				);
+				"ARCHS[sdk=iphonesimulator*]" = "$(NATIVE_ARCH_ACTUAL)";
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "ag-horizon-ios_iOS/ag-horizon-ios_iOS.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
