@@ -97,7 +97,7 @@ fn app_script(app: &AppHandle) -> String {
 
 /// The web view under the clock and the home indicator too: UIKit insets its scroll view by the safe area by itself,
 /// which shrank the page and left a white strip at the bottom. The page leaves the safe area free itself
-/// (style.css: env(safe-area-inset-*), viewport-fit=cover).
+/// (style.css: env(safe-area-inset-*), viewport-fit=cover). And a long press is the page's own.
 #[cfg(target_os = "ios")]
 fn full_screen(window: &tauri::WebviewWindow) {
     let _ = window.with_webview(|w| unsafe {
@@ -107,6 +107,8 @@ fn full_screen(window: &tauri::WebviewWindow) {
         if webview.is_null() {
             return;
         }
+        // no preview of a link or a picture on a long press: there the page opens its own menu (a card's)
+        let _: () = msg_send![webview, setAllowsLinkPreview: false];
         let scroll: *mut AnyObject = msg_send![webview, scrollView];
         if !scroll.is_null() {
             // UIScrollViewContentInsetAdjustmentNever

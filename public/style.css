@@ -1357,6 +1357,9 @@ html { background: var(--nav); }
   .src-row .src-act { opacity: 1; }
   .ep:not(.playing) .ep-play { opacity: 0; }
   .card, .row, .ep, .chan-card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  /* a picture is no thing of its own to press: no Save / Share / preview menu of iOS's over the card's */
+  img { -webkit-touch-callout: none; -webkit-user-drag: none; }
+  .card img, .row img, .ep img, .chan-card img { pointer-events: none; }
 }
 /* swipe in from the left edge to go back (ui.js) */
 .swipe-back { position: fixed; z-index: 400; left: -44px; top: 50%; width: 40px; height: 40px; margin-top: -20px; border-radius: 50%; display: grid; place-items: center;
