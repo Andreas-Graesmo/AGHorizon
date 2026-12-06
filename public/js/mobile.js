@@ -1,0 +1,43 @@
+'use strict';
+/* AG Horizon on iPhone and iPad. The same pages run inside the iOS app (ios/), which shows itself to them as
+   window.AGHorizonIOS ({ version }) before they load. It is a web view and nothing more: no downloads, no other
+   windows (picture-in-picture, the mirror, Multi view), no updater of its own. This is what the desktop shell would
+   answer (see tauri-shell.js), as tv.js does on Android TV. Nothing in here runs elsewhere.
+   The phone layout itself (the tab bar at the bottom) is style.css's, by the screen's width, so a phone's browser
+   gets it too. */
+
+const IOS = typeof window !== 'undefined' && !!window.AGHorizonIOS && !window.AGHorizonTV;
+
+if (IOS && !window.tunerDesktop) {
+  document.documentElement.classList.add('ios');
+  window.tunerDesktop = iosShell();
+}
+
+function iosShell() {
+  const info = window.AGHorizonIOS || {};
+  const nothing = async () => null;
+  let status = { state: 'idle' };
+  const cbs = [];
+  const send = (st) => { status = st; cbs.forEach((cb) => cb(st)); return st; };
+  return {
+    displays: async () => [],
+    focusWindow: async () => {},
+    appInfo: async () => ({ version: info.version || '', platform: 'ios', updater: false, updaterReason: 'On iPhone and iPad, new versions are installed from Xcode for now.', releasesUrl: 'https://github.com/Andreas-Graesmo/AGHorizon/releases', channel: 'test' }),
+    ready: () => {},
+    updater: {
+      status: async () => status,
+      check: async () => send({ state: 'error', message: 'On iPhone and iPad, new versions are installed from Xcode for now.' }),
+      download: async () => status,
+      install: async () => status,
+      openReleases: async () => {},
+      setChannel: async (ch) => ch,
+      notes: async () => ({ error: 'No release notes on iPhone and iPad yet.' }),
+      onStatus: (cb) => { cbs.push(cb); },
+    },
+    // nothing is downloaded on iOS (yet): the page asks, and hears that there is nothing
+    downloads: {
+      list: nothing, add: nothing, pause: nothing, resume: nothing, reorder: nothing, remove: nothing, reveal: nothing, openFolder: nothing,
+      chooseFolder: nothing, setOption: nothing, setWatching: nothing, orphans: async () => [], adopt: async () => 0, onChange: () => {},
+    },
+  };
+}

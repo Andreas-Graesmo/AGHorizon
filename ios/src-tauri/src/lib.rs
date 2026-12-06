@@ -4,8 +4,8 @@
 //! http://127.0.0.1:47831, and the web view shows its page. An iOS app can't start other programs, so there is no
 //! sidecar and no ffmpeg (compatibility mode stays off), and no downloads or folder sync yet.
 //!
-//! The page gets no window.__TAURI__ (withGlobalTauri is off), so it runs as in a plain browser: none of the desktop
-//! shell's windows, updater or keep-awake (public/js/tauri-shell.js).
+//! The page gets no window.__TAURI__ (withGlobalTauri is off): it knows the app by window.AGHorizonIOS
+//! (public/js/mobile.js), set before it loads, and lays itself out for a phone by the screen's width (style.css).
 
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -89,6 +89,32 @@ fn links_script(origin: &str) -> String {
     )
 }
 
+/// What the pages know of the app (public/js/mobile.js)
+fn app_script(app: &AppHandle) -> String {
+    let info = format!(r#"{{"version":"{}"}}"#, app.package_info().version);
+    format!("window.AGHorizonIOS = Object.freeze({info});")
+}
+
+/// The web view under the clock and the home indicator too: UIKit insets its scroll view by the safe area by itself,
+/// which shrank the page and left a white strip at the bottom. The page leaves the safe area free itself
+/// (style.css: env(safe-area-inset-*), viewport-fit=cover).
+#[cfg(target_os = "ios")]
+fn full_screen(window: &tauri::WebviewWindow) {
+    let _ = window.with_webview(|w| unsafe {
+        use objc2::msg_send;
+        use objc2::runtime::AnyObject;
+        let webview = w.inner() as *mut AnyObject;
+        if webview.is_null() {
+            return;
+        }
+        let scroll: *mut AnyObject = msg_send![webview, scrollView];
+        if !scroll.is_null() {
+            // UIScrollViewContentInsetAdjustmentNever
+            let _: () = msg_send![scroll, setContentInsetAdjustmentBehavior: 2isize];
+        }
+    });
+}
+
 fn open_main(app: &AppHandle, start: Result<u16, String>) -> tauri::Result<()> {
     let origin = format!("http://127.0.0.1:{PORT}");
     let url = match &start {
@@ -101,7 +127,9 @@ fn open_main(app: &AppHandle, start: Result<u16, String>) -> tauri::Result<()> {
         }
     };
     let (nav_app, nav_origin) = (app.clone(), origin.clone());
-    WebviewWindowBuilder::new(app, "main", url)
+    #[allow(unused_variables)]
+    let window = WebviewWindowBuilder::new(app, "main", url)
+        .initialization_script(app_script(app))
         .initialization_script(links_script(&origin))
         // stay on the app's own page; web links go to Safari
         .on_navigation(move |u| {
@@ -113,6 +141,8 @@ fn open_main(app: &AppHandle, start: Result<u16, String>) -> tauri::Result<()> {
             true
         })
         .build()?;
+    #[cfg(target_os = "ios")]
+    full_screen(&window);
     Ok(())
 }
 

@@ -237,6 +237,47 @@ const setMini = (on, h = 0) => {
   nav.addEventListener('click', () => { tip.hidden = true; });
   nav.addEventListener('scroll', () => { tip.hidden = true; });
 })();
+// Phones (style.css): the rail is a tab bar at the bottom with Dashboard, Live TV, Series and Movies; More opens a
+// sheet above it with the rail's other pages. Their buttons stay in the rail (hidden there): the sheet's press theirs.
+(() => {
+  const nav = $('#nav'), more = $('#nav .nav-more');
+  if (!more) return;
+  const tabs = new Set(['dashboard', 'live', 'series', 'movie']);
+  const iosOnly = new Set(['multiview', 'downloads']);   // no other windows and no downloads in the iOS app (mobile.js)
+  const items = () => $$('#nav .nav-item').filter((b) => b !== more && !b.hidden && !tabs.has(b.dataset.route || b.dataset.mode) && !(IOS && iosOnly.has(b.dataset.route)));
+  const sheet = document.createElement('div');
+  sheet.className = 'more-sheet';
+  sheet.hidden = true;
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-label', 'More');
+  document.body.appendChild(sheet);
+  let shown = [];
+  const close = () => { sheet.hidden = true; more.setAttribute('aria-expanded', 'false'); };
+  const open = () => {
+    shown = items();
+    const label = (b) => (b.querySelector('.nav-lbl') || {}).textContent || b.dataset.tip || '';
+    sheet.innerHTML = `<div class="ms-back"></div><div class="ms-panel">${shown.map((b, i) =>
+      `<button class="ms-item${b.classList.contains('on') ? ' on' : ''}" data-i="${i}"${b.disabled ? ' disabled' : ''}>${b.querySelector('svg').outerHTML}<span>${esc(label(b))}</span></button>`).join('')}</div>`;
+    sheet.hidden = false;
+    more.setAttribute('aria-expanded', 'true');
+  };
+  more.addEventListener('click', () => (sheet.hidden ? open() : close()));
+  nav.addEventListener('click', (e) => { if (!e.target.closest('.nav-more')) close(); });
+  sheet.addEventListener('click', (e) => {
+    const it = e.target.closest('.ms-item');
+    if (!it) { if (e.target.classList.contains('ms-back')) close(); return; }
+    const b = shown[Number(it.dataset.i)];
+    close();
+    if (b && !b.disabled) b.click();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) { close(); e.stopPropagation(); } }, true);
+  // More is the selected tab while one of its pages is open
+  const mark = () => {
+    const on = items().some((b) => b.classList.contains('on'));
+    if (more.classList.contains('on') !== on) more.classList.toggle('on', on);
+  };
+  new MutationObserver((list) => { if (list.some((m) => m.target !== more)) mark(); }).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
+})();
 
 // Rolling text: whatever is cut off with "…" inside what the mouse points at (or the remote moved to) slides along to
 // show the rest, and back, until it is left. Only text that really doesn't fit; not when the system asks for less motion.
