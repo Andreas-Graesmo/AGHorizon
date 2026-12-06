@@ -61,9 +61,25 @@ The simulator works with Xcode 15 and newer.
 With a free Apple ID the app stops opening after 7 days; build it again to get 7 more. At most 3 such apps at a time.
 TestFlight (sharing it with others) needs the paid program.
 
+## On your iPhone without building it: Sideloadly
+
+CI builds an unsigned `.ipa` for real iPhones and iPads on every push to the `ios` branch. [Sideloadly](https://sideloadly.io)
+(Mac and Windows, free) signs it with your own Apple ID and installs it. No Xcode, and any iOS version.
+
+1. GitHub › Actions › **iOS** › the latest green run › Artifacts: download `AG-Horizon-<version>-ios-unsigned.ipa`
+   (GitHub gives it as a .zip: unzip it to get the .ipa).
+2. On the iPhone: Settings › Privacy & Security › **Developer Mode** on (the phone restarts). Connect it with a cable
+   and trust the computer.
+3. In Sideloadly: choose the iPhone, drag the .ipa in, type your Apple ID and press Start. Sideloadly sends your
+   Apple ID to Apple to make the signing certificate; a separate Apple ID for this is a good idea.
+4. The first time: on the iPhone, Settings › General › VPN & Device Management › trust your Apple ID.
+
+The same limits as above: it stops opening after 7 days (install it again, or let Sideloadly refresh it), at most 3
+such apps at a time. Your playlists and settings stay when you install a newer build over it.
+
 ## Checked by CI
 
 `.github/workflows/ios.yml` builds it for the simulator on every push to the `ios` branch, starts it on a simulated
 iPhone and checks that the app's server answers with its page. The screenshot is the run's `ios-simulator-screenshot`
-artifact. If `src-tauri/gen/apple` is missing, it makes the Xcode project and prints it in the log, to add to the
+artifact; the `.ipa` for Sideloadly is the other one. If `src-tauri/gen/apple` is missing, it makes the Xcode project and prints it in the log, to add to the
 repository.
