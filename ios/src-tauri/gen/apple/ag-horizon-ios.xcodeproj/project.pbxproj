@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 77;
+	objectVersion = 56;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -192,8 +192,6 @@
 				en,
 			);
 			mainGroup = 99109203EB26C800E2821C8C;
-			minimizedProjectReferenceProxies = 1;
-			preferredProjectObjectVersion = 77;
 			productRefGroup = 53760AC2C755D0AC5FD004EF /* Products */;
 			projectDirPath = "";
 			projectRoot = "";

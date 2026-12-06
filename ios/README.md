@@ -35,8 +35,16 @@ from TMDB and subtitle search.
 ## In the simulator
 
 ```bash
-npm run dev            # pick an iPhone or iPad simulator
+xcrun simctl list devices available     # the simulators this Xcode has
+npm run dev -- "iPhone 15"              # one of them, by name
 ```
+
+Without a name `npm run dev` picks a connected iPhone before any simulator.
+
+## Which Xcode
+
+A real iPhone needs an Xcode that knows its iOS version: an iPhone on iOS 26 needs Xcode 26 (macOS 15.6 or newer).
+The simulator works with Xcode 15 and newer.
 
 ## On your own iPhone, with a free Apple ID
 
