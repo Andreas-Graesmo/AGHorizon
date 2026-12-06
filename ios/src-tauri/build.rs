@@ -1,7 +1,8 @@
 fn main() {
     tauri_build::build();
-    // The API keys built into the app (lib.rs: option_env!): from the environment, as the release builds set them,
-    // else from secrets.json at the repository's root, as the Android TV build reads it.
+    // The API keys built into the app (lib.rs: option_env!): from the environment, else from secrets.json at the
+    // repository's root, as the Android TV build reads it. When Xcode runs the build (tauri ios xcode-script), only
+    // part of the environment gets here: TMDB_API_KEY and OPENSUBTITLES_API_KEY don't, so secrets.json it is.
     let secrets: serde_json::Value = std::fs::read_to_string("../../secrets.json")
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
