@@ -179,6 +179,13 @@ jobs:
           echo "app: $app"
           lipo -archs "$app/AG Horizon"
           [ -f "$app/assets/public/index.html" ] || { echo "::error::the pages are not in the app"; exit 1; }
+          # the API keys are built into the program (build.rs): say whether they got there, never what they are
+          for k in TMDB_API_KEY OPENSUBTITLES_API_KEY; do
+            v=$(printenv "$k" || true)
+            if [ -z "$v" ]; then echo "::warning::$k: no repository secret, the app is built without it"
+            elif grep -qaF "$v" "$app/AG Horizon"; then echo "$k: built in"
+            else echo "::error::$k: set, but not in the app"; exit 1; fi
+          done
           rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
           # an unsigned app has no signature to keep: Sideloadly makes it
