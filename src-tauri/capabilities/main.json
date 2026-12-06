@@ -24,6 +24,7 @@
     "allow-popups",
     "allow-updater",
     "allow-keep-awake",
-    "allow-splash"
+    "allow-splash",
+    "allow-main-window"
   ]
 }

@@ -116,7 +116,7 @@ fn main() {
         .manage(Rpc::default())
         .manage(updater::Updater::default())
         .manage(KeepAwake::default())
-        .invoke_handler(tauri::generate_handler![downloads, sync, popups, keep_awake, splash, updater::updater])
+        .invoke_handler(tauri::generate_handler![downloads, sync, popups, keep_awake, splash, main_window, updater::updater])
         .setup(|app| {
             updater::init(app.handle());
             updater::auto_for_tests(app.handle());
@@ -573,6 +573,92 @@ fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
     Ok(())
 }
 
+/* ───────────────────────── the main window on one screen ───────────────────────── */
+
+// The screen most of the window is on (by area). Windows' own "nearest" screen and a window across two screens with
+// different scaling made full screen come out the wrong size and in the wrong place (between the owner's two screens).
+fn best_screen(w: &WebviewWindow) -> Option<tauri::Monitor> {
+    let (pos, size) = (w.outer_position().ok()?, w.outer_size().ok()?);
+    let (x0, y0, x1, y1) = (pos.x as i64, pos.y as i64, pos.x as i64 + size.width as i64, pos.y as i64 + size.height as i64);
+    let area = |m: &tauri::Monitor| {
+        let (p, s) = (m.position(), m.size());
+        let w = (x1.min(p.x as i64 + s.width as i64) - x0.max(p.x as i64)).max(0);
+        let h = (y1.min(p.y as i64 + s.height as i64) - y0.max(p.y as i64)).max(0);
+        w * h
+    };
+    let all = w.available_monitors().ok()?;
+    all.iter().max_by_key(|m| area(m)).filter(|m| area(m) > 0).cloned().or_else(|| w.current_monitor().ok().flatten())
+}
+
+// A window lying across two screens (as it was left, or restored by window-state) moves onto the one most of it is on,
+// smaller if it doesn't fit there.
+fn keep_on_one_screen(w: &WebviewWindow) {
+    if w.is_fullscreen().unwrap_or(false) || w.is_maximized().unwrap_or(false) {
+        return;
+    }
+    let (Some(m), Ok(pos), Ok(size)) = (best_screen(w), w.outer_position(), w.outer_size()) else { return };
+    let wa = *m.work_area();
+    let (ax, ay, aw, ah) = (wa.position.x, wa.position.y, wa.size.width as i32, wa.size.height as i32);
+    let (ww, wh) = ((size.width as i32).min(aw), (size.height as i32).min(ah));
+    let x = pos.x.clamp(ax, ax + aw - ww);
+    let y = pos.y.clamp(ay, ay + ah - wh);
+    if (x, y, ww, wh) == (pos.x, pos.y, size.width as i32, size.height as i32) {
+        return;
+    }
+    if (ww, wh) != (size.width as i32, size.height as i32) {
+        let _ = w.set_size(tauri::PhysicalSize::new(ww as u32, wh as u32));
+    }
+    let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
+// Where the window was before full screen, to go back there
+static WINDOWED: Mutex<Option<(tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>, bool)>> = Mutex::new(None);
+
+// The page's player (or a Multi view picture) went full screen, or came out of it (tauri-shell.js). Full screen: on
+// the screen most of the window is on, all of it – the window first moves wholly onto that screen (taking on its
+// scaling) and only then goes full screen; no minimum size meanwhile (760 wide is more than a portrait screen at
+// 200 %). Back: where it was, as big as it was.
+#[tauri::command]
+async fn main_window(app: AppHandle, op: String) -> Result<(), String> {
+    let w = app.get_webview_window("main").ok_or("no window")?;
+    let e = |e: tauri::Error| e.to_string();
+    match op.as_str() {
+        "fullscreen" => {
+            if w.is_fullscreen().unwrap_or(false) {
+                return Ok(());
+            }
+            let m = best_screen(&w).ok_or("no screen")?;
+            let maximized = w.is_maximized().unwrap_or(false);
+            *WINDOWED.lock().unwrap() = Some((w.outer_position().map_err(e)?, w.outer_size().map_err(e)?, maximized));
+            w.set_min_size(None::<tauri::Size>).map_err(e)?;
+            if maximized {
+                w.unmaximize().map_err(e)?;
+            }
+            w.set_position(*m.position()).map_err(e)?;
+            w.set_size(*m.size()).map_err(e)?;
+            tokio_sleep(Duration::from_millis(60)).await;   // the new screen's scaling arrives first
+            w.set_fullscreen(true).map_err(e)
+        }
+        "windowed" => {
+            w.set_fullscreen(false).map_err(e)?;
+            let saved = WINDOWED.lock().unwrap().take();
+            if let Some((pos, size, maximized)) = saved {
+                tokio_sleep(Duration::from_millis(60)).await;
+                let _ = w.set_position(pos);
+                let _ = w.set_size(size);
+                if maximized {
+                    let _ = w.maximize();
+                }
+            }
+            // the minimum size again, but never more than the screen (a portrait screen at 200 % is 720 wide)
+            let fit = best_screen(&w).map(|m| m.work_area().size.to_logical::<f64>(m.scale_factor())).map(|s| (s.width, s.height)).unwrap_or((760.0, 520.0));
+            let _ = w.set_min_size(Some(tauri::LogicalSize::new(760f64.min(fit.0), 520f64.min(fit.1))));
+            Ok(())
+        }
+        _ => Err(format!("unknown main_window operation {op}")),
+    }
+}
+
 /* ───────────────────────── the start-up window ───────────────────────── */
 
 // Like Discord's: a small window at once, while the server starts and the page looks for an update (ui.js
@@ -651,6 +737,7 @@ fn main_window_screen(app: &AppHandle) -> Option<tauri::Monitor> {
 
 fn splash_done(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        keep_on_one_screen(&w);
         let _ = w.show();
         let _ = w.set_focus();
     }

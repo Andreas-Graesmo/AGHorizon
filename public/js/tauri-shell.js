@@ -182,11 +182,12 @@
   // Not on macOS: WebKit there moves the element into a native fullscreen window of its own, and making the app window
   // fullscreen at the same time makes that transition fail, so the player left fullscreen at once (seen on a Mac).
   if (platform !== 'darwin') {
-    // The window's minimum size (760x520, main.rs) is wider than a portrait screen at 150 % scaling (720 wide), and
-    // Windows then keeps the fullscreen window wider than the screen: the player's controls ended up off it. No
-    // minimum while fullscreen; back afterwards.
+    // main.rs main_window: on the screen most of the window is on, all of it (a window across two screens went full
+    // screen between them), without the minimum size (wider than a portrait screen); back where it was afterwards.
+    // An app from before 3.4 has no such command: the window API as then.
     document.addEventListener('fullscreenchange', async () => {
       const on = !!document.fullscreenElement;
+      try { await invoke('main_window', { op: on ? 'fullscreen' : 'windowed' }); return; } catch { /* older app */ }
       if (on) await win().setMinSize(null).catch(() => {});
       await win().setFullscreen(on).catch(() => {});
       if (!on) win().setMinSize(new (T.dpi || T.window).LogicalSize(760, 520)).catch(() => {});
