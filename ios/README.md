@@ -10,8 +10,10 @@ windows and the mirror window. Playback is what iOS's WebKit can play.
 ## What you need
 
 - A Mac with Xcode (from the App Store), opened once so it installs its iOS parts
-- [Rust](https://rustup.rs) and Node.js 18 or newer
-- xcodegen: `brew install xcodegen`
+- [Rust](https://rustup.rs) and Node.js 18 or newer ([nodejs.org](https://nodejs.org))
+
+No Homebrew: the Xcode project is in the repository (`src-tauri/gen/apple`). On an Intel Mac the simulator runs the
+Intel build of the app; a real iPhone gets the ARM build either way.
 
 No paid Apple developer account is needed for the simulator, or for your own iPhone with a free Apple ID (see below).
 
@@ -21,8 +23,10 @@ No paid Apple developer account is needed for the simulator, or for your own iPh
 npm run setup          # in the repository's root: the player libraries into public/vendor
 cd ios
 npm install
-npm run init           # makes the Xcode project in src-tauri/gen/apple
 ```
+
+(`npm run init` makes the Xcode project again, if you ever delete `src-tauri/gen/apple`. That one needs Homebrew:
+Tauri installs xcodegen, libimobiledevice and CocoaPods with it. CI does it for you: see the bottom.)
 
 The API keys (TMDB, OpenSubtitles) are built in from the environment (`TMDB_API_KEY`, `OPENSUBTITLES_API_KEY`) or
 from `secrets.json` in the repository's root, as for Android TV. Without them the app works, minus posters and cast
@@ -53,4 +57,5 @@ TestFlight (sharing it with others) needs the paid program.
 
 `.github/workflows/ios.yml` builds it for the simulator on every push to the `ios` branch, starts it on a simulated
 iPhone and checks that the app's server answers with its page. The screenshot is the run's `ios-simulator-screenshot`
-artifact.
+artifact. If `src-tauri/gen/apple` is missing, it makes the Xcode project and prints it in the log, to add to the
+repository.
