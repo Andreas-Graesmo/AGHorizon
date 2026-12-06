@@ -1,5 +1,6 @@
 # Builds the iPhone and iPad app (ios/) for the iOS simulator, unsigned, starts it on a simulated iPhone, and checks
-# that the app's own server answers with its page. Only checks: no signed build and no release yet.
+# that the app's own server answers with its page. And builds it for real iPhones as an unsigned .ipa, to install with
+# Sideloadly (it signs it with the person's own Apple ID; ios/README.md). No signed build and no release yet.
 name: iOS
 
 on:
@@ -146,3 +147,51 @@ jobs:
           path: ${{ runner.temp }}/iphone.png
           if-no-files-found: ignore
           retention-days: 7
+
+  ipa:
+    # for a real iPhone or iPad (arm64), release build, unsigned: Sideloadly signs it when it installs it
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - run: xcodebuild -version
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      - name: Player libraries into public/vendor
+        run: for i in 1 2 3; do npm run setup && break; sleep 10; done
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: 'aarch64-apple-ios' }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: 'ios/src-tauri -> target', key: ipa }
+      - name: The Tauri CLI
+        working-directory: ios
+        run: for i in 1 2 3; do npm ci --no-audit --no-fund && break; sleep 15; done
+      - name: Build for iPhone (unsigned)
+        working-directory: ios
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+        run: |
+          # without a signature there is nothing to export: the app is taken from the archive
+          npx tauri ios build --ci --target aarch64 --no-sign || echo "::warning::tauri ios build ended with $?"
+          app=$(find src-tauri/gen/apple/build -type d -name 'AG Horizon.app' -not -path '*simulator*' | head -1)
+          [ -n "$app" ] || { echo "::error::no .app built"; find src-tauri/gen/apple/build -maxdepth 4; exit 1; }
+          echo "app: $app"
+          lipo -archs "$app/AG Horizon"
+          [ -f "$app/assets/public/index.html" ] || { echo "::error::the pages are not in the app"; exit 1; }
+          rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          # an unsigned app has no signature to keep: Sideloadly makes it
+          rm -rf "$RUNNER_TEMP/ipa/Payload/AG Horizon.app/_CodeSignature"
+          version=$(node -p 'require("../package.json").version')
+          name="AG-Horizon-$version-ios-unsigned.ipa"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$name" Payload)
+          echo "IPA=$RUNNER_TEMP/ipa/$name" >> "$GITHUB_ENV"
+          echo "IPA_NAME=$name" >> "$GITHUB_ENV"
+          du -h "$RUNNER_TEMP/ipa/$name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.IPA_NAME }}
+          path: ${{ env.IPA }}
+          if-no-files-found: error
+          retention-days: 30
