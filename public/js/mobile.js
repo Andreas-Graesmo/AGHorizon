@@ -1,7 +1,7 @@
 'use strict';
 /* AG Horizon on iPhone and iPad. The same pages run inside the iOS app (ios/), which shows itself to them as
    window.AGHorizonIOS ({ version }) before they load. It is a web view and nothing more: no downloads, no other
-   windows (picture-in-picture, the mirror, Multi view), no updater of its own. This is what the desktop shell would
+   windows (the mirror, Multi view; picture-in-picture is iOS's own, player.js), no updater of its own. This is what the desktop shell would
    answer (see tauri-shell.js), as tv.js does on Android TV. Nothing in here runs elsewhere.
    The phone layout itself (the tab bar at the bottom) is style.css's, by the screen's width, so a phone's browser
    gets it too. */

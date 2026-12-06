@@ -160,7 +160,6 @@ $('#nav').addEventListener('click', (e) => {
   }
 });
 $('#btnBrand').addEventListener('click', () => go('dashboard'));
-$('#btnAdd').addEventListener('click', () => openPlaylistDialog());
 $('#btnKeys').addEventListener('click', openHelp);
 
 function curPid() {
@@ -456,7 +455,7 @@ function cardMenuItems(it, host) {
   const items = [];
   if (kind === 'live') {
     items.push({ label: 'Watch', icon: 'i-play', run: () => openItem(it) });
-    if (!TV) items.push({ label: 'Add to Multi view', icon: 'i-multi', run: () => mvAdd(it) });
+    if (!TV && !IOS) items.push({ label: 'Add to Multi view', icon: 'i-multi', run: () => mvAdd(it) });
   } else if (kind === 'movie' || kind === 'episode') {
     const p = progressOf(it.uid);
     items.push({ label: p && !p.w && p.t > 10 ? 'Resume' : 'Play', icon: 'i-play', run: () => playItem(it) });
@@ -1628,7 +1627,7 @@ function paletteCommands() {
     ['Go to Favorites', 'i-heart', () => go('favorites')],
     ['Go to Recently viewed', 'i-history', () => go('recent')],
     ['Search all playlists', 'i-search', () => { go('search'); setTimeout(() => $('#topInput').focus(), 30); }],
-    ['Multi view', 'i-multi', () => go('multiview')],
+    ...(IOS ? [] : [['Multi view', 'i-multi', () => go('multiview')]]),
     ['Open Settings', 'i-gear', () => go('settings')],
     ['Add a playlist', 'i-plus', () => openPlaylistDialog()],
     ['Switch light / dark theme', 'i-sun', () => $('#btnTheme').click()],
