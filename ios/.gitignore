@@ -1,4 +1,8 @@
 node_modules/
 src-tauri/target/
-# made on the Mac by `npm run init` (the Xcode project) and by the build (schemas)
-src-tauri/gen/
+src-tauri/gen/schemas/
+# the Xcode project (src-tauri/gen/apple) is kept; the pages copied in and what builds put there are not
+src-tauri/gen/apple/assets/
+src-tauri/gen/apple/build/
+src-tauri/gen/apple/Externals/
+xcuserdata/

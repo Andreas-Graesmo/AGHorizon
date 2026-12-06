@@ -29,14 +29,22 @@ jobs:
         with: { targets: 'aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios' }
       - uses: swatinem/rust-cache@v2
         with: { workspaces: 'ios/src-tauri -> target' }
-      - name: The Tauri CLI, and xcodegen (it makes the Xcode project)
+      - name: The Tauri CLI
+        working-directory: ios
+        run: for i in 1 2 3; do npm ci --no-audit --no-fund && break; sleep 15; done
+      # The Xcode project is in the repository (src-tauri/gen/apple), so building needs no Homebrew: `tauri ios init`
+      # installs xcodegen, libimobiledevice and CocoaPods with it. Only when the project is missing (deleted to make
+      # it again) it is made here, with Homebrew, and printed into the log as a .tar.gz in base64 to add to the
+      # repository.
+      - name: The Xcode project, if it is missing (tauri ios init)
         working-directory: ios
         run: |
-          for i in 1 2 3; do npm ci --no-audit --no-fund && break; sleep 15; done
-          command -v xcodegen > /dev/null || brew install xcodegen
-      - name: The Xcode project (tauri ios init)
-        working-directory: ios
-        run: npx tauri ios init --ci
+          [ -d src-tauri/gen/apple ] && { echo "in the repository"; exit 0; }
+          npm run tauri -- ios init --ci
+          echo "----- BEGIN gen/apple -----"
+          tar -czf - -C src-tauri/gen --exclude 'apple/build' --exclude 'apple/Externals' --exclude 'apple/assets' \
+            --exclude 'xcuserdata' apple | base64 -b 100
+          echo "----- END gen/apple -----"
       - name: Build for the simulator
         working-directory: ios
         run: |
