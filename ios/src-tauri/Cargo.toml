@@ -20,6 +20,9 @@ tauri-plugin-opener = "2"
 aghorizon-server = { path = "../../server-rs" }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"   # the web view fills the screen (lib.rs: full_screen); the version Tauri uses
+
 [profile.release]
 codegen-units = 1
 lto = true
