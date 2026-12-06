@@ -53,6 +53,7 @@ jobs:
             --exclude 'xcuserdata' apple | base64 -b 100
           echo "----- END gen/apple -----"
       - name: Build for the simulator
+        if: runner.arch == 'ARM64'
         working-directory: ios
         run: |
           arch=$([ "$(uname -m)" = arm64 ] && echo aarch64-sim || echo x86_64)
@@ -64,6 +65,7 @@ jobs:
           du -sh "$app"
           ls "$app/assets/public" 2>/dev/null || find "$app" -maxdepth 2 | head -40
       - name: Start it on a simulated iPhone
+        if: runner.arch == 'ARM64'
         timeout-minutes: 15
         run: |
           udid=$(xcrun simctl list devices available -j | node -e '
@@ -91,6 +93,33 @@ jobs:
           # time to draw, for the screenshot
           sleep 15
           xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/iphone.png"
+      # On an Intel Mac `tauri ios build --target x86_64` archives for a device instead (Tauri 2.12), so there it is
+      # tried the way a person runs it: `tauri ios dev <simulator>` builds it, starts the simulator and the app.
+      - name: Run it as `npm run dev` does (Intel)
+        if: runner.arch == 'X64'
+        timeout-minutes: 40
+        working-directory: ios
+        run: |
+          name=$(xcrun simctl list devices available -j | node -e '
+            const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
+            const ios = Object.keys(d).filter(r => /iOS/.test(r)).sort().reverse();
+            for (const r of ios) { const p = d[r].find(x => /^iPhone/.test(x.name)); if (p) { console.log(p.name); break; } }')
+          [ -n "$name" ] || { echo "::error::no iPhone simulator"; exit 1; }
+          echo "simulator: $name"
+          npx tauri ios dev --no-watch "$name" > "$RUNNER_TEMP/app.log" 2>&1 &
+          dev=$!
+          code=000
+          while kill -0 $dev 2>/dev/null; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:47831/ || true)
+            [ "$code" = 200 ] && break
+            sleep 5
+          done
+          [ "$code" = 200 ] || { echo "::error::tauri ios dev ended before the app's server answered"; tail -60 "$RUNNER_TEMP/app.log"; exit 1; }
+          curl -sf http://127.0.0.1:47831/ | grep -q '<html' || { echo "::error::not the app's page"; exit 1; }
+          echo "the app's server answers with its page"
+          sleep 15
+          xcrun simctl io booted screenshot "$RUNNER_TEMP/iphone.png" || true
+          kill $dev || true
       - name: What the app printed
         if: always()
         run: cat "$RUNNER_TEMP/app.log" 2>/dev/null | tail -100 || true
