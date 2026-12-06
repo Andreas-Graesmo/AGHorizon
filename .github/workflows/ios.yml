@@ -1,0 +1,87 @@
+# Builds the iPhone and iPad app (ios/) for the iOS simulator, unsigned, starts it on a simulated iPhone, and checks
+# that the app's own server answers with its page. Only checks: no signed build and no release yet.
+name: iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios]
+    paths: ['ios/**', 'server-rs/**', 'public/**', 'package.json', '.github/workflows/ios.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      - name: Player libraries into public/vendor
+        run: for i in 1 2 3; do npm run setup && break; sleep 10; done
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: 'aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios' }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: 'ios/src-tauri -> target' }
+      - name: The Tauri CLI, and xcodegen (it makes the Xcode project)
+        working-directory: ios
+        run: |
+          for i in 1 2 3; do npm ci --no-audit --no-fund && break; sleep 15; done
+          command -v xcodegen > /dev/null || brew install xcodegen
+      - name: The Xcode project (tauri ios init)
+        working-directory: ios
+        run: npx tauri ios init --ci
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          arch=$([ "$(uname -m)" = arm64 ] && echo aarch64-sim || echo x86_64)
+          npx tauri ios build --ci --debug --target "$arch" --no-sign
+          app=$(find src-tauri/gen/apple/build -maxdepth 3 -type d -name '*.app' | head -1)
+          [ -n "$app" ] || { echo "::error::no .app built"; exit 1; }
+          echo "APP=$PWD/$app" >> "$GITHUB_ENV"
+          du -sh "$app"
+          ls "$app/assets/public" 2>/dev/null || find "$app" -maxdepth 2 | head -40
+      - name: Start it on a simulated iPhone
+        timeout-minutes: 15
+        run: |
+          udid=$(xcrun simctl list devices available -j | node -e '
+            const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
+            const ios = Object.keys(d).filter(r => /iOS/.test(r)).sort().reverse();
+            for (const r of ios) { const p = d[r].find(x => /^iPhone/.test(x.name)); if (p) { console.log(p.udid); break; } }')
+          [ -n "$udid" ] || { echo "::error::no iPhone simulator"; xcrun simctl list devices available; exit 1; }
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          # the simulator runs a program only if it is signed, ad hoc is enough
+          codesign --force --deep --sign - "$APP"
+          xcrun simctl install "$udid" "$APP"
+          xcrun simctl launch --stdout="$RUNNER_TEMP/app.log" --stderr="$RUNNER_TEMP/app.log" "$udid" app.aghorizon.ios
+          # the simulator shares the Mac's network: the app's server is on the Mac's 127.0.0.1
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:47831/ || true)
+            [ "$code" = 200 ] && break
+            sleep 2
+          done
+          [ "$code" = 200 ] || { echo "::error::the app's server didn't answer (HTTP $code)"; exit 1; }
+          curl -sf http://127.0.0.1:47831/ | grep -q '<html' || { echo "::error::not the app's page"; exit 1; }
+          curl -sf -o /dev/null http://127.0.0.1:47831/js/boot.js
+          echo "the app's server answers with its page"
+          # time to draw, for the screenshot
+          sleep 15
+          xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/iphone.png"
+      - name: What the app printed
+        if: always()
+        run: cat "$RUNNER_TEMP/app.log" 2>/dev/null | tail -100 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-simulator-screenshot
+          path: ${{ runner.temp }}/iphone.png
+          if-no-files-found: ignore
+          retention-days: 7

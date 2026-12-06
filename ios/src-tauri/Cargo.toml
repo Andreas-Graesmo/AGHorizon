@@ -1,0 +1,27 @@
+[package]
+name = "ag-horizon-ios"
+version = "0.0.0"   # the app's version comes from ../../package.json (tauri.conf.json)
+edition = "2021"
+publish = false
+description = "AG Horizon on iPhone and iPad (Tauri): the app's Rust server (server-rs) inside the app, its page in the web view"
+
+# Tauri's mobile layout: Xcode links the static library; main.rs only runs the same shell on a computer
+[lib]
+name = "ag_horizon_ios_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+serde_json = "1"   # build.rs reads secrets.json
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+aghorizon-server = { path = "../../server-rs" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

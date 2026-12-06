@@ -77,6 +77,7 @@ The app (Tauri on desktop, a WebView on Android TV) shows pages served by a smal
 src-tauri/     the desktop app (Tauri)
 server-rs/     the server inside the apps (Rust; server-rs/jni for Android)
 android/       the Android TV app: WebView and ExoPlayer
+ios/           iPhone and iPad, early (Tauri; ios/README.md)
 public/        the pages: index.html, style.css and js/ (player, workspace, ui, football, tv, sync…)
 test/, e2e/    tests
 scripts/       build and release helpers
