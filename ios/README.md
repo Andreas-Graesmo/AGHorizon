@@ -28,8 +28,9 @@ npm install
 (`npm run init` makes the Xcode project again, if you ever delete `src-tauri/gen/apple`. That one needs Homebrew:
 Tauri installs xcodegen, libimobiledevice and CocoaPods with it. CI does it for you: see the bottom.)
 
-The API keys (TMDB, OpenSubtitles) are built in from the environment (`TMDB_API_KEY`, `OPENSUBTITLES_API_KEY`) or
-from `secrets.json` in the repository's root, as for Android TV. Without them the app works, minus posters and cast
+The API keys (TMDB, OpenSubtitles) are built in from `secrets.json` in the repository's root, as for Android TV:
+`{ "tmdbApiKey": "…", "opensubtitlesApiKey": "…" }` (git leaves it out). Not from the environment: Xcode doesn't pass
+`TMDB_API_KEY` and `OPENSUBTITLES_API_KEY` on to the Rust build. Without them the app works, minus posters and cast
 from TMDB and subtitle search.
 
 ## In the simulator

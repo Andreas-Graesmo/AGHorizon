@@ -166,6 +166,14 @@ jobs:
       - name: The Tauri CLI
         working-directory: ios
         run: for i in 1 2 3; do npm ci --no-audit --no-fund && break; sleep 15; done
+      # Through secrets.json, as for Android TV: Xcode runs the Rust build (tauri ios xcode-script) with only some of
+      # the environment, and TMDB_API_KEY and OPENSUBTITLES_API_KEY were not in it (the app had no keys)
+      - name: Add the API keys (repository secrets OPENSUBTITLES_API_KEY and TMDB_API_KEY)
+        run: |
+          node -e "require('fs').writeFileSync('secrets.json', JSON.stringify({ opensubtitlesApiKey: process.env.OPENSUBTITLES_API_KEY || '', tmdbApiKey: process.env.TMDB_API_KEY || '' }))"
+        env:
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
       - name: Build for iPhone (unsigned)
         working-directory: ios
         env:
