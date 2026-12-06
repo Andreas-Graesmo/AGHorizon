@@ -39,7 +39,21 @@ function hashStr(s) {
 const PROFILE_KEYS = new Set(['tuner.recent', 'tuner.favs', 'tuner.favdata', 'tuner.progress', 'tuner.recentGone', 'tuner.reminders',
   'tuner.newEps', 'tuner.fbTeams', 'tuner.fbTeamsAt', 'tuner.fbMain', 'tuner.fbTeam', 'tuner.fbTeamLast', 'tuner.fbDash',
   'tuner.dashRows', 'tuner.dashAuto', 'tuner.hiddenCats', 'tuner.audioLang', 'tuner.subLang']);
-const profileId = (() => { try { const v = JSON.parse(localStorage.getItem('tuner.profile')); return typeof v === 'string' && /^[a-z0-9]{1,16}$/.test(v) ? v : 'main'; } catch { return 'main'; } })();
+// Which profile: the one picked last – unless this device starts as a set one (Settings › Profiles › Start as), which
+// it does once per start of the app (not when the page loads again after switching profile).
+const PROFILE_OK = /^[a-z0-9]{1,16}$/;
+const profileId = (() => {
+  const read = (k) => { try { const v = JSON.parse(localStorage.getItem(k)); return typeof v === 'string' && PROFILE_OK.test(v) ? v : ''; } catch { return ''; } };
+  let fresh = false;
+  try { fresh = !sessionStorage.getItem('tuner.started'); sessionStorage.setItem('tuner.started', '1'); } catch { /* no session storage */ }
+  const dflt = read('tuner.profileDefault');
+  let known = [];
+  try { known = (JSON.parse(localStorage.getItem('tuner.profiles')) || []).map((p) => p && p.id); } catch { /* none */ }
+  if (fresh && dflt && (dflt === 'main' || known.includes(dflt))) { try { localStorage.setItem('tuner.profile', JSON.stringify(dflt)); } catch { /* blocked */ } return dflt; }
+  return read('tuner.profile') || 'main';
+})();
+// a new start of the app, not a reload: profiles.js then asks who is watching (when there are several, and no "Start as")
+const appFreshStart = (() => { try { return sessionStorage.getItem('tuner.asked') !== '1'; } catch { return false; } })();
 const lsKey = (k) => (profileId !== 'main' && PROFILE_KEYS.has(k) ? `${k}@${profileId}` : k);
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(lsKey(k)); return v == null ? d : JSON.parse(v); } catch { return d; } },

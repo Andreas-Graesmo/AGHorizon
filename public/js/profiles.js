@@ -15,12 +15,14 @@ function profiles() {
   return list;
 }
 const currentProfile = () => profiles().find((p) => p.id === profileId) || profiles()[0];
-const profileColor = (id) => PROFILE_COLORS[[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % PROFILE_COLORS.length];
+// by place in the list, so profiles next to each other never share a colour
+const profileColor = (id) => { const i = profiles().findIndex((p) => p.id === id); return PROFILE_COLORS[(i < 0 ? 0 : i) % PROFILE_COLORS.length]; };
 const profileAvatar = (p, cls = '') => `<span class="prof-av${cls ? ' ' + cls : ''}" style="--pc:${profileColor(p.id)}" aria-hidden="true">${esc(initials(p.name).slice(0, 1))}</span>`;
 
 function switchProfile(id) {
   if (id === profileId || !profiles().some((p) => p.id === id)) return;
   if (state.current) stopPlayback();
+  try { sessionStorage.setItem('tuner.asked', '1'); } catch { /* none */ }   // picked: not asked again when it loads
   LS.set('tuner.profile', id);
   location.reload();   // the app starts again with that person's history, favorites, dashboard…
 }
@@ -42,6 +44,7 @@ function deleteProfile(id) {
   LS.set(PROFILES_KEY, profiles().filter((p) => p.id !== id));
   LS.set(PROFILES_GONE, [...LS.get(PROFILES_GONE, []).filter((g) => g.id !== id), { id, ts: Date.now() }]);
   profileForget(id);
+  if (LS.get('tuner.profileDefault', '') === id) LS.set('tuner.profileDefault', '');
   if (id === profileId) { LS.set('tuner.profile', 'main'); location.reload(); }
 }
 function profileForget(id) {
@@ -94,6 +97,35 @@ $('#btnProfile').addEventListener('click', (e) => {
 });
 profileBtnDraw();
 
+/* ── at start: who is watching? ── */
+// Each time the app starts, when there are several profiles and this device has no "Start as" (Settings › Profiles).
+const profileDefault = () => { const d = LS.get('tuner.profileDefault', ''); return profiles().some((p) => p.id === d) ? d : ''; };
+function profilePicker() {
+  let dlg = $('#profPick');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'profPick';
+    dlg.className = 'prof-pick';
+    dlg.setAttribute('aria-labelledby', 'profPickTitle');
+    document.body.appendChild(dlg);
+    dlg.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-prof-pick]');
+      if (!b) return;
+      dlg.close();
+      switchProfile(b.dataset.profPick);   // the one already loaded: nothing to load
+    });
+  }
+  dlg.innerHTML = `<h2 id="profPickTitle">Who’s watching?</h2>
+    <div class="prof-pick-list">${profiles().map((p) => `<button class="prof-pick-btn" data-prof-pick="${p.id}"${p.id === profileId ? ' autofocus' : ''}>${profileAvatar(p, 'xl')}<span>${esc(p.name)}</span></button>`).join('')}</div>
+    <p class="muted">Always start as one of them on this device: Settings › Profiles.</p>`;
+  if (!dlg.open) dlg.showModal();
+  setTimeout(() => dlg.querySelector('[autofocus]')?.focus(), 0);
+}
+if (appFreshStart && profiles().length > 1 && !profileDefault()) {
+  try { sessionStorage.setItem('tuner.asked', '1'); } catch { /* none */ }
+  profilePicker();
+}
+
 /* ── Settings › Profiles ── */
 function profilesSettingsCard() {
   const rows = profiles().map((p) => `<div class="set-row prof-row">${profileAvatar(p, 'lg')}
@@ -102,6 +134,8 @@ function profilesSettingsCard() {
       ${p.id === 'main' ? '' : `<button class="icon-btn sm" data-prof-del="${p.id}" title="Delete ${esc(p.name)}" aria-label="Delete ${esc(p.name)}"><svg class="ic"><use href="#i-trash"/></svg></button>`}</div>`).join('');
   return `<section class="set-card">${rows}
     <div class="set-row prof-row"><input type="text" maxlength="30" id="profNew" placeholder="Name" aria-label="New profile’s name"><button class="btn sm" data-prof-add>Add profile</button></div></section>
+    <section class="set-card"><div class="set-row"><div><b>Start as</b><p class="muted">On this device only. “Ask who’s watching” shows the profiles each time the app starts, when there are several.</p></div>
+      <select data-prof-default aria-label="Start as">${[['', 'Ask who’s watching'], ...profiles().map((p) => [p.id, p.name])].map(([v, l]) => `<option value="${v}"${profileDefault() === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div></section>
     <p class="muted set-note">Each profile has its own history, favorites, Continue watching, reminders, teams, dashboard and languages. Playlists and settings are shared. With sync on, profiles and what is in them sync too.</p>`;
 }
 $('#v-settings').addEventListener('click', (e) => {
@@ -121,6 +155,7 @@ $('#v-settings').addEventListener('click', (e) => {
   }
 });
 $('#v-settings').addEventListener('change', (e) => {
+  if (e.target.matches('[data-prof-default]')) { LS.set('tuner.profileDefault', e.target.value); return; }
   const n = e.target.closest('[data-prof-name]');
   if (!n) return;
   renameProfile(n.dataset.profName, n.value);
