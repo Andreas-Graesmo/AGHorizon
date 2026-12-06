@@ -87,7 +87,6 @@ scripts/       build and release helpers
 - Playlist logins are stored in plain text in the app's local storage.
 - The app uses port 47831 so your data persists; set `TUNER_PORT` if another program uses it.
 - Most providers allow only 1–2 streams at once.
-- Use this only with services you're entitled to watch.
 
 ## Credits
 
