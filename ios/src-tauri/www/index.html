@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AG Horizon</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0c0e12; color: #e8eaf0; font: 16px -apple-system, system-ui, sans-serif; }
+  main { display: flex; flex-direction: column; justify-content: center; height: 100%; padding: 0 28px; box-sizing: border-box; }
+  h1 { font-size: 20px; margin: 0 0 10px; }
+  p { margin: 0; color: #9aa0ac; line-height: 1.45; }
+</style>
+</head>
+<body>
+<!-- Shown only when the app's server couldn't start (src/lib.rs); otherwise the app opens its server's page. -->
+<main>
+  <h1>AG Horizon couldn't start</h1>
+  <p id="why"></p>
+</main>
+<script>
+  document.getElementById('why').textContent = new URLSearchParams(location.search).get('error') || '';
+</script>
+</body>
+</html>

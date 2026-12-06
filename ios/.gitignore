@@ -1,0 +1,4 @@
+node_modules/
+src-tauri/target/
+# made on the Mac by `npm run init` (the Xcode project) and by the build (schemas)
+src-tauri/gen/
