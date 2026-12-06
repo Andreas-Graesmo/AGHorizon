@@ -278,6 +278,49 @@ const setMini = (on, h = 0) => {
   new MutationObserver((list) => { if (list.some((m) => m.target !== more)) mark(); }).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
 })();
 
+// Touch screens: a swipe in from the left edge goes back, as the back button does (or closes the categories that
+// cover a phone's screen). An arrow follows the finger and says when letting go goes back.
+(() => {
+  if (TV) return;
+  const EDGE = 28, GO = 80;
+  const arrow = document.createElement('div');
+  arrow.className = 'swipe-back';
+  arrow.innerHTML = '<svg class="ic"><use href="#i-chev-left"/></svg>';
+  document.body.appendChild(arrow);
+  const catsCover = () => matchMedia('(max-width: 700px)').matches && ui.route === 'ws' && $('#wsBody').dataset.side === 'on';
+  const canGoBack = () => !$('#btnBack').hidden || catsCover();
+  let s = null;
+  document.addEventListener('touchstart', (e) => {
+    s = null;
+    const t = e.touches[0];
+    if (e.touches.length !== 1 || t.clientX > EDGE + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-left')) || 0)) return;
+    if (document.querySelector('dialog[open], .more-sheet:not([hidden])') || !$('#menu').hidden || document.fullscreenElement || !canGoBack()) return;
+    s = { x: t.clientX, y: t.clientY, dx: 0, on: false };
+  }, { passive: true, capture: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!s) return;
+    const t = e.touches[0];
+    s.dx = t.clientX - s.x;
+    if (!s.on) {
+      if (Math.abs(t.clientY - s.y) > 24 && Math.abs(t.clientY - s.y) > s.dx) { s = null; return; }   // scrolling up or down
+      if (s.dx < 12) return;
+      s.on = true;
+    }
+    arrow.style.top = `${t.clientY}px`;
+    arrow.style.transform = `translateX(${Math.min(s.dx, GO + 30) * 0.7}px)`;
+    arrow.classList.add('on');
+    arrow.classList.toggle('go', s.dx >= GO);
+  }, { passive: true, capture: true });
+  const end = () => {
+    if (s && s.on && s.dx >= GO) { if (catsCover() && !ws.detail) toggleWsSide(); else goBack(); }
+    s = null;
+    arrow.classList.remove('on', 'go');
+    arrow.style.transform = '';
+  };
+  document.addEventListener('touchend', end, { capture: true });
+  document.addEventListener('touchcancel', end, { capture: true });
+})();
+
 // Rolling text: whatever is cut off with "…" inside what the mouse points at (or the remote moved to) slides along to
 // show the rest, and back, until it is left. Only text that really doesn't fit; not when the system asks for less motion.
 const marquee = (() => {
@@ -477,7 +520,44 @@ async function playItem(it) {
   await openItem(it);
   if (ws.detail && ws.detail.uid === it.uid) { $('#wsDetail').scrollTop = 0; playChannel(withBestUrl(ws.detail)); }   // the picture in view, as the page's Play
 }
+// On a touch screen the menu is a long press. The finger letting go of it opens nothing and doesn't close the menu,
+// and the browser's own long-press menu (where a phone has one, as a contextmenu event) doesn't show a second one.
+let longPress = { held: false, until: 0 };
+(() => {
+  let timer = 0, start = null;
+  const cancel = () => { clearTimeout(timer); start = null; };
+  document.addEventListener('pointerdown', (e) => {
+    cancel();
+    if (e.pointerType !== 'touch') return;
+    const card = e.target.closest('.card[data-uid]');
+    const it = card && cardIndex.get(card.dataset.uid);
+    if (!it || it.dlCard) return;
+    start = { x: e.clientX, y: e.clientY };
+    timer = setTimeout(() => {
+      start = null;
+      if (!card.isConnected) return;
+      longPress.held = true;
+      showMenu(card, cardMenuItems(it, card), { x: e.clientX, y: e.clientY });
+    }, 480);
+  }, true);
+  document.addEventListener('pointermove', (e) => { if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel(); }, true);
+  document.addEventListener('pointerup', () => { clearTimeout(timer); start = null; }, true);
+  document.addEventListener('pointercancel', cancel, true);
+  document.addEventListener('scroll', cancel, true);
+  // no mousedown (it closes the menu) and no click (it opens the card) from the finger letting go
+  document.addEventListener('touchend', (e) => {
+    if (!longPress.held || e.touches.length) return;
+    longPress = { held: false, until: Date.now() + 500 };
+    if (e.cancelable) e.preventDefault();
+  }, { capture: true, passive: false });
+  document.addEventListener('click', (e) => {
+    if (Date.now() > longPress.until || e.target.closest('#menu')) return;
+    longPress.until = 0;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
+})();
 document.addEventListener('contextmenu', (e) => {
+  if (longPress.held || Date.now() < longPress.until) { e.preventDefault(); return; }
   const card = e.target.closest('.card[data-uid]');
   const it = card && cardIndex.get(card.dataset.uid);
   if (!it || it.dlCard) return;   // the Downloads page has its own buttons
