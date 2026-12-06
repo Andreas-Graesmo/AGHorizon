@@ -256,7 +256,11 @@ async function startPlayback(ch, kinds, token, lastError) {
     if (!(await loadMpegts()) || !mpegts.isSupported()) return fail('The MPEG-TS player is not available in this browser');
     if (token !== playToken) return;
     // full address: mpegts.js fetches from a worker, which can't resolve "/api/stream…"
-    tsPlayer = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: new URL(src, location.href).href }, { enableWorker: true, liveBufferLatencyChasing: true, lazyLoadMaxDuration: 60 });
+    // Catch-up is a recording, not live: the provider sends it faster than it plays, and live's latency chasing then
+    // kept jumping ahead in it (it stuttered). It plays as a file, with a buffer, from where it is.
+    tsPlayer = ch.catchup
+      ? mpegts.createPlayer({ type: 'mpegts', isLive: false, url: new URL(src, location.href).href }, { enableWorker: true, enableStashBuffer: true, stashInitialSize: 1024 * 1024, lazyLoad: true, lazyLoadMaxDuration: 180, lazyLoadRecoverDuration: 60, autoCleanupSourceBuffer: true })
+      : mpegts.createPlayer({ type: 'mpegts', isLive: true, url: new URL(src, location.href).href }, { enableWorker: true, liveBufferLatencyChasing: true, lazyLoadMaxDuration: 60 });
     tsPlayer.attachMediaElement(video);
     tsPlayer.on(mpegts.Events.ERROR, (_t, detail) => fail(`Stream error: ${detail}`));
     tsPlayer.on(mpegts.Events.MEDIA_INFO, (mi) => earlyCodecCheck(ch, token, mi.videoCodec, mi.audioCodec));

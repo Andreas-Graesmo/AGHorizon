@@ -199,7 +199,7 @@ function tvPlay(ch, token) {
   const resume = progressOf(ch.uid);
   const start = vod && resume && !resume.w && resume.t > 10 && (!resume.d || resume.d - resume.t > 20) ? resume.t : 0;
   window.AGHorizonTV.play(JSON.stringify({
-    token, url: ch.url, ua: (p && p.ua) || '', live: !vod, start,
+    token, url: ch.url, ua: (p && p.ua) || '', live: !vod && !ch.catchup, start,   // catch-up: a recording, played as a file
     audioLang: audRemembered(ch) || audPrefLang(), subLang: tvSubLang(ch), subLook: subLookForTv(),   // how subtitles look (#29)
     subPicked: !!LS.get(SUB_PICKS, {})[subPickKey(ch)],   // picked in CC for this series or film: on even when spoken in it
     clock24: clock24(),   // Settings › Appearance › Time format: the player's clock and programme times
