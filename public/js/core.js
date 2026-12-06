@@ -42,10 +42,12 @@ const PROFILE_KEYS = new Set(['tuner.recent', 'tuner.favs', 'tuner.favdata', 'tu
 // Which profile: the one picked last – unless this device starts as a set one (Settings › Profiles › Start as), which
 // it does once per start of the app (not when the page loads again after switching profile).
 const PROFILE_OK = /^[a-z0-9]{1,16}$/;
+let appFirstLoad = true;   // the first page of this start of the app; false when it loads again (a profile switched)
 const profileId = (() => {
   const read = (k) => { try { const v = JSON.parse(localStorage.getItem(k)); return typeof v === 'string' && PROFILE_OK.test(v) ? v : ''; } catch { return ''; } };
   let fresh = false;
   try { fresh = !sessionStorage.getItem('tuner.started'); sessionStorage.setItem('tuner.started', '1'); } catch { /* no session storage */ }
+  appFirstLoad = fresh;
   const dflt = read('tuner.profileDefault');
   let known = [];
   try { known = (JSON.parse(localStorage.getItem('tuner.profiles')) || []).map((p) => p && p.id); } catch { /* none */ }

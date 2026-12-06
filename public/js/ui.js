@@ -1300,7 +1300,7 @@ function initUpdates() {
     renderUpdBanner();
     if (ui.route === 'settings') renderSettings();
     if (LS.get('tuner.autoUpdate', true)) {
-      updStartup(info);
+      if (appFirstLoad) updStartup(info); else splashHide();   // another profile: the app checked when it started
       setInterval(() => { if (LS.get('tuner.autoUpdate', true)) updCheckAll(); }, 6 * 3600e3);   // an app left running (a TV) checks again
     } else splashHide();
   }).catch(() => splashHide());
