@@ -17,21 +17,12 @@ concurrency:
 
 jobs:
   simulator:
-    # the runner's own Xcode, and Xcode 15.2: the Xcode project is kept in a format Xcode 14 and newer open
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: "${{ vars.MAC_RUNNER || 'macos-15' }}", xcode: '' }
-          - { runner: macos-14, xcode: '15.2' }
-    name: simulator (Xcode ${{ matrix.xcode || 'default' }})
-    runs-on: ${{ matrix.runner }}
+    # the Xcode project is kept in a format Xcode 14 and newer open (objectVersion 56); GitHub has no Mac with an
+    # Xcode that old left, so only the runner's own Xcode is tried
+    runs-on: ${{ vars.MAC_RUNNER || 'macos-15' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
-      - name: Xcode ${{ matrix.xcode }}
-        if: matrix.xcode != ''
-        run: sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
       - run: xcodebuild -version
       - uses: actions/setup-node@v6
         with: { node-version: 22 }
@@ -101,7 +92,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-simulator-screenshot-xcode-${{ matrix.xcode || 'default' }}
+          name: ios-simulator-screenshot
           path: ${{ runner.temp }}/iphone.png
           if-no-files-found: ignore
           retention-days: 7
