@@ -239,8 +239,9 @@ async function launch() {
   const kept = await page.evaluate(async () => (await window.tunerDesktop.downloads.list()).items.map((it) => `${it.title}:${it.state}`));
   check('downloads: the finished film is still listed after the restart', kept.includes('E2E Film:done'), JSON.stringify(kept));
 
-  // window size: changed now, it must come back after a normal close and start
-  await page.evaluate(() => window.__TAURI__.window.getCurrentWindow().setSize(new window.__TAURI__.window.LogicalSize(1111, 733)));
+  // window size: changed now, it must come back after a normal close and start. A size that fits the runner's
+  // 1024x768 screen: a window bigger than its screen is made to fit when the app starts (main.rs keep_on_one_screen).
+  await page.evaluate(() => window.__TAURI__.window.getCurrentWindow().setSize(new window.__TAURI__.window.LogicalSize(911, 633)));
   await sleep(1000);
   // closing the app window while picture-in-picture is open: both go, and the app quits (src-tauri/src/main.rs)
   await page.evaluate((url) => playChannel({ uid: 'e2e:movie:3', pid: null, kind: 'movie', name: 'E2E Film', url }), `${filmUrl}?again`);
@@ -260,7 +261,7 @@ async function launch() {
   ({ child, browser, page } = await launch());
   await page.waitForFunction(() => typeof state === 'object', null, { timeout: 30000 });
   const size = await page.evaluate(async () => { const w = window.__TAURI__.window.getCurrentWindow(); const s = await w.innerSize(); const f = await w.scaleFactor(); return { w: Math.round(s.width / f), h: Math.round(s.height / f) }; });
-  check('window size kept across a restart (window-state plugin)', Math.abs(size.w - 1111) <= 2 && Math.abs(size.h - 733) <= 2, JSON.stringify(size));
+  check('window size kept across a restart (window-state plugin)', Math.abs(size.w - 911) <= 2 && Math.abs(size.h - 633) <= 2, JSON.stringify(size));
   exited = new Promise((r) => child.on('exit', (c) => r(c)));
   await page.click('#topbar .win-ctl .close');   // the window's own close button
   code = await Promise.race([exited, sleep(15000).then(() => 'still running')]);
