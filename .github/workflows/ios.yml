@@ -58,6 +58,16 @@ jobs:
           echo "APP=$PWD/$app" >> "$GITHUB_ENV"
           du -sh "$app"
           ls "$app/assets/public" 2>/dev/null || find "$app" -maxdepth 2 | head -40
+      # the simulator on an Intel Mac runs the x86_64 build (the project must allow it: ARCHS / VALID_ARCHS)
+      - name: Build for the simulator on an Intel Mac
+        if: runner.arch == 'ARM64'
+        working-directory: ios
+        run: |
+          npx tauri ios build --ci --debug --target x86_64 --no-sign
+          bin=$(find src-tauri/gen/apple/build -maxdepth 4 -path '*x86_64*' -name 'AG Horizon' -type f | head -1)
+          [ -n "$bin" ] || { echo "::error::no x86_64 app built"; find src-tauri/gen/apple/build -maxdepth 4; exit 1; }
+          lipo -archs "$bin" | grep -q x86_64
+          echo "x86_64: $bin"
       - name: Start it on a simulated iPhone
         timeout-minutes: 15
         run: |
