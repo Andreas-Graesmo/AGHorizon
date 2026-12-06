@@ -93,32 +93,48 @@ jobs:
           # time to draw, for the screenshot
           sleep 15
           xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/iphone.png"
-      # On an Intel Mac `tauri ios build --target x86_64` archives for a device instead (Tauri 2.12), so there it is
-      # tried the way a person runs it: `tauri ios dev <simulator>` builds it, starts the simulator and the app.
-      - name: Run it as `npm run dev` does (Intel)
+      # On an Intel Mac Tauri's own build and run (tauri ios build / dev) archive for a device instead of the simulator
+      # (Xcode picks either), so there it is built the way a person does: `tauri ios dev --open` (npm run open) waits
+      # for Xcode, and Xcode builds and runs it, here xcodebuild with the bare PATH Xcode gives its build phases.
+      - name: Build and run it as Xcode does (Intel)
         if: runner.arch == 'X64'
-        timeout-minutes: 40
+        timeout-minutes: 45
         working-directory: ios
         run: |
-          name=$(xcrun simctl list devices available -j | node -e '
+          read udid name <<< "$(xcrun simctl list devices available -j | node -e '
             const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
             const ios = Object.keys(d).filter(r => /iOS/.test(r)).sort().reverse();
-            for (const r of ios) { const p = d[r].find(x => /^iPhone/.test(x.name)); if (p) { console.log(p.name); break; } }')
-          [ -n "$name" ] || { echo "::error::no iPhone simulator"; exit 1; }
-          echo "simulator: $name"
-          npx tauri ios dev --no-watch "$name" > "$RUNNER_TEMP/app.log" 2>&1 &
+            for (const r of ios) { const p = d[r].find(x => /^iPhone/.test(x.name)); if (p) { console.log(p.udid, p.name); break; } }')"
+          [ -n "$udid" ] || { echo "::error::no iPhone simulator"; exit 1; }
+          echo "simulator: $name ($udid)"
+          npx tauri ios dev --open "$name" > "$RUNNER_TEMP/dev.log" 2>&1 &
           dev=$!
+          until [ -f src-tauri/gen/apple/.tauri/cli-options-server.json ]; do
+            kill -0 $dev 2>/dev/null || { echo "::error::tauri ios dev --open ended"; cat "$RUNNER_TEMP/dev.log"; exit 1; }
+            sleep 2
+          done
+          env -i HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            xcodebuild -project src-tauri/gen/apple/ag-horizon-ios.xcodeproj -scheme ag-horizon-ios_iOS -configuration debug \
+              -sdk iphonesimulator -destination "id=$udid" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build \
+            | grep -E 'error|warning: None|BUILD (SUCCEEDED|FAILED)|Compiling ag-horizon|Finished' ; [ "${PIPESTATUS[0]}" = 0 ]
+          app="$RUNNER_TEMP/dd/Build/Products/debug-iphonesimulator/AG Horizon.app"
+          lipo -archs "$app/AG Horizon"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          codesign --force --deep --sign - "$app"
+          xcrun simctl install "$udid" "$app"
+          xcrun simctl launch --stdout="$RUNNER_TEMP/app.log" --stderr="$RUNNER_TEMP/app.log" "$udid" app.aghorizon.ios
           code=000
-          while kill -0 $dev 2>/dev/null; do
+          for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:47831/ || true)
             [ "$code" = 200 ] && break
-            sleep 5
+            sleep 2
           done
-          [ "$code" = 200 ] || { echo "::error::tauri ios dev ended before the app's server answered"; tail -60 "$RUNNER_TEMP/app.log"; exit 1; }
+          [ "$code" = 200 ] || { echo "::error::the app's server didn't answer (HTTP $code)"; exit 1; }
           curl -sf http://127.0.0.1:47831/ | grep -q '<html' || { echo "::error::not the app's page"; exit 1; }
           echo "the app's server answers with its page"
           sleep 15
-          xcrun simctl io booted screenshot "$RUNNER_TEMP/iphone.png" || true
+          xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/iphone.png" || true
           kill $dev || true
       - name: What the app printed
         if: always()
