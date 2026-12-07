@@ -168,6 +168,7 @@ function teardown() {
   clearTimeout(checkTimer);
   tcState.on = false;
   remuxNow = null;
+  remuxDiagStop();
   liveClock.wall = 0;   // a new stream: live from its first picture (#18)
   $('#tcBadge').hidden = true;
   video.onerror = null;
@@ -304,6 +305,7 @@ async function startPlayback(ch, kinds, token, lastError) {
     }
     video.play().catch(() => {});
     subAfterTc(ch);   // a subtitle track of the film picked automatically: its lines come from the repackaging
+    remuxWatch(token);
   } else if (kind === 'tc') {
     showOverlay('loading', 'Converting for playback…');
     const info = await probeOf(ch, p);   // nothing known: a full conversion
@@ -354,6 +356,42 @@ async function startPlayback(ch, kinds, token, lastError) {
     }
     video.play().catch(() => {});
   }
+}
+
+// A repackaged film that keeps buffering: after 12 s without playing, a short report over the picture (the film's
+// make-up, what the server read and how fast, the player's state) to take a screenshot of. Gone once it plays; a tap
+// hides it.
+let remuxDiagTimer = 0;
+const remuxDiagEl = (() => {
+  const el = document.createElement('pre');
+  el.className = 'remux-diag';
+  el.hidden = true;
+  el.addEventListener('click', (e) => { e.stopPropagation(); el.hidden = true; el.dataset.dismissed = '1'; });
+  video.parentNode.appendChild(el);
+  return el;
+})();
+function remuxDiagStop() { clearInterval(remuxDiagTimer); remuxDiagEl.hidden = true; delete remuxDiagEl.dataset.dismissed; }
+function remuxWatch(token) {
+  remuxDiagStop();
+  let stuckSince = Date.now();
+  remuxDiagTimer = setInterval(async () => {
+    if (token !== playToken || !remuxNow) { remuxDiagStop(); return; }
+    if (video.readyState >= 3 && !video.seeking) { stuckSince = Date.now(); remuxDiagEl.hidden = true; return; }
+    if (Date.now() - stuckSince < 12000 || remuxDiagEl.dataset.dismissed) return;
+    let j = null;
+    try { const r = await fetch(`/api/remux/${remuxNow.id}/log`); if (r.ok) j = await r.json(); } catch { /* the server didn't answer */ }
+    if (token !== playToken || !remuxNow) return;
+    const b = [];
+    for (let k = 0; k < video.buffered.length; k++) b.push(`${video.buffered.start(k).toFixed(1)}-${video.buffered.end(k).toFixed(1)}`);
+    const err = video.error ? `error ${video.error.code} ${video.error.message || ''}` : 'no error';
+    remuxDiagEl.textContent = [
+      `Still loading after ${Math.round((Date.now() - stuckSince) / 1000)} s (tap to hide)`,
+      j ? j.about : 'No report from the server',
+      `Player: at ${video.currentTime.toFixed(1)} s · ready ${video.readyState} · network ${video.networkState} · ${err} · buffered ${b.join(' ') || 'nothing'}`,
+      ...(j ? j.lines.slice(-16) : []),
+    ].join('\n');
+    remuxDiagEl.hidden = false;
+  }, 2000);
 }
 
 // The HEVC decoder refused the kept HEVC picture after all: convert the picture to H.264 too, from where it is now.

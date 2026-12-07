@@ -306,6 +306,9 @@ struct Media {
     reading: tokio::sync::Mutex<()>,
     /// the segments being read (in tasks of their own), to stop one the player has jumped away from
     reads: Mutex<HashMap<usize, tokio::task::AbortHandle>>,
+    /// what happened, for the player's diagnostics when a film keeps buffering (/api/remux/<id>/log)
+    log: Mutex<VecDeque<String>>,
+    started: std::time::Instant,
     cuts: Vec<Cut>,
     // MP4 times can't be below 0, Matroska's can (AAC's priming frame, just before the picture): then everything,
     // picture and sound, starts this much later, so they stay together
@@ -313,6 +316,13 @@ struct Media {
 }
 
 impl Media {
+    fn note(&self, line: String) {
+        let mut l = self.log.lock().unwrap();
+        l.push_back(format!("{:6.1}s {line}", self.started.elapsed().as_secs_f64()));
+        while l.len() > 60 {
+            l.pop_front();
+        }
+    }
     fn ticks_ns(&self, t: i64) -> i64 {
         t.saturating_mul(self.tick_ns as i64)
     }
@@ -791,6 +801,68 @@ fn video_range(t: &Track) -> Option<&'static str> {
     }
 }
 
+/// HEVC's NAL units in a frame: (type, the unit). `size`: the bytes of each unit's length (hvcC says).
+fn hevc_nals(data: &[u8], size: usize) -> Option<Vec<(u8, &[u8])>> {
+    let mut out = Vec::new();
+    let mut p = 0;
+    while p < data.len() {
+        let len = data.get(p..p + size)?.iter().fold(0usize, |a, &b| (a << 8) | b as usize);
+        let unit = data.get(p + size..p + size + len)?;
+        out.push(((unit.first()? >> 1) & 0x3F, unit));
+        p += size + len;
+    }
+    Some(out)
+}
+fn hevc_len_size(t: &Track) -> usize {
+    t.private.get(21).map(|b| (b & 3) as usize + 1).unwrap_or(4)
+}
+/// Dolby Vision's own units in the picture: the enhancement layer (63) of profile 7, which Apple's decoder doesn't
+/// take (it can stall on it), always; its metadata (62) unless the picture is marked as Dolby Vision (5 and 8).
+fn strip_nals(t: &Track, f: Bytes) -> Bytes {
+    if !t.codec.contains("HEVC") {
+        return f;
+    }
+    let keep_rpu = matches!(dovi(t), Some((5 | 8, _, _)));
+    let size = hevc_len_size(t);
+    let Some(nals) = hevc_nals(&f, size) else { return f };
+    if !nals.iter().any(|(k, _)| *k == 63 || (*k == 62 && !keep_rpu)) {
+        return f;
+    }
+    let mut out = Vec::with_capacity(f.len());
+    for (k, unit) in nals {
+        if k == 63 || (k == 62 && !keep_rpu) {
+            continue;
+        }
+        out.extend_from_slice(&(unit.len() as u32).to_be_bytes()[4 - size..]);
+        out.extend_from_slice(unit);
+    }
+    Bytes::from(out)
+}
+/// A HEVC header (hvcC) without the parameter sets (they are in the picture itself): with those of the first
+/// keyframe added, which Apple's player needs there.
+fn hvcc_with_sets(t: &Track, key: &[u8]) -> Option<Vec<u8>> {
+    if !t.codec.contains("HEVC") || t.private.len() < 23 || t.private[22] != 0 {
+        return None;
+    }
+    let nals = hevc_nals(key, hevc_len_size(t))?;
+    let mut out = t.private[..22].to_vec();
+    let kinds: Vec<u8> = [32u8, 33, 34].into_iter().filter(|k| nals.iter().any(|(n, _)| n == k)).collect();
+    if kinds.len() < 3 {
+        return None;
+    }
+    out.push(kinds.len() as u8);
+    for k in kinds {
+        let units: Vec<&[u8]> = nals.iter().filter(|(n, _)| *n == k).map(|(_, u)| *u).collect();
+        out.push(0x80 | k);
+        out.extend_from_slice(&(units.len() as u16).to_be_bytes());
+        for u in units {
+            out.extend_from_slice(&(u.len() as u16).to_be_bytes());
+            out.extend_from_slice(u);
+        }
+    }
+    Some(out)
+}
+
 fn video_codec(t: &Track) -> String {
     if let Some((profile, level)) = dovi_only(t) {
         return format!("dvh1.{profile:02}.{level:02}");
@@ -1005,7 +1077,8 @@ async fn probe(url: url::Url, ua: String, id: String) -> ApiResult<Media> {
 
     // the sound tracks: the first frame of each, for what the MP4 needs to know (AC-3's and E-AC-3's headers) and
     // where its frames start
-    let wanted: HashMap<u64, Track> = tracks.iter().filter(|t| t.kind == 2 && !t.encrypted).map(|t| (t.num, t.clone())).collect();
+    let mut wanted: HashMap<u64, Track> = tracks.iter().filter(|t| t.kind == 2 && !t.encrypted).map(|t| (t.num, t.clone())).collect();
+    wanted.insert(video.num, video.clone()); // its first keyframe: HEVC's parameter sets, when the header lacks them
     let mut first: HashMap<u64, (i64, Bytes)> = HashMap::new();
     let mut m = Media {
         id,
@@ -1021,6 +1094,8 @@ async fn probe(url: url::Url, ua: String, id: String) -> ApiResult<Media> {
         subs: tracks.iter().filter(|t| t.kind == 17 && !t.encrypted && sub_text(&t.codec).is_some()).cloned().collect(),
         reading: tokio::sync::Mutex::new(()),
         reads: Mutex::new(HashMap::new()),
+        log: Mutex::new(VecDeque::new()),
+        started: std::time::Instant::now(),
         cuts,
         shift_ns: 0,
     };
@@ -1030,8 +1105,15 @@ async fn probe(url: url::Url, ua: String, id: String) -> ApiResult<Media> {
         while first.len() < wanted.len() && blocks.read < 8 << 20 {
             let Some(b) = blocks.next(&wanted).await? else { break };
             if let Some(f) = b.frames.first() {
-                first.entry(b.track).or_insert((b.ts, f.clone()));
+                if b.track != m.video.num || b.key {
+                    first.entry(b.track).or_insert((b.ts, f.clone()));
+                }
             }
+        }
+    }
+    if let Some((_, key)) = first.get(&m.video.num) {
+        if let Some(full) = hvcc_with_sets(&m.video, key) {
+            m.video.private = full;
         }
     }
     let mut names: HashMap<String, usize> = HashMap::new();
@@ -1095,7 +1177,12 @@ impl SegData {
 type Cues = HashMap<u64, Vec<(i64, i64, String)>>;
 
 async fn read_segment(m: &Media, i: usize) -> ApiResult<SegData> {
+    let waited = std::time::Instant::now();
     let _one_at_a_time = m.reading.lock().await;
+    let began = std::time::Instant::now();
+    if began.duration_since(waited).as_millis() > 300 {
+        m.note(format!("part {i}: waited {:.1}s for another read", began.duration_since(waited).as_secs_f64()));
+    }
     let start = m.cuts[i].ts;
     let end = m.cuts.get(i + 1).map(|c| c.ts);
     // the first segment has the sound from its very start, also what comes just before the picture
@@ -1126,7 +1213,7 @@ async fn read_segment(m: &Media, i: usize) -> ApiResult<SegData> {
             }
             if !video_done {
                 for f in b.frames {
-                    seg.video.push(Frame { ts: b.ts, key: b.key, data: f });
+                    seg.video.push(Frame { ts: b.ts, key: b.key, data: strip_nals(&m.video, f) });
                 }
             }
         } else if let Some(t) = m.subs.iter().find(|t| t.num == b.track) {
@@ -1159,9 +1246,18 @@ async fn read_segment(m: &Media, i: usize) -> ApiResult<SegData> {
             break;
         }
     }
+    let secs = began.elapsed().as_secs_f64();
+    let mb = blocks.read as f64 / 1048576.0;
     if seg.video.is_empty() {
+        m.note(format!("part {i}: NO PICTURE after {mb:.1} MB in {secs:.1}s"));
         return Err(ApiError::new(502, "This part of the file could not be read"));
     }
+    m.note(format!(
+        "part {i}: {:.1}s of film, {mb:.1} MB in {secs:.1}s ({:.1} MB/s; the film needs {:.1})",
+        (m.seg_end_ns(i) - m.seg_start_ns(i)) as f64 / 1e9,
+        mb / secs.max(0.001),
+        mb / ((m.seg_end_ns(i) - m.seg_start_ns(i)) as f64 / 1e9).max(0.1)
+    ));
     Ok(seg)
 }
 
@@ -1654,7 +1750,13 @@ async fn segment(m: &Arc<Media>, i: usize) -> ApiResult<Arc<SegData>> {
     if cell.get().is_none() {
         m.reads.lock().unwrap().insert(i, task.abort_handle());
     }
-    let s = task.await.map_err(|_| ApiError::new(503, "Reading this part of the file stopped"))??;
+    let s = match task.await.map_err(|_| ApiError::new(503, "Reading this part of the file stopped")).and_then(|r| r) {
+        Ok(s) => s,
+        Err(e) => {
+            m.note(format!("part {i}: {} ({})", e.message, e.status));
+            return Err(e);
+        }
+    };
     {
         let mut list = SOUND.lock().unwrap();
         if !list.iter().any(|(k, n, _)| k == &m.id && *n == i) {
@@ -1740,6 +1842,29 @@ pub async fn handle(path: &str, q: &Query, range: Option<&str>) -> ApiResult<Res
         m.audio.iter().find(|a| a.t.num == n).ok_or_else(|| ApiError::new(404, "Not found"))
     };
     let index = |s: &str| -> ApiResult<usize> { s.parse::<usize>().ok().filter(|&i| i < m.cuts.len()).ok_or_else(|| ApiError::new(404, "Not found")) };
+    if file == "log" {
+        let longest = (0..m.cuts.len()).map(|i| (m.seg_end_ns(i) - m.seg_start_ns(i)) as f64 / 1e9).fold(0.0, f64::max);
+        let v = &m.video;
+        let about = format!(
+            "{} {}x{} · {} parts, longest {:.1}s · {:.0} Mbit/s · header {} bytes, {} sets · Dolby Vision {} · transfer {} · sound {}{}",
+            video_codec(v),
+            v.width,
+            v.height,
+            m.cuts.len(),
+            longest,
+            if m.duration_ns > 0 { m.size as f64 * 8.0 / (m.duration_ns as f64 / 1e9) / 1e6 } else { 0.0 },
+            v.private.len(),
+            if v.codec.contains("HEVC") { v.private.get(22).map(|n| n.to_string()).unwrap_or_else(|| "no".into()) } else { "-".into() },
+            dovi(v).map(|d| format!("profile {} level {}", d.0, d.1)).unwrap_or_else(|| "no".into()),
+            v.transfer,
+            m.audio.iter().map(sound_codec).collect::<Vec<_>>().join(", "),
+            if m.left_out.is_empty() { String::new() } else { format!(" (left out: {})", m.left_out.iter().filter_map(|t| t["codec"].as_str()).collect::<Vec<_>>().join(", ")) }
+        );
+        return Ok(send_json(200, &json!({ "about": about, "lines": m.log.lock().unwrap().iter().collect::<Vec<_>>() })));
+    }
+    if file.ends_with(".m4s") || file.ends_with(".mp4") || file.ends_with(".m3u8") {
+        m.note(format!("player asks for {file}{}", range.map(|r| format!(" ({r})")).unwrap_or_default()));
+    }
     if file == "v.m3u8" {
         return Ok(m3u8(media_playlist(&m, None)));
     }
@@ -1837,6 +1962,32 @@ mod tests {
         assert_eq!(video_range(&t), None);
         t.transfer = 16;
         assert_eq!(video_range(&t), Some("PQ"));
+    }
+
+    #[test]
+    fn hevc_units() {
+        // NAL header: type in bits 1..6 of the first byte
+        let unit = |kind: u8, body: &[u8]| { let mut u = vec![kind << 1, 1]; u.extend_from_slice(body); u };
+        let frame = |units: &[Vec<u8>]| units.iter().flat_map(|u| [(u.len() as u32).to_be_bytes().to_vec(), u.clone()].concat()).collect::<Vec<u8>>();
+        let mut private = vec![0u8; 23];
+        private[21] = 0x03; // four-byte lengths
+        let mut t = Track { codec: "V_MPEGH/ISO/HEVC".into(), private, ..Default::default() };
+        // profile 7's enhancement layer and metadata go; the picture stays
+        let f = frame(&[unit(1, &[9, 9]), unit(62, &[7]), unit(63, &[8, 8, 8])]);
+        assert_eq!(&strip_nals(&t, Bytes::from(f))[..], &frame(&[unit(1, &[9, 9])])[..]);
+        // nothing to take out: the very same bytes
+        let f = Bytes::from(frame(&[unit(1, &[5])]));
+        assert_eq!(strip_nals(&t, f.clone()).as_ptr(), f.as_ptr());
+        // marked as Dolby Vision (8): its metadata stays
+        t.dovi = vec![1, 0, 8 << 1, 6 << 3, 1 << 4];
+        assert_eq!(strip_nals(&t, Bytes::from(frame(&[unit(1, &[9]), unit(62, &[7])]))).len(), frame(&[unit(1, &[9]), unit(62, &[7])]).len());
+        // a header without parameter sets gets the keyframe's
+        t.dovi.clear();
+        let key = frame(&[unit(32, &[1]), unit(33, &[2, 2]), unit(34, &[3]), unit(19, &[4])]);
+        let h = hvcc_with_sets(&t, &key).unwrap();
+        assert_eq!(h[22], 3);
+        assert_eq!(&h[23..26], &[0x80 | 32, 0, 1]);
+        assert!(hvcc_with_sets(&Track { private: h, ..t.clone() }, &key).is_none());   // has them already
     }
 
     #[test]
