@@ -9,6 +9,7 @@ pub mod epg;
 pub mod ffmpeg;
 pub mod local;
 pub mod opensubs;
+pub mod remux;
 pub mod shared;
 pub mod stream;
 pub mod subtitles;
@@ -317,6 +318,7 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
         ("/api/keyframe", &Method::GET) => ffmpeg::keyframe(ffmpeg(&cfg).await, &q).await,
         ("/api/transcode", &Method::GET) => ffmpeg::transcode(ffmpeg(&cfg).await, &q).await,
         ("/api/shared", &Method::GET) => shared::handle_shared(&q).await,
+        (p, &Method::GET) if p.starts_with("/api/remux/") => remux::handle(p, &q).await,
         ("/api/shared/stats", &Method::GET) => Ok(shared::handle_stats()),
         // in this order: a download's subtitles, a conversion's subtitles, then the download itself
         (p, &Method::GET) if LOCAL_SUBS.is_match(p) => local::handle_local_subs(cfg.local_files.as_ref(), ffmpeg(&cfg).await, p, &q).await,
