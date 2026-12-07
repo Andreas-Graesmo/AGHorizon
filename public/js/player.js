@@ -388,7 +388,7 @@ function remuxWatch(token) {
       `Still loading after ${Math.round((Date.now() - stuckSince) / 1000)} s (tap to hide)`,
       j ? j.about : 'No report from the server',
       `Player: at ${video.currentTime.toFixed(1)} s · ready ${video.readyState} · network ${video.networkState} · ${err} · buffered ${b.join(' ') || 'nothing'}`,
-      ...(j ? j.lines.slice(-16) : []),
+      ...(j ? ['Requests:', ...(j.requests || []).slice(-12), 'Reads:', ...j.lines.slice(-8)] : []),
     ].join('\n');
     remuxDiagEl.hidden = false;
   }, 2000);
