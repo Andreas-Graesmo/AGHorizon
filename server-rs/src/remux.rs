@@ -1067,6 +1067,7 @@ async fn probe(url: url::Url, ua: String, id: String) -> ApiResult<Media> {
 
 /* ───────────── a segment: the frames from one keyframe to the next ───────────── */
 
+#[derive(Clone)]
 struct Frame {
     ts: i64, // ticks
     key: bool,
@@ -1574,6 +1575,8 @@ fn media_playlist(m: &Media, track: Option<u64>) -> String {
 /// track's request for the same segment read it from the provider once.
 static MEDIA: LazyLock<Mutex<VecDeque<(String, Arc<tokio::sync::OnceCell<Arc<Media>>>)>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
 type SegCell = Arc<tokio::sync::OnceCell<Arc<SegData>>>;
+/// The sound of the last segments read (small: no picture), for the sound playlists
+static SOUND: LazyLock<Mutex<VecDeque<(String, usize, Arc<SegData>)>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
 /// The subtitle lines of every segment read so far, of the last few files: kept longer than the segments themselves,
 /// so the page asking for them seldom costs a read of its own.
 static SUB_LINES: LazyLock<Mutex<VecDeque<(String, HashMap<usize, Arc<Cues>>)>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
@@ -1622,8 +1625,9 @@ async fn segment(m: &Arc<Media>, i: usize) -> ApiResult<Arc<SegData>> {
             None => {
                 let c: SegCell = Arc::new(tokio::sync::OnceCell::new());
                 list.push_back((m.id.clone(), i, c.clone()));
-                // the last 8, and no more than 128 MB of them besides the newest (a 4K film's segment can be 80 MB; an iPhone app that
-                // takes too much memory is closed)
+                // the last 8, and no more than 128 MB of them besides the newest two (the one playing and the one read
+                // ahead): a 4K film's segment can be 100 MB, and an iPhone app that takes too much memory is closed. The
+                // sound is kept apart (SOUND), so a sound request after its picture's segment went needn't read it again.
                 let bytes = |l: &VecDeque<(String, usize, SegCell)>| l.iter().filter_map(|(_, _, c)| c.get()).map(|s| s.bytes()).sum::<usize>();
                 while list.len() > 8 || (list.len() > 2 && bytes(&list) > 128 << 20) {
                     list.pop_front();
@@ -1632,7 +1636,20 @@ async fn segment(m: &Arc<Media>, i: usize) -> ApiResult<Arc<SegData>> {
             }
         }
     };
-    let s = cell.get_or_try_init(|| async { read_segment(m, i).await.map(Arc::new) }).await?;
+    // Read in a task of its own: a player that gives up waiting and asks again finds the read going on, not started over.
+    let (m2, c2) = (m.clone(), cell.clone());
+    let s = tokio::spawn(async move { c2.get_or_try_init(|| async { read_segment(&m2, i).await.map(Arc::new) }).await.cloned() })
+        .await
+        .map_err(|_| ApiError::new(500, "Reading this part of the file stopped"))??;
+    {
+        let mut list = SOUND.lock().unwrap();
+        if !list.iter().any(|(k, n, _)| k == &m.id && *n == i) {
+            list.push_back((m.id.clone(), i, Arc::new(SegData { video: Vec::new(), audio: s.audio.clone(), subs: HashMap::new() })));
+            while list.len() > 64 {
+                list.pop_front();
+            }
+        }
+    }
     if !m.subs.is_empty() && cached_cues(&m.id, i).is_none() {
         let mut list = SUB_LINES.lock().unwrap();
         if !list.iter().any(|(k, _)| k == &m.id) {
@@ -1645,7 +1662,15 @@ async fn segment(m: &Arc<Media>, i: usize) -> ApiResult<Arc<SegData>> {
             map.insert(i, Arc::new(s.subs.clone()));
         }
     }
-    Ok(s.clone())
+    Ok(s)
+}
+/// The sound of a segment: kept from when it was read, else read now
+async fn sound(m: &Arc<Media>, i: usize) -> ApiResult<Arc<SegData>> {
+    let kept = SOUND.lock().unwrap().iter().find(|(k, n, _)| k == &m.id && *n == i).map(|(_, _, s)| s.clone());
+    match kept {
+        Some(s) => Ok(s),
+        None => segment(m, i).await,
+    }
 }
 
 /// A segment, or the part of it asked for (Apple's player can ask for bytes of what it fetches).
@@ -1710,6 +1735,13 @@ pub async fn handle(path: &str, q: &Query, range: Option<&str>) -> ApiResult<Res
     if let Some(i) = file.strip_prefix('v').and_then(|s| s.strip_suffix(".m4s")) {
         let i = index(i)?;
         let seg = segment(&m, i).await?;
+        // the next one is read meanwhile: the provider keeps sending while this one plays
+        if i + 1 < m.cuts.len() {
+            let m2 = m.clone();
+            tokio::spawn(async move {
+                let _ = segment(&m2, i + 1).await;
+            });
+        }
         return Ok(mp4(video_fragment(&m, i, &seg), range));
     }
     if let Some(n) = file.strip_prefix('s').and_then(|s| s.strip_suffix(".vtt")) {
@@ -1749,7 +1781,7 @@ pub async fn handle(path: &str, q: &Query, range: Option<&str>) -> ApiResult<Res
     if let Some((n, i)) = file.strip_prefix('a').and_then(|s| s.strip_suffix(".m4s")).and_then(|s| s.split_once('_')) {
         let a = audio(n)?.clone();
         let i = index(i)?;
-        let seg = segment(&m, i).await?;
+        let seg = sound(&m, i).await?;
         return Ok(mp4(audio_fragment(&m, &a, i, &seg), range));
     }
     Err(ApiError::new(404, "Not found"))
