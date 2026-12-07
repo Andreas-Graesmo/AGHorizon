@@ -301,6 +301,11 @@ struct Media {
     audio: Vec<Audio>,
     left_out: Vec<Value>, // sound tracks that can't be played here, for the page
     subs: Vec<Track>,     // text subtitles, read along with the segments
+    /// One read of the file at a time, as a player would: many providers allow one connection per subscription
+    /// (a second is refused or held, and the film buffers on and on)
+    reading: tokio::sync::Mutex<()>,
+    /// the segments being read (in tasks of their own), to stop one the player has jumped away from
+    reads: Mutex<HashMap<usize, tokio::task::AbortHandle>>,
     cuts: Vec<Cut>,
     // MP4 times can't be below 0, Matroska's can (AAC's priming frame, just before the picture): then everything,
     // picture and sound, starts this much later, so they stay together
@@ -1014,6 +1019,8 @@ async fn probe(url: url::Url, ua: String, id: String) -> ApiResult<Media> {
         audio: Vec::new(),
         left_out: Vec::new(),
         subs: tracks.iter().filter(|t| t.kind == 17 && !t.encrypted && sub_text(&t.codec).is_some()).cloned().collect(),
+        reading: tokio::sync::Mutex::new(()),
+        reads: Mutex::new(HashMap::new()),
         cuts,
         shift_ns: 0,
     };
@@ -1088,6 +1095,7 @@ impl SegData {
 type Cues = HashMap<u64, Vec<(i64, i64, String)>>;
 
 async fn read_segment(m: &Media, i: usize) -> ApiResult<SegData> {
+    let _one_at_a_time = m.reading.lock().await;
     let start = m.cuts[i].ts;
     let end = m.cuts.get(i + 1).map(|c| c.ts);
     // the first segment has the sound from its very start, also what comes just before the picture
@@ -1638,9 +1646,15 @@ async fn segment(m: &Arc<Media>, i: usize) -> ApiResult<Arc<SegData>> {
     };
     // Read in a task of its own: a player that gives up waiting and asks again finds the read going on, not started over.
     let (m2, c2) = (m.clone(), cell.clone());
-    let s = tokio::spawn(async move { c2.get_or_try_init(|| async { read_segment(&m2, i).await.map(Arc::new) }).await.cloned() })
-        .await
-        .map_err(|_| ApiError::new(500, "Reading this part of the file stopped"))??;
+    let task = tokio::spawn(async move {
+        let r = c2.get_or_try_init(|| async { read_segment(&m2, i).await.map(Arc::new) }).await.cloned();
+        m2.reads.lock().unwrap().remove(&i);
+        r
+    });
+    if cell.get().is_none() {
+        m.reads.lock().unwrap().insert(i, task.abort_handle());
+    }
+    let s = task.await.map_err(|_| ApiError::new(503, "Reading this part of the file stopped"))??;
     {
         let mut list = SOUND.lock().unwrap();
         if !list.iter().any(|(k, n, _)| k == &m.id && *n == i) {
@@ -1734,6 +1748,10 @@ pub async fn handle(path: &str, q: &Query, range: Option<&str>) -> ApiResult<Res
     }
     if let Some(i) = file.strip_prefix('v').and_then(|s| s.strip_suffix(".m4s")) {
         let i = index(i)?;
+        // the player jumped: a read for a part far from here needn't hold up this one
+        for (_, h) in m.reads.lock().unwrap().iter().filter(|(&k, _)| k + 1 < i || k > i + 1) {
+            h.abort();
+        }
         let seg = segment(&m, i).await?;
         // the next one is read meanwhile: the provider keeps sending while this one plays
         if i + 1 < m.cuts.len() {
