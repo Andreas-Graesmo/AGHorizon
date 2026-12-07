@@ -661,6 +661,7 @@ function cardHtml(it, o = {}) {
   let title = it.name;
   let sub = o.sub || '';
   let pic = it;
+  if ((kind === 'movie' || kind === 'series') && typeof posterOf === 'function' && posterOf(it.uid)) pic = { ...it, logo: posterOf(it.uid) };   // found in its details (posters.js)
   if (kind === 'episode') {
     title = it.seriesName || it.name; sub = sub || `S${String(it.season || 1).padStart(2, '0')}E${String(it.num || 0).padStart(2, '0')}`;
     pic = { ...it, logo: seriesPoster(it) };   // the show's poster, not the episode's still (#26)
