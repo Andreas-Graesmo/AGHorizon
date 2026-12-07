@@ -71,7 +71,10 @@ $('#menu').addEventListener('click', (e) => {
   $('#menu').hidden = true;
   if (it && it.run) it.run();
 });
-const closeMenuOutside = (e) => { if (!$('#menu').hidden && !e.target.closest('#menu')) $('#menu').hidden = true; };
+const closeMenuOutside = (e) => {
+  if (longPress.held || Date.now() < longPress.until) return;   // the finger that long-pressed it open, letting go
+  if (!$('#menu').hidden && !e.target.closest('#menu')) $('#menu').hidden = true;
+};
 document.addEventListener('mousedown', closeMenuOutside, true);
 onPipDoc('mousedown', closeMenuOutside, true);
 
@@ -574,12 +577,16 @@ let longPress = { held: false, until: 0 };
   document.addEventListener('pointerup', () => { clearTimeout(timer); start = null; }, true);
   document.addEventListener('pointercancel', cancel, true);
   document.addEventListener('scroll', cancel, true);
-  // no mousedown (it closes the menu) and no click (it opens the card) from the finger letting go
+  // no mousedown (it closes the menu) and no click (it opens the card) from the finger letting go. iOS can also take
+  // the touch over (text selection): then it ends in a cancel, and what it sends after that is ignored as well.
+  const released = () => { longPress = { held: false, until: Date.now() + 600 }; };
   document.addEventListener('touchend', (e) => {
     if (!longPress.held || e.touches.length) return;
-    longPress = { held: false, until: Date.now() + 500 };
+    released();
     if (e.cancelable) e.preventDefault();
   }, { capture: true, passive: false });
+  document.addEventListener('touchcancel', () => { if (longPress.held) released(); }, true);
+  document.addEventListener('pointercancel', () => { if (longPress.held) released(); }, true);
   document.addEventListener('click', (e) => {
     if (Date.now() > longPress.until || e.target.closest('#menu')) return;
     longPress.until = 0;

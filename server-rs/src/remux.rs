@@ -57,6 +57,13 @@ const AUDIO: u32 = 0xE1;
 const SAMPLING_FREQ: u32 = 0xB5;
 const CHANNELS: u32 = 0x9F;
 const CONTENT_ENCODINGS: u32 = 0x6D80;
+const COLOUR: u32 = 0x55B0;
+const TRANSFER: u32 = 0x55BA;
+const BLOCK_ADDITION_MAPPING: u32 = 0x41E4;
+const BLOCK_ADD_ID_TYPE: u32 = 0x41E7;
+const BLOCK_ADD_ID_EXTRA_DATA: u32 = 0x41ED;
+const DVCC: u64 = 0x6476_6343; // "dvcC"
+const DVVC: u64 = 0x6476_7643; // "dvvC"
 const CONTENT_ENCODING: u32 = 0x6240;
 const CONTENT_ENCODING_TYPE: u32 = 0x5033;
 const CONTENT_COMPRESSION: u32 = 0x5034;
@@ -150,6 +157,8 @@ struct Track {
     default_dur_ns: u64,
     forced: bool,
     sdh: bool,
+    transfer: u64, // colour transfer (16 PQ, 18 HLG), 0 when the file doesn't say
+    dovi: Vec<u8>, // Dolby Vision's configuration record, when the picture is Dolby Vision
     codec_delay_ns: u64, // the decoder's warm-up at the start (AAC's priming): played, it comes before the time 0
     strip: Vec<u8>, // header stripping: these bytes go back in front of each frame
     zlib: bool,
@@ -174,11 +183,31 @@ fn parse_track(b: &[u8]) -> Track {
             FLAG_HEARING_IMPAIRED => t.sdh = uint(d) != 0,
             DEFAULT_DURATION => t.default_dur_ns = uint(d),
             CODEC_DELAY => t.codec_delay_ns = uint(d),
+            BLOCK_ADDITION_MAPPING => {
+                let (mut kind, mut extra) = (0, Vec::new());
+                for (id, d, _) in children(d) {
+                    match id {
+                        BLOCK_ADD_ID_TYPE => kind = uint(d),
+                        BLOCK_ADD_ID_EXTRA_DATA => extra = d.to_vec(),
+                        _ => {}
+                    }
+                }
+                if (kind == DVCC || kind == DVVC) && extra.len() >= 5 {
+                    t.dovi = extra;
+                }
+            }
             VIDEO => {
                 for (id, d, _) in children(d) {
                     match id {
                         PIXEL_WIDTH => t.width = uint(d) as u32,
                         PIXEL_HEIGHT => t.height = uint(d) as u32,
+                        COLOUR => {
+                            for (id, d, _) in children(d) {
+                                if id == TRANSFER {
+                                    t.transfer = uint(d);
+                                }
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -738,7 +767,29 @@ fn sound_codec(a: &Audio) -> String {
     }
 }
 
+/// Dolby Vision: (profile, level, base layer compatibility), from its configuration record
+fn dovi(t: &Track) -> Option<(u8, u8, u8)> {
+    let d = &t.dovi;
+    (d.len() >= 5).then(|| ((d[2] >> 1) & 0x7F, ((d[2] & 1) << 5) | (d[3] >> 3), d[4] >> 4))
+}
+/// Profile 5 is Dolby Vision only: without being marked so, its colours come out wrong (green and purple). Profile 8
+/// is HDR10 or HLG underneath, which plays as HEVC where Dolby Vision doesn't; 7 has a second layer, left out here.
+fn dovi_only(t: &Track) -> Option<(u8, u8)> {
+    dovi(t).filter(|d| d.0 == 5).map(|d| (d.0, d.1))
+}
+/// What kind of picture, for the playlist's VIDEO-RANGE: PQ (HDR10, Dolby Vision), HLG, or none said (SDR)
+fn video_range(t: &Track) -> Option<&'static str> {
+    match (t.transfer, dovi(t)) {
+        (_, Some((8, _, 4))) | (18, _) => Some("HLG"),
+        (_, Some((5 | 7 | 8, _, _))) | (16, _) => Some("PQ"),
+        _ => None,
+    }
+}
+
 fn video_codec(t: &Track) -> String {
+    if let Some((profile, level)) = dovi_only(t) {
+        return format!("dvh1.{profile:02}.{level:02}");
+    }
     let p = &t.private;
     if t.codec.contains("AVC") {
         if p.len() >= 4 {
@@ -1027,6 +1078,11 @@ struct SegData {
     audio: HashMap<u64, Vec<Frame>>,
     subs: Cues,
 }
+impl SegData {
+    fn bytes(&self) -> usize {
+        self.video.iter().chain(self.audio.values().flatten()).map(|f| f.data.len()).sum()
+    }
+}
 /// subtitle track → (start ns, end ns, text) of the lines that start in a segment
 type Cues = HashMap<u64, Vec<(i64, i64, String)>>;
 
@@ -1288,16 +1344,26 @@ fn init_segment(timescale: u32, lang: &str, video: bool, entry: impl FnOnce(&mut
 fn init_video(t: &Track) -> Vec<u8> {
     let hevc = t.codec.contains("HEVC");
     let (wd, ht) = (t.width, t.height);
+    let dv = if hevc { dovi(t).filter(|d| d.0 == 5 || d.0 == 8) } else { None };
     init_segment(
         VIDEO_TIMESCALE,
         "und",
         true,
         |w| {
-            w.boxed(if hevc { b"hvc1" } else { b"avc1" }, |w| {
+            let entry = if !hevc { b"avc1" } else if dovi_only(t).is_some() { b"dvh1" } else { b"hvc1" };
+            w.boxed(entry, |w| {
                 w.zeros(6).u16(1).zeros(16).u16(wd as u16).u16(ht as u16).u32(0x0048_0000).u32(0x0048_0000).u32(0).u16(1).zeros(32).u16(0x0018).u16(0xFFFF);
                 w.boxed(if hevc { b"hvcC" } else { b"avcC" }, |w| {
                     w.bytes(&t.private);
                 });
+                if let Some((profile, _, _)) = dv {
+                    // the record as the file has it, in the box named for its profile (dvvC from 8 up)
+                    let mut rec = t.dovi.clone();
+                    rec.resize(24, 0);
+                    w.boxed(if profile > 7 { b"dvvC" } else { b"dvcC" }, |w| {
+                        w.bytes(&rec);
+                    });
+                }
             });
         },
         wd,
@@ -1477,7 +1543,13 @@ fn master(m: &Media, want: Option<u64>) -> String {
     }
     let audio = if m.audio.is_empty() { String::new() } else { ",AUDIO=\"a\"".into() };
     let res = if m.video.width > 0 { format!(",RESOLUTION={}x{}", m.video.width, m.video.height) } else { String::new() };
-    s.push_str(&format!("#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},CODECS=\"{}\"{res}{audio}\n{}/v.m3u8\n", codecs.join(","), m.id));
+    let range = video_range(&m.video).map(|r| format!(",VIDEO-RANGE={r}")).unwrap_or_default();
+    // Dolby Vision profile 8: HEVC for any player, Dolby Vision for one that has it
+    let supplemental = match dovi(&m.video) {
+        Some((8, level, compat @ (1 | 4))) if m.video.codec.contains("HEVC") => format!(",SUPPLEMENTAL-CODECS=\"dvh1.08.{level:02}/{}\"", if compat == 4 { "db4h" } else { "db1p" }),
+        _ => String::new(),
+    };
+    s.push_str(&format!("#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},CODECS=\"{}\"{supplemental}{res}{range}{audio}\n{}/v.m3u8\n", codecs.join(","), m.id));
     s
 }
 
@@ -1550,7 +1622,10 @@ async fn segment(m: &Arc<Media>, i: usize) -> ApiResult<Arc<SegData>> {
             None => {
                 let c: SegCell = Arc::new(tokio::sync::OnceCell::new());
                 list.push_back((m.id.clone(), i, c.clone()));
-                while list.len() > 8 {
+                // the last 8, and no more than 128 MB of them besides the newest (a 4K film's segment can be 80 MB; an iPhone app that
+                // takes too much memory is closed)
+                let bytes = |l: &VecDeque<(String, usize, SegCell)>| l.iter().filter_map(|(_, _, c)| c.get()).map(|s| s.bytes()).sum::<usize>();
+                while list.len() > 8 || (list.len() > 2 && bytes(&list) > 128 << 20) {
                     list.pop_front();
                 }
                 c
@@ -1691,6 +1766,27 @@ mod tests {
         assert_eq!(read_size(&[0x40, 0x02]), Some((Some(2), 2)));
         assert_eq!(read_size(&[0xFF]), Some((None, 1)));
         assert_eq!(read_size(&[0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]), Some((None, 8)));
+    }
+
+    #[test]
+    fn dolby_vision() {
+        // profile 5 level 6 / profile 8 level 6 with HDR10 compatibility (1)
+        let rec = |profile: u8, level: u8, compat: u8| vec![1, 0, (profile << 1) | (level >> 5), ((level & 31) << 3) | 0b111, compat << 4];
+        let mut t = Track { codec: "V_MPEGH/ISO/HEVC".into(), dovi: rec(5, 6, 0), ..Default::default() };
+        assert_eq!(video_codec(&t), "dvh1.05.06");
+        assert_eq!(video_range(&t), Some("PQ"));
+        let init = init_video(&t);
+        assert!(init.windows(4).any(|w| w == b"dvh1") && init.windows(4).any(|w| w == b"dvcC"));
+        t.dovi = rec(8, 6, 1);
+        assert!(video_codec(&t).starts_with("hvc1"));
+        let init = init_video(&t);
+        assert!(init.windows(4).any(|w| w == b"hvc1") && init.windows(4).any(|w| w == b"dvvC"));
+        t.dovi = rec(8, 6, 4);
+        assert_eq!(video_range(&t), Some("HLG"));
+        t.dovi.clear();
+        assert_eq!(video_range(&t), None);
+        t.transfer = 16;
+        assert_eq!(video_range(&t), Some("PQ"));
     }
 
     #[test]
