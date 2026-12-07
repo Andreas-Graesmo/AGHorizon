@@ -156,6 +156,29 @@
                     android:textSize="14sp" />
             </LinearLayout>
 
+            <!-- "Next episode", in an episode's last minutes (the credits): above the bar, at its right end, clear of
+                 play / pause; the page says which one is next -->
+            <TextView
+                android:id="@+id/btnNextEp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:layout_marginEnd="8dp"
+                android:layout_marginBottom="10dp"
+                android:clickable="true"
+                android:contentDescription="Next episode"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:maxWidth="640dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingStart="16dp"
+                android:paddingTop="9dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="9dp"
+                android:textSize="15sp"
+                android:visibility="gone" />
+
             <!-- the time at both ends of the bar: a movie's position and length, or the programme's start and end -->
             <LinearLayout
                 android:id="@+id/seekRow"
@@ -282,23 +305,6 @@
                     android:textSize="13sp"
                     android:visibility="gone" />
 
-                <!-- "Next episode", in an episode's last minutes (the credits); the page says which one is next -->
-                <TextView
-                    android:id="@+id/btnNextEp"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="end|center_vertical"
-                    android:layout_marginEnd="8dp"
-                    android:clickable="true"
-                    android:contentDescription="Next episode"
-                    android:focusable="true"
-                    android:fontFamily="sans-serif-medium"
-                    android:paddingStart="16dp"
-                    android:paddingTop="9dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="9dp"
-                    android:textSize="15sp"
-                    android:visibility="gone" />
             </FrameLayout>
         </LinearLayout>
 
