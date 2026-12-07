@@ -263,6 +263,9 @@ const setMini = (on, h = 0) => {
   nav.addEventListener('click', () => { tip.hidden = true; });
   nav.addEventListener('scroll', () => { tip.hidden = true; });
 })();
+// Phones: the top bar's search button opens the search page with the keyboard up (focused within the tap, which
+// iOS needs to show it)
+$('#btnSearch').addEventListener('click', () => { go('search'); $('#topInput').focus(); });
 // Phones (style.css): the rail is a tab bar at the bottom with Dashboard, Live TV, Series and Movies; More opens a
 // sheet above it with the rail's other pages. Their buttons stay in the rail (hidden there): the sheet's press theirs.
 (() => {
