@@ -287,6 +287,7 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
         return serve_static(&root, &path).await;
     }
     let range = req.headers().get("range").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+    let agent = req.headers().get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let result: ApiResult<Resp> = match (path.as_str(), &method) {
         ("/api/fetch", &Method::GET) => handle_fetch(&q).await,
         ("/api/epg", &Method::POST) => async {
@@ -318,7 +319,7 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
         ("/api/keyframe", &Method::GET) => ffmpeg::keyframe(ffmpeg(&cfg).await, &q).await,
         ("/api/transcode", &Method::GET) => ffmpeg::transcode(ffmpeg(&cfg).await, &q).await,
         ("/api/shared", &Method::GET) => shared::handle_shared(&q).await,
-        (p, &Method::GET) if p.starts_with("/api/remux/") => remux::handle(p, &q, range.as_deref()).await,
+        (p, &Method::GET | &Method::HEAD) if p.starts_with("/api/remux/") => remux::logged(p, &q, range.as_deref(), method == Method::HEAD, &agent).await,
         ("/api/shared/stats", &Method::GET) => Ok(shared::handle_stats()),
         // in this order: a download's subtitles, a conversion's subtitles, then the download itself
         (p, &Method::GET) if LOCAL_SUBS.is_match(p) => local::handle_local_subs(cfg.local_files.as_ref(), ffmpeg(&cfg).await, p, &q).await,

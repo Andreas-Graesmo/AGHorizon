@@ -308,7 +308,6 @@ struct Media {
     reads: Mutex<HashMap<usize, tokio::task::AbortHandle>>,
     /// what happened, for the player's diagnostics when a film keeps buffering (/api/remux/<id>/log)
     log: Mutex<VecDeque<String>>,
-    started: std::time::Instant,
     cuts: Vec<Cut>,
     // MP4 times can't be below 0, Matroska's can (AAC's priming frame, just before the picture): then everything,
     // picture and sound, starts this much later, so they stay together
@@ -318,7 +317,7 @@ struct Media {
 impl Media {
     fn note(&self, line: String) {
         let mut l = self.log.lock().unwrap();
-        l.push_back(format!("{:6.1}s {line}", self.started.elapsed().as_secs_f64()));
+        l.push_back(format!("{:6.1}s {line}", SINCE.elapsed().as_secs_f64()));
         while l.len() > 60 {
             l.pop_front();
         }
@@ -1095,7 +1094,6 @@ async fn probe(url: url::Url, ua: String, id: String) -> ApiResult<Media> {
         reading: tokio::sync::Mutex::new(()),
         reads: Mutex::new(HashMap::new()),
         log: Mutex::new(VecDeque::new()),
-        started: std::time::Instant::now(),
         cuts,
         shift_ns: 0,
     };
@@ -1822,7 +1820,39 @@ fn info_json(m: &Media) -> Value {
     })
 }
 
+/// Every request to the repackaging, answered or not, for the report of a film that keeps buffering
+static REQUESTS: LazyLock<Mutex<VecDeque<String>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
+static SINCE: LazyLock<std::time::Instant> = LazyLock::new(std::time::Instant::now);
+
+pub async fn logged(path: &str, q: &Query, range: Option<&str>, head: bool, agent: &str) -> ApiResult<Resp> {
+    let t = std::time::Instant::now();
+    let r = handle(path, q, range).await;
+    let file = path.trim_start_matches("/api/remux/");
+    let file = file.split_once('/').map(|(_, f)| f).unwrap_or(file);
+    if file != "log" && !file.ends_with(".vtt") {
+        let (status, size) = match &r {
+            Ok(resp) => (resp.status().as_u16(), hyper::body::Body::size_hint(resp.body()).exact().map(|n| format!("{n} bytes")).unwrap_or_default()),
+            Err(e) => (e.status, e.message.clone()),
+        };
+        // the player's name, short: "AppleCoreMedia/1.0.0.23A…" or the browser's
+        let who = agent.split_whitespace().next().unwrap_or("-").chars().take(28).collect::<String>();
+        let mut l = REQUESTS.lock().unwrap();
+        l.push_back(format!(
+            "{:6.1}s {}{file}{} -> {status} {size} in {} ms · {who}",
+            SINCE.elapsed().as_secs_f64(),
+            if head { "HEAD " } else { "" },
+            range.map(|r| format!(" [{r}]")).unwrap_or_default(),
+            t.elapsed().as_millis()
+        ));
+        while l.len() > 40 {
+            l.pop_front();
+        }
+    }
+    r
+}
+
 pub async fn handle(path: &str, q: &Query, range: Option<&str>) -> ApiResult<Resp> {
+    LazyLock::force(&SINCE);
     let rest = path.trim_start_matches("/api/remux/");
     if rest == "master.m3u8" || rest == "info" {
         let u = check_url(q.get("url"))?;
@@ -1860,10 +1890,8 @@ pub async fn handle(path: &str, q: &Query, range: Option<&str>) -> ApiResult<Res
             m.audio.iter().map(sound_codec).collect::<Vec<_>>().join(", "),
             if m.left_out.is_empty() { String::new() } else { format!(" (left out: {})", m.left_out.iter().filter_map(|t| t["codec"].as_str()).collect::<Vec<_>>().join(", ")) }
         );
-        return Ok(send_json(200, &json!({ "about": about, "lines": m.log.lock().unwrap().iter().collect::<Vec<_>>() })));
-    }
-    if file.ends_with(".m4s") || file.ends_with(".mp4") || file.ends_with(".m3u8") {
-        m.note(format!("player asks for {file}{}", range.map(|r| format!(" ({r})")).unwrap_or_default()));
+        let requests: Vec<String> = REQUESTS.lock().unwrap().iter().cloned().collect();
+        return Ok(send_json(200, &json!({ "about": about, "requests": requests, "lines": m.log.lock().unwrap().iter().collect::<Vec<_>>() })));
     }
     if file == "v.m3u8" {
         return Ok(m3u8(media_playlist(&m, None)));
