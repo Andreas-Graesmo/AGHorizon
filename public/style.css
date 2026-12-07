@@ -1238,6 +1238,7 @@ html.has-mini .guide-detail { padding-right: calc(min(390px, 100vw - 24px) + 36p
 .prof-av { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--pc); color: #fff; font-size: 12px; font-weight: 750; flex: none; }
 .prof-av.lg { width: 34px; height: 34px; font-size: 15px; }
 .prof-btn { width: 34px; }
+#btnSearch { display: none; }   /* phones only: elsewhere the search box is in the top bar */
 .prof-row { display: flex; align-items: center; gap: 12px; }
 .prof-row input[type=text] { flex: 1; min-width: 0; max-width: 320px; }
 .set-note { margin: 10px 4px 0; font-size: 12.5px; }
@@ -1256,7 +1257,8 @@ dialog.prof-pick::backdrop { background: rgba(4, 6, 12, .78); backdrop-filter: b
 .more-sheet[hidden] { display: none; }
 /* the iOS app (mobile.js): no keyboard shortcuts, Multi view, other windows or downloads (picture-in-picture is iOS's own) */
 html.ios #btnKeys, html.ios #btnPalette, html.ios #nav [data-route="multiview"], html.ios #nav [data-route="downloads"],
-html.ios [data-multi], html.ios .multi-btn, html.ios #pMulti, html.ios [data-dl], html.ios .ep-dl, html.ios [data-act="dl-season"], html.ios #pMirror { display: none !important; }
+html.ios [data-multi], html.ios .multi-btn, html.ios #pMulti, html.ios [data-dl], html.ios .ep-dl, html.ios [data-act="dl-season"], html.ios #pMirror,
+html.ios #btnBrand { display: none !important; }
 /* The app fills the screen (viewport-fit=cover); what is under the clock, the Dynamic Island or the home indicator is
    the safe area's to leave free. On a computer all of it is 0. */
 html { background: var(--nav); }
@@ -1269,7 +1271,9 @@ html { background: var(--nav); }
   .brand { margin: 0 6px 0 0; }
   .pl-switch { flex: 1 1 auto; width: auto; min-width: 0; max-width: 260px; }
   #btnKeys, #btnTheme, #btnPalette, #wsRefresh { display: none; }
-  #topbar > .grow { flex: 0 0 4px; }
+  #topbar > .grow { flex: 1 1 4px; }   /* search and the profile at the right edge */
+  #btnSearch { display: flex; }
+  html[data-route="search"] #btnSearch { display: none; }
   /* Search: the box takes the top bar's room (the playlist is chosen on the other pages) */
   html[data-route="search"] .pl-switch { display: none; }
   html[data-route="search"] #topSearch { display: flex; flex: 1 1 auto; width: auto; min-width: 0; }
