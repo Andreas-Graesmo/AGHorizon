@@ -45,6 +45,9 @@ const LANGUAGE_BCP47: u32 = 0x22B59D;
 const NAME: u32 = 0x536E;
 const FLAG_DEFAULT: u32 = 0x88;
 const FLAG_ENABLED: u32 = 0xB9;
+const FLAG_FORCED: u32 = 0x55AA;
+const FLAG_HEARING_IMPAIRED: u32 = 0x55AB;
+const BLOCK_DURATION: u32 = 0x9B;
 const CODEC_DELAY: u32 = 0x56AA;
 const DEFAULT_DURATION: u32 = 0x23E383;
 const VIDEO: u32 = 0xE0;
@@ -145,6 +148,8 @@ struct Track {
     rate: f64,
     channels: u32,
     default_dur_ns: u64,
+    forced: bool,
+    sdh: bool,
     codec_delay_ns: u64, // the decoder's warm-up at the start (AAC's priming): played, it comes before the time 0
     strip: Vec<u8>, // header stripping: these bytes go back in front of each frame
     zlib: bool,
@@ -165,6 +170,8 @@ fn parse_track(b: &[u8]) -> Track {
             NAME => t.name = text(d),
             FLAG_DEFAULT => t.default = uint(d) != 0,
             FLAG_ENABLED => enabled = uint(d) != 0,
+            FLAG_FORCED => t.forced = uint(d) != 0,
+            FLAG_HEARING_IMPAIRED => t.sdh = uint(d) != 0,
             DEFAULT_DURATION => t.default_dur_ns = uint(d),
             CODEC_DELAY => t.codec_delay_ns = uint(d),
             VIDEO => {
@@ -264,6 +271,7 @@ struct Media {
     video: Track,
     audio: Vec<Audio>,
     left_out: Vec<Value>, // sound tracks that can't be played here, for the page
+    subs: Vec<Track>,     // text subtitles, read along with the segments
     cuts: Vec<Cut>,
     // MP4 times can't be below 0, Matroska's can (AAC's priming frame, just before the picture): then everything,
     // picture and sound, starts this much later, so they stay together
@@ -352,6 +360,7 @@ struct Block {
     ts: i64, // ticks
     key: bool,
     frames: Vec<Bytes>,
+    dur: Option<i64>, // ticks, from a BlockGroup (subtitles have it)
 }
 
 impl Blocks {
@@ -441,14 +450,17 @@ impl Blocks {
                         _ => {
                             let mut blk = None;
                             let mut referenced = false;
+                            let mut dur = None;
                             for (id, d, _) in children(&data) {
                                 match id {
                                     BLOCK => blk = Some(Bytes::copy_from_slice(d)),
                                     REFERENCE_BLOCK => referenced = true,
+                                    BLOCK_DURATION => dur = Some(uint(d) as i64),
                                     _ => {}
                                 }
                             }
-                            if let Some(b) = blk.and_then(|d| block(&d, self.cluster_ts, Some(!referenced), tracks)) {
+                            if let Some(mut b) = blk.and_then(|d| block(&d, self.cluster_ts, Some(!referenced), tracks)) {
+                                b.dur = dur;
                                 return Ok(Some(b));
                             }
                         }
@@ -495,7 +507,7 @@ fn block(d: &[u8], cluster_ts: i64, key: Option<bool>, tracks: &HashMap<u64, Tra
             Some(if t.strip.is_empty() { Bytes::from(f) } else { Bytes::from([t.strip.as_slice(), &f].concat()) })
         })
         .collect();
-    Some(Block { track, ts: cluster_ts + rel, key, frames })
+    Some(Block { track, ts: cluster_ts + rel, key, frames, dur: None })
 }
 
 fn unlace(b: &[u8], lacing: u8) -> Option<Vec<&[u8]>> {
@@ -950,6 +962,7 @@ async fn probe(url: url::Url, ua: String, id: String) -> ApiResult<Media> {
         video,
         audio: Vec::new(),
         left_out: Vec::new(),
+        subs: tracks.iter().filter(|t| t.kind == 17 && !t.encrypted && sub_text(&t.codec).is_some()).cloned().collect(),
         cuts,
         shift_ns: 0,
     };
@@ -1012,7 +1025,10 @@ struct Frame {
 struct SegData {
     video: Vec<Frame>,
     audio: HashMap<u64, Vec<Frame>>,
+    subs: Cues,
 }
+/// subtitle track → (start ns, end ns, text) of the lines that start in a segment
+type Cues = HashMap<u64, Vec<(i64, i64, String)>>;
 
 async fn read_segment(m: &Media, i: usize) -> ApiResult<SegData> {
     let start = m.cuts[i].ts;
@@ -1021,9 +1037,12 @@ async fn read_segment(m: &Media, i: usize) -> ApiResult<SegData> {
     let audio_start = if i == 0 { i64::MIN } else { start };
     let mut tracks: HashMap<u64, Track> = m.audio.iter().map(|a| (a.t.num, a.t.clone())).collect();
     tracks.insert(m.video.num, m.video.clone());
+    for t in &m.subs {
+        tracks.insert(t.num, t.clone());
+    }
     // up to the cluster after the next segment's first: the sound just after its keyframe is in there too
     let mut blocks = Blocks::open(m, m.cuts[i].pos, m.cuts.get(i + 2).map(|c| c.pos)).await?;
-    let mut seg = SegData { video: Vec::new(), audio: m.audio.iter().map(|a| (a.t.num, Vec::new())).collect() };
+    let mut seg = SegData { video: Vec::new(), audio: m.audio.iter().map(|a| (a.t.num, Vec::new())).collect(), subs: HashMap::new() };
     let mut started = false;
     let mut video_done = false;
     let mut audio_done: HashMap<u64, bool> = m.audio.iter().map(|a| (a.t.num, false)).collect();
@@ -1043,6 +1062,16 @@ async fn read_segment(m: &Media, i: usize) -> ApiResult<SegData> {
             if !video_done {
                 for f in b.frames {
                     seg.video.push(Frame { ts: b.ts, key: b.key, data: f });
+                }
+            }
+        } else if let Some(t) = m.subs.iter().find(|t| t.num == b.track) {
+            if b.ts >= audio_start && end.is_none_or(|e| b.ts < e) {
+                let start_ns = m.ticks_ns(b.ts);
+                let dur_ns = b.dur.map(|d| m.ticks_ns(d)).filter(|&d| d > 0).unwrap_or(4_000_000_000);
+                for f in &b.frames {
+                    if let Some(text) = sub_text(&t.codec).and_then(|kind| cue_text(kind, f)) {
+                        seg.subs.entry(t.num).or_default().push((start_ns, start_ns + dur_ns, text));
+                    }
                 }
             }
         } else if let Some(list) = seg.audio.get_mut(&b.track) {
@@ -1069,6 +1098,59 @@ async fn read_segment(m: &Media, i: usize) -> ApiResult<SegData> {
         return Err(ApiError::new(502, "This part of the file could not be read"));
     }
     Ok(seg)
+}
+
+/* ───────────── subtitles ───────────── */
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum SubKind {
+    Plain, // SRT (S_TEXT/UTF8), WebVTT: the line itself, maybe with <i> and <b>
+    Ass,   // ASS / SSA: "ReadOrder, Layer, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
+}
+fn sub_text(codec: &str) -> Option<SubKind> {
+    match codec {
+        "S_TEXT/UTF8" | "S_TEXT/ASCII" | "S_TEXT/WEBVTT" | "D_WEBVTT/SUBTITLES" => Some(SubKind::Plain),
+        "S_TEXT/ASS" | "S_TEXT/SSA" | "S_ASS" | "S_SSA" => Some(SubKind::Ass),
+        _ => None,
+    }
+}
+/// A line as WebVTT cue text: ASS's styling codes taken out, no blank lines (they end a cue).
+fn cue_text(kind: SubKind, data: &[u8]) -> Option<String> {
+    let s = String::from_utf8_lossy(data);
+    let s = match kind {
+        SubKind::Plain => s.into_owned(),
+        SubKind::Ass => {
+            let text = s.splitn(9, ',').nth(8)?;
+            let mut out = String::new();
+            let mut in_tag = false;
+            for ch in text.chars() {
+                match ch {
+                    '{' => in_tag = true,
+                    '}' if in_tag => in_tag = false,
+                    _ if !in_tag => out.push(ch),
+                    _ => {}
+                }
+            }
+            out.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")
+        }
+    };
+    // SRT in Matroska sometimes keeps ASS-style position codes ({\an8}); and "-->" would read as a new cue
+    let mut clean = String::new();
+    let mut in_tag = false;
+    for ch in s.replace('\r', "").replace("-->", "->").chars() {
+        match ch {
+            '{' => in_tag = true,
+            '}' if in_tag => in_tag = false,
+            _ if !in_tag => clean.push(ch),
+            _ => {}
+        }
+    }
+    let lines: Vec<&str> = clean.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+fn vtt_time(ns: i64) -> String {
+    let ms = ns.max(0) / 1_000_000;
+    format!("{:02}:{:02}:{:02}.{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
 }
 
 /* ───────────── MP4 ───────────── */
@@ -1420,6 +1502,12 @@ fn media_playlist(m: &Media, track: Option<u64>) -> String {
 /// track's request for the same segment read it from the provider once.
 static MEDIA: LazyLock<Mutex<VecDeque<(String, Arc<tokio::sync::OnceCell<Arc<Media>>>)>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
 type SegCell = Arc<tokio::sync::OnceCell<Arc<SegData>>>;
+/// The subtitle lines of every segment read so far, of the last few files: kept longer than the segments themselves,
+/// so the page asking for them seldom costs a read of its own.
+static SUB_LINES: LazyLock<Mutex<VecDeque<(String, HashMap<usize, Arc<Cues>>)>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
+fn cached_cues(id: &str, i: usize) -> Option<Arc<Cues>> {
+    SUB_LINES.lock().unwrap().iter().find(|(k, _)| k == id).and_then(|(_, m)| m.get(&i).cloned())
+}
 static SEGS: LazyLock<Mutex<VecDeque<(String, usize, SegCell)>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
 /// What was found out about a file (url + ua → id), to find it again by its id alone.
 static SOURCES: LazyLock<Mutex<HashMap<String, (url::Url, String)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -1470,6 +1558,18 @@ async fn segment(m: &Arc<Media>, i: usize) -> ApiResult<Arc<SegData>> {
         }
     };
     let s = cell.get_or_try_init(|| async { read_segment(m, i).await.map(Arc::new) }).await?;
+    if !m.subs.is_empty() && cached_cues(&m.id, i).is_none() {
+        let mut list = SUB_LINES.lock().unwrap();
+        if !list.iter().any(|(k, _)| k == &m.id) {
+            list.push_back((m.id.clone(), HashMap::new()));
+            while list.len() > 3 {
+                list.pop_front();
+            }
+        }
+        if let Some((_, map)) = list.iter_mut().find(|(k, _)| k == &m.id) {
+            map.insert(i, Arc::new(s.subs.clone()));
+        }
+    }
     Ok(s.clone())
 }
 
@@ -1502,6 +1602,7 @@ fn info_json(m: &Media) -> Value {
         "video": { "codec": video_codec(&m.video), "width": m.video.width, "height": m.video.height },
         "audio": m.audio.iter().map(|a| json!({ "track": a.t.num, "codec": sound_codec(a), "lang": a.t.lang, "name": a.t.name, "default": a.t.default, "channels": a.t.channels })).collect::<Vec<_>>(),
         "leftOut": m.left_out,
+        "subs": m.subs.iter().map(|t| json!({ "track": t.num, "lang": t.lang, "name": t.name, "forced": t.forced, "sdh": t.sdh || t.name.to_lowercase().contains("sdh"), "default": t.default })).collect::<Vec<_>>(),
     })
 }
 
@@ -1536,6 +1637,33 @@ pub async fn handle(path: &str, q: &Query, range: Option<&str>) -> ApiResult<Res
         let seg = segment(&m, i).await?;
         return Ok(mp4(video_fragment(&m, i, &seg), range));
     }
+    if let Some(n) = file.strip_prefix('s').and_then(|s| s.strip_suffix(".vtt")) {
+        // the lines around ?t= (seconds): from the segment before (if read already) to two after
+        let n: u64 = n.parse().map_err(|_| ApiError::new(404, "Not found"))?;
+        if !m.subs.iter().any(|t| t.num == n) {
+            return Err(ApiError::new(404, "Not found"));
+        }
+        let t_ns = (q.get("t").and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0).max(0.0) * 1e9) as i64;
+        let at = (0..m.cuts.len()).rev().find(|&i| m.seg_start_ns(i) <= t_ns).unwrap_or(0);
+        let mut lines: Vec<(i64, i64, String)> = Vec::new();
+        for i in at.saturating_sub(1)..(at + 3).min(m.cuts.len()) {
+            let cues = match cached_cues(&m.id, i) {
+                Some(c) => c,
+                None if i >= at => {
+                    segment(&m, i).await?;
+                    cached_cues(&m.id, i).unwrap_or_default()
+                }
+                None => continue,
+            };
+            lines.extend(cues.get(&n).into_iter().flatten().cloned());
+        }
+        lines.sort_by_key(|l| l.0);
+        let mut s = String::from("WEBVTT\n");
+        for (a, b, text) in lines {
+            s.push_str(&format!("\n{} --> {}\n{text}\n", vtt_time(a), vtt_time(b)));
+        }
+        return Ok(send(200, s, &[("content-type", "text/vtt; charset=utf-8")]));
+    }
     if let Some(n) = file.strip_prefix('a').and_then(|s| s.strip_suffix(".m3u8")) {
         let a = audio(n)?;
         return Ok(m3u8(media_playlist(&m, Some(a.t.num))));
@@ -1563,6 +1691,15 @@ mod tests {
         assert_eq!(read_size(&[0x40, 0x02]), Some((Some(2), 2)));
         assert_eq!(read_size(&[0xFF]), Some((None, 1)));
         assert_eq!(read_size(&[0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]), Some((None, 8)));
+    }
+
+    #[test]
+    fn subtitle_text() {
+        assert_eq!(cue_text(SubKind::Plain, b"<i>Hello</i>\r\n\r\nthere"), Some("<i>Hello</i>\nthere".into()));
+        assert_eq!(cue_text(SubKind::Plain, b"{\\an8}Top"), Some("Top".into()));
+        assert_eq!(cue_text(SubKind::Ass, b"3,0,Default,,0,0,0,,{\\i1}Two, words{\\i0}\\Nnext\\hline"), Some("Two, words\nnext line".into()));
+        assert_eq!(cue_text(SubKind::Ass, b"3,0,Default"), None);
+        assert_eq!(vtt_time(3_723_456_000_000), "01:02:03.456");
     }
 
     #[test]

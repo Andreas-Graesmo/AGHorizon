@@ -14,6 +14,8 @@ let tcSeeking = false;
 // A restart of the same video (another sound track, subtitles read from the stream): go on exactly here, not at the
 // saved progress (which skips the first 10 s and isn't saved every second).
 let resumeAt = null;
+// A film playing repackaged (/api/remux): its id there and its text subtitle tracks, which subtitles.js reads from it.
+let remuxNow = null;
 const compatMode = () => LS.get('tuner.compat', 'auto'); // 'auto' | 'always' | 'off'
 // Each conversion also writes the stream's text subtitles (tcState.subs) under a new id, read by subtitles.js.
 function tcUrl(ch, p, start) {
@@ -165,6 +167,7 @@ function teardown() {
   if (tsPlayer) { try { tsPlayer.pause(); tsPlayer.unload(); tsPlayer.detachMediaElement(); tsPlayer.destroy(); } catch { /* ignore */ } tsPlayer = null; }
   clearTimeout(checkTimer);
   tcState.on = false;
+  remuxNow = null;
   liveClock.wall = 0;   // a new stream: live from its first picture (#18)
   $('#tcBadge').hidden = true;
   video.onerror = null;
@@ -288,7 +291,8 @@ async function startPlayback(ch, kinds, token, lastError) {
     if (!info.audio.length && info.leftOut.length) {
       toast(`This video’s sound (${[...new Set(info.leftOut.map((t) => audCodecName(t.codec)))].join(', ')}) can’t be played on this device`, 'err');
     }
-    await subAutoPlan(ch, {});
+    remuxNow = { uid: ch.uid, id: info.id, subs: (info.subs || []).map((s) => ({ index: s.track, lang: s.lang, title: s.name, forced: s.forced, sdh: s.sdh, default: s.default })) };
+    await subAutoPlan(ch, { subs: remuxNow.subs });
     if (token !== playToken) return;
     video.src = `${location.origin}/api/remux/master.m3u8?${q}${track != null ? `&audio=${track}` : ''}`;
     video.onerror = () => fail(video.error && video.error.message ? video.error.message : 'The repackaged video could not be played');
@@ -299,6 +303,7 @@ async function startPlayback(ch, kinds, token, lastError) {
       video.addEventListener('loadedmetadata', () => { if (token === playToken && video.duration - at > (resume && at === resume.t ? 20 : 1)) video.currentTime = at; }, { once: true });
     }
     video.play().catch(() => {});
+    subAfterTc(ch);   // a subtitle track of the film picked automatically: its lines come from the repackaging
   } else if (kind === 'tc') {
     showOverlay('loading', 'Converting for playback…');
     const info = await probeOf(ch, p);   // nothing known: a full conversion
