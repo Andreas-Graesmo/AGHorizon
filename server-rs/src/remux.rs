@@ -1371,12 +1371,13 @@ fn audio_fragment(m: &Media, a: &Audio, i: usize, seg: &SegData) -> Vec<u8> {
 
 /* ───────────── playlists ───────────── */
 
-fn master(m: &Media) -> String {
+/// `want`: the sound track to start with (the player's pick), else the file's default.
+fn master(m: &Media, want: Option<u64>) -> String {
     let mut s = String::from("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n");
     let dur = (m.duration_ns as f64 / 1e9).max(1.0);
     let bandwidth = if m.size > 0 { (m.size as f64 * 8.0 / dur) as u64 } else { 8_000_000 };
     let mut codecs = vec![video_codec(&m.video)];
-    let default = m.audio.iter().position(|a| a.t.default).unwrap_or(0);
+    let default = want.and_then(|n| m.audio.iter().position(|a| a.t.num == n)).or_else(|| m.audio.iter().position(|a| a.t.default)).unwrap_or(0);
     for (k, a) in m.audio.iter().enumerate() {
         let c = sound_codec(a);
         if !codecs.contains(&c) {
@@ -1472,8 +1473,23 @@ async fn segment(m: &Arc<Media>, i: usize) -> ApiResult<Arc<SegData>> {
     Ok(s.clone())
 }
 
-fn mp4(body: Vec<u8>) -> Resp {
-    send(200, body, &[("content-type", "video/mp4")])
+/// A segment, or the part of it asked for (Apple's player can ask for bytes of what it fetches).
+fn mp4(body: Vec<u8>, range: Option<&str>) -> Resp {
+    let size = body.len() as u64;
+    let part = range.and_then(|r| r.strip_prefix("bytes=")).filter(|r| !r.contains(',')).and_then(|r| r.split_once('-')).and_then(|(a, b)| {
+        let (a, b) = (a.trim(), b.trim());
+        let (start, end) = if a.is_empty() { (size.saturating_sub(b.parse().ok()?), size.saturating_sub(1)) } else { (a.parse().ok()?, if b.is_empty() { size.saturating_sub(1) } else { b.parse::<u64>().ok()?.min(size.saturating_sub(1)) }) };
+        Some((start, end))
+    });
+    match part {
+        None => send(200, body, &[("content-type", "video/mp4"), ("accept-ranges", "bytes")]),
+        Some((start, end)) if start > end || start >= size => send(416, "", &[("content-range", &format!("bytes */{size}"))]),
+        Some((start, end)) => send(
+            206,
+            body[start as usize..=end as usize].to_vec(),
+            &[("content-type", "video/mp4"), ("accept-ranges", "bytes"), ("content-range", &format!("bytes {start}-{end}/{size}"))],
+        ),
+    }
 }
 fn m3u8(body: String) -> Resp {
     send(200, body, &[("content-type", "application/vnd.apple.mpegurl")])
@@ -1489,7 +1505,7 @@ fn info_json(m: &Media) -> Value {
     })
 }
 
-pub async fn handle(path: &str, q: &Query) -> ApiResult<Resp> {
+pub async fn handle(path: &str, q: &Query, range: Option<&str>) -> ApiResult<Resp> {
     let rest = path.trim_start_matches("/api/remux/");
     if rest == "master.m3u8" || rest == "info" {
         let u = check_url(q.get("url"))?;
@@ -1497,7 +1513,7 @@ pub async fn handle(path: &str, q: &Query) -> ApiResult<Resp> {
         let id = media_id(u.as_str(), &ua);
         SOURCES.lock().unwrap().insert(id.clone(), (u, ua));
         let m = media(&id).await?;
-        return Ok(if rest == "info" { send_json(200, &info_json(&m)) } else { m3u8(master(&m)) });
+        return Ok(if rest == "info" { send_json(200, &info_json(&m)) } else { m3u8(master(&m, q.get("audio").and_then(|n| n.parse().ok()))) });
     }
     let (id, file) = rest.split_once('/').ok_or_else(|| ApiError::new(404, "Not found"))?;
     if id.len() != 16 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -1513,25 +1529,25 @@ pub async fn handle(path: &str, q: &Query) -> ApiResult<Resp> {
         return Ok(m3u8(media_playlist(&m, None)));
     }
     if file == "v.mp4" {
-        return Ok(mp4(init_video(&m.video)));
+        return Ok(mp4(init_video(&m.video), range));
     }
     if let Some(i) = file.strip_prefix('v').and_then(|s| s.strip_suffix(".m4s")) {
         let i = index(i)?;
         let seg = segment(&m, i).await?;
-        return Ok(mp4(video_fragment(&m, i, &seg)));
+        return Ok(mp4(video_fragment(&m, i, &seg), range));
     }
     if let Some(n) = file.strip_prefix('a').and_then(|s| s.strip_suffix(".m3u8")) {
         let a = audio(n)?;
         return Ok(m3u8(media_playlist(&m, Some(a.t.num))));
     }
     if let Some(n) = file.strip_prefix('a').and_then(|s| s.strip_suffix(".mp4")) {
-        return Ok(mp4(init_audio(audio(n)?)));
+        return Ok(mp4(init_audio(audio(n)?), range));
     }
     if let Some((n, i)) = file.strip_prefix('a').and_then(|s| s.strip_suffix(".m4s")).and_then(|s| s.split_once('_')) {
         let a = audio(n)?.clone();
         let i = index(i)?;
         let seg = segment(&m, i).await?;
-        return Ok(mp4(audio_fragment(&m, &a, i, &seg)));
+        return Ok(mp4(audio_fragment(&m, &a, i, &seg), range));
     }
     Err(ApiError::new(404, "Not found"))
 }

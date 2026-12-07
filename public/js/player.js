@@ -189,10 +189,17 @@ async function copyLink(item, btn) {
 }
 overlay.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) copyLink(state.current, b); });
 
+// Apple's player can't open Matroska (nor AVI): with no ffmpeg to convert, as on iPhone, the app's server repackages
+// such a film as HLS (/api/remux), with the same picture and sound, and the player plays that itself.
+const remuxOk = (() => {
+  const ua = navigator.userAgent;
+  return IOS || (!TV && /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg\/|Android/.test(ua) && !!video.canPlayType('application/vnd.apple.mpegurl'));
+})();
 function kindsFor(ch) {
-  if (isVod(ch)) return ['native'];
   const url = ch.url;
   const path = url.split('?')[0].toLowerCase();
+  if (isVod(ch) && !ch.local && !state.ffmpeg && remuxOk && !/\.(mp4|m4v|mov|m3u8?)$/.test(path)) return /\.mkv$/.test(path) ? ['remux'] : ['remux', 'native'];
+  if (isVod(ch)) return ['native'];
   if (/\.m3u8?$/.test(path) || /m3u8/.test(url.toLowerCase())) return ['hls'];
   if (/\.(mp4|m4v|webm|mov)$/.test(path)) return ['native'];
   if (/\.mkv$/.test(path)) return ['native', 'ts'];
@@ -266,6 +273,32 @@ async function startPlayback(ch, kinds, token, lastError) {
     tsPlayer.on(mpegts.Events.MEDIA_INFO, (mi) => earlyCodecCheck(ch, token, mi.videoCodec, mi.audioCodec));
     tsPlayer.load();
     tsPlayer.play().catch(() => {});
+  } else if (kind === 'remux') {
+    const q = `url=${enc(ch.url)}${uaParam(p)}`;
+    let info = null;
+    let err = 'This video could not be repackaged for this device';
+    try {
+      const r = await fetch(`/api/remux/info?${q}`);
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) info = j; else if (j.error) err = j.error;
+    } catch { /* the server didn't answer */ }
+    if (token !== playToken) return;
+    if (!info) return fail(err);
+    const track = audFromRemux(ch, info);
+    if (!info.audio.length && info.leftOut.length) {
+      toast(`This video’s sound (${[...new Set(info.leftOut.map((t) => audCodecName(t.codec)))].join(', ')}) can’t be played on this device`, 'err');
+    }
+    await subAutoPlan(ch, {});
+    if (token !== playToken) return;
+    video.src = `${location.origin}/api/remux/master.m3u8?${q}${track != null ? `&audio=${track}` : ''}`;
+    video.onerror = () => fail(video.error && video.error.message ? video.error.message : 'The repackaged video could not be played');
+    const resume = progressOf(ch.uid);
+    const at = resumeAt != null ? resumeAt : resume && !resume.w && resume.t > 10 ? resume.t : null;
+    resumeAt = null;
+    if (at != null) {
+      video.addEventListener('loadedmetadata', () => { if (token === playToken && video.duration - at > (resume && at === resume.t ? 20 : 1)) video.currentTime = at; }, { once: true });
+    }
+    video.play().catch(() => {});
   } else if (kind === 'tc') {
     showOverlay('loading', 'Converting for playback…');
     const info = await probeOf(ch, p);   // nothing known: a full conversion

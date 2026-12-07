@@ -37,6 +37,16 @@ const audDefault = () => { const d = aud.tracks.find((t) => t.def); return d ? d
 
 /* ── names ── */
 const AUD_CODECS = { aac: 'AAC', ac3: 'Dolby Digital', eac3: 'Dolby Digital Plus', truehd: 'Dolby TrueHD', dts: 'DTS', mp3: 'MP3', mp2: 'MP2', opus: 'Opus', flac: 'FLAC', vorbis: 'Vorbis' };
+// a codec as /api/remux names it (an HLS codec string), or as ffmpeg does
+const audCodecName = (c) => AUD_CODECS[audCodecKey(c)] || String(c || '').toUpperCase();
+function audCodecKey(c) {
+  const s = String(c || '').toLowerCase();
+  if (s === 'ac-3') return 'ac3';
+  if (s === 'ec-3') return 'eac3';
+  if (/^mp4a\.(6b|69|40\.34)$/.test(s)) return 'mp3';
+  if (s.startsWith('mp4a')) return 'aac';
+  return s;
+}
 function audLang(code) {
   const c = String(code || '').toLowerCase();
   if (c === 'qaa') return 'Original language';
@@ -154,7 +164,9 @@ video.addEventListener('loadedmetadata', () => {
   const c = state.current;
   const list = video.audioTracks;
   if (!c || tcState.on || hlsPlayer || tsPlayer || !list || !list.length || aud.uid !== c.uid) return;
-  if (aud.source === 'probe') {
+  if (aud.source === 'remux') {
+    if (list.length !== aud.tracks.length) aud.nativeMap = null;
+  } else if (aud.source === 'probe') {
     const natives = aud.tracks.filter((t) => audNativeCodec(t.codec));
     aud.nativeMap = natives.length === list.length ? natives.map((t) => t.n) : null;
   } else if (list.length > 1) {   // no check before playing (no ffmpeg): what the player sees
@@ -167,11 +179,25 @@ video.addEventListener('loadedmetadata', () => {
   const on = [...list].findIndex((t) => t.enabled);
   if (want >= 0 && want !== on) {
     for (let k = 0; k < list.length; k++) list[k].enabled = k === want;
-    video.currentTime = video.currentTime;
+    if (aud.source !== 'remux') video.currentTime = video.currentTime;   // HLS switches by itself
   }
   aud.cur = aud.nativeMap[want >= 0 ? want : Math.max(0, on)];
   audRender();
 });
+
+// A film repackaged by the server (/api/remux): one HLS sound track per track of the file it could carry, in its
+// order, as the player lists them. Returns the file's track number to start with.
+function audFromRemux(c, info) {
+  if (!c || aud.uid !== c.uid) return null;
+  const chans = (n) => (n === 6 ? '5.1' : n === 8 ? '7.1' : n === 2 ? 'Stereo' : n === 1 ? 'Mono' : '');
+  aud.tracks = info.audio.map((a, i) => ({ n: i, track: a.track, lang: a.lang || 'und', codec: audCodecKey(a.codec), channels: chans(a.channels), title: a.name && a.name !== a.lang ? a.name : '', def: !!a.default, comment: /commentary/i.test(a.name || ''), descr: false }));
+  aud.source = 'remux';
+  aud.nativeMap = aud.tracks.map((t) => t.n);
+  const t = audTrack(audPick(c));
+  aud.cur = t ? t.n : null;
+  audRender();
+  return t ? t.track : null;
+}
 
 // hls.js found audio playlists (one per language)
 function audFromHls(c, h) {
@@ -213,9 +239,14 @@ function audSelect(n) {
   const i = aud.nativeMap ? aud.nativeMap.indexOf(n) : -1;
   if (!tcState.on && !hlsPlayer && !tsPlayer && list && i >= 0 && i < list.length) {
     for (let k = 0; k < list.length; k++) list[k].enabled = k === i;
-    video.currentTime = video.currentTime;   // Chromium switches at the next seek
+    if (aud.source !== 'remux') video.currentTime = video.currentTime;   // Chromium switches at the next seek (HLS by itself)
     aud.cur = n;
     audRender();
+    return;
+  }
+  if (aud.source === 'remux') {   // the player didn't list the tracks as expected: start again with this one
+    if (isFinite(curTime()) && curTime() > 0) resumeAt = curTime();
+    startPlayback(c, kindsFor(c), playToken);
     return;
   }
   if (aud.source === 'native') return;   // can't happen: every track the player listed has a place in nativeMap
