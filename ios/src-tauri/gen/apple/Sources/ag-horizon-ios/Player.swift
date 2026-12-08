@@ -764,8 +764,8 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         tracksSet = true
         guard !picked else { return }
         func codes(_ lang: String) -> Set<String> { Set(PlayerItem.languages(lang).split(separator: ",").map { String($0) }) }
-        func lang(_ t: VLCMediaPlayerTrack) -> String { (t.language ?? "").lowercased() }
-        func forced(_ t: VLCMediaPlayerTrack) -> Bool { "\(t.trackName) \(t.trackDescription ?? "")".lowercased().contains("forced") }
+        func lang(_ t: VLCMediaPlayer.Track) -> String { (t.language ?? "").lowercased() }
+        func forced(_ t: VLCMediaPlayer.Track) -> Bool { "\(t.trackName) \(t.trackDescription ?? "")".lowercased().contains("forced") }
         if !item.audioLang.isEmpty {
             let want = codes(item.audioLang)
             if !p.audioTracks.contains(where: { $0.isSelected && want.contains(lang($0)) }),
@@ -786,13 +786,15 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
 
     private func trackMenu() -> [UIMenuElement] {
         let p = engine.player
-        let sound: [UIMenuElement] = p.audioTracks.map { t in
-            UIAction(title: t.trackName, state: t.isSelected ? .on : .off) { [weak self] _ in
+        let sound: [UIMenuElement] = p.audioTracks.map { t -> UIMenuElement in
+            let a = UIAction(title: t.trackName, state: t.isSelected ? .on : .off) { [weak self] _ in
                 t.isSelectedExclusively = true
                 self?.picked = true
                 if let l = t.language, !l.isEmpty { self?.emit("picked", ["audio": true, "lang": l]) }
                 self?.showControls()
             }
+            a.subtitle = Self.about(t)
+            return a
         }
         let anySub = p.textTracks.contains { $0.isSelected }
         var subs: [UIMenuElement] = [UIAction(title: "Off", state: anySub ? .off : .on) { [weak self] _ in
@@ -801,18 +803,38 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             self?.emit("picked", ["audio": false, "lang": "off"])
             self?.showControls()
         }]
-        subs += p.textTracks.map { t in
-            UIAction(title: t.trackName, state: t.isSelected ? .on : .off) { [weak self] _ in
+        subs += p.textTracks.map { t -> UIMenuElement in
+            let a = UIAction(title: t.trackName, state: t.isSelected ? .on : .off) { [weak self] _ in
                 t.isSelectedExclusively = true
                 self?.picked = true
                 if let l = t.language, !l.isEmpty { self?.emit("picked", ["audio": false, "lang": l]) }
                 self?.showControls()
             }
+            a.subtitle = Self.about(t)
+            return a
         }
         return [
             UIMenu(title: "Sound", options: .displayInline, children: sound.isEmpty ? [UIAction(title: "No sound tracks", attributes: .disabled) { _ in }] : sound),
             UIMenu(title: "Subtitles", options: .displayInline, children: subs),
         ]
+    }
+
+    /// a track's format under its name in the menu: "PGS (picture) · Forced", "Text", "E-AC-3 · 6 channels"
+    private static func about(_ t: VLCMediaPlayer.Track) -> String {
+        var parts: [String] = []
+        let codec = t.codecName()
+        let four = String(bytes: withUnsafeBytes(of: t.fourcc.littleEndian) { Array($0) }, encoding: .ascii)?.trimmingCharacters(in: .whitespaces) ?? ""
+        if t.type == .text {
+            let pictures = ["pgs ", "dvbs", "spu ", "vobsub"].contains { four.lowercased().hasPrefix($0.trimmingCharacters(in: .whitespaces)) }
+                || codec.lowercased().contains("pgs") || codec.lowercased().contains("dvd") || codec.lowercased().contains("dvb")
+            parts.append(pictures ? "Picture (\(codec.isEmpty ? four : codec))" : "Text\(codec.isEmpty ? "" : " (\(codec))")")
+        } else if !codec.isEmpty {
+            parts.append(codec)
+        }
+        if let a = t.audio, a.channelsNumber > 0 { parts.append("\(a.channelsNumber) channels") }
+        if "\(t.trackName) \(t.trackDescription ?? "")".lowercased().contains("forced") { parts.append("Forced") }
+        if let l = t.language, !l.isEmpty { parts.append(l) }
+        return parts.joined(separator: " · ")
     }
 
     private static func clock(_ s: Double) -> String {
