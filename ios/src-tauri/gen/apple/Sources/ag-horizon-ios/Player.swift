@@ -149,6 +149,12 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         }
     }
 
+    /// VLC's own word on whether it is waiting for data: below 1 while it fills its buffer
+    var buffering = true
+    func mediaPlayerBufferingChanged(_ progress: Float) {
+        DispatchQueue.main.async { self.buffering = progress < 1 }
+    }
+
     func play() {
         playing = true
         player.play()
@@ -168,6 +174,7 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
 
     func load(_ item: PlayerItem) {
         guard let media = VLCMedia(url: item.url) else { return }
+        buffering = true
         if !item.ua.isEmpty { media.addOption(":http-user-agent=\(item.ua)") }
         media.addOption(":network-caching=3000")
         media.addOption(":http-reconnect")
@@ -388,6 +395,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
 
         spinner.color = .white
         spinner.hidesWhenStopped = true
+        spinner.isUserInteractionEnabled = false   // never in the way of the play button under it
         spinner.translatesAutoresizingMaskIntoConstraints = false
         addSubview(spinner)
         message.textColor = .white
@@ -724,8 +732,13 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             if playingSince == .distantFuture { playingSince = Date() }
             if Date().timeIntervalSince(playingSince) > 60 { reconnects = 0 }
         } else { playingSince = .distantFuture }
-        let waiting = !started || (p.isPlaying && t == lastT)
+        // waiting: before the first picture, while VLC says it is buffering and the clock stands still, or when
+        // the clock has stood still for a few seconds while playing. VLC moves its clock only now and then, so one
+        // tick without it moving says nothing.
+        if t != lastT || !engine.playing { lastMoved = Date() }
         lastT = t
+        let still = Date().timeIntervalSince(lastMoved)
+        let waiting = !started || (engine.buffering && still > 1.5) || still > 4
         if waiting && state != .paused { spinner.startAnimating() } else { spinner.stopAnimating() }
         if started && !tracksSet { pickTracks() }
         refreshPlayIcon()
@@ -747,6 +760,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         }
     }
     private var lastT = -1.0
+    private var lastMoved = Date()
 
     private func refreshPlayIcon() {
         icon(playButton, engine.playing ? "pause.fill" : "play.fill", mode == .full ? 40 : 30)
