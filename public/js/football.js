@@ -327,12 +327,25 @@ function fbMatchCard(m) {
   const title = m.fx ? `${m.fx.home} – ${m.fx.away}` : m.p[2] || m.team.name;
   const pct = Math.max(0, Math.min(100, ((now - m.p[0]) / (m.p[1] - m.p[0])) * 100));
   for (const ch of m.chs) cardIndex.set(ch.uid, ch);
-  const chips = m.chs.slice(0, 6).map((ch) => `<button class="chip-btn fb-ch" data-ch-uid="${esc(ch.uid)}" title="Watch on ${esc(ch.name)}">${esc(ch.name)}</button>`).join('');
-  return `<div class="fb-mcard"><div class="fb-mc-top"><span class="live-badge"><i></i>LIVE</span><span class="muted">${esc((m.fx && m.fx.league) || m.team.name)}</span></div>
+  const key = fbRowKey(m), open = fb.dashOpen.has(key);   // +N pressed: all its channels
+  const chips = (open ? m.chs : m.chs.slice(0, 6)).map((ch) => `<button class="chip-btn fb-ch" data-ch-uid="${esc(ch.uid)}" title="Watch on ${esc(ch.name)}">${esc(ch.name)}</button>`).join('');
+  return `<div class="fb-mcard" data-fb-key="${esc(key)}"><div class="fb-mc-top"><span class="live-badge"><i></i>LIVE</span><span class="muted">${esc((m.fx && m.fx.league) || m.team.name)}</span></div>
     <b class="fb-mc-title" title="${esc(title)}">${esc(title)}</b>
     <div class="bar"><i style="width:${pct.toFixed(0)}%"></i></div><small class="muted">Kick-off ${esc(fbKickoff(m))}</small>
-    <div class="fb-mc-chs">${chips}${m.chs.length > 6 ? `<span class="muted">+${m.chs.length - 6}</span>` : ''}</div></div>`;
+    <div class="fb-mc-chs">${chips}${!open && m.chs.length > 6 ? `<button class="chip-btn fb-more" data-fb-dash-more="${esc(key)}" title="Show all ${m.chs.length} channels" aria-label="Show all ${m.chs.length} channels">+${m.chs.length - 6}</button>` : ''}</div></div>`;
 }
+fb.dashOpen = new Set();   // the dashboard's matches whose channels all show
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fb-dash-more]');
+  if (!b) return;
+  const card = b.closest('.fb-mcard'), shown = card ? card.querySelectorAll('.fb-ch').length : 0;
+  fb.dashOpen.add(b.dataset.fbDashMore);
+  fb.dash = '';
+  const slot = $('#dashFb');
+  if (slot) slot.innerHTML = fbDashHtml();
+  // the focus on the first channel that came in (a TV's remote stays in the card)
+  $(`#dashFb .fb-mcard[data-fb-key="${CSS.escape(b.dataset.fbDashMore)}"]`)?.querySelectorAll('.fb-ch')[shown]?.focus();
+});
 // the row again, in place; not while the remote is on it, unless the matches themselves changed
 function fbDashRefresh() {
   const slot = $('#dashFb');

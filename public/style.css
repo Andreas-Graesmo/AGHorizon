@@ -1246,3 +1246,5 @@ dialog.prof-pick::backdrop { background: rgba(4, 6, 12, .78); backdrop-filter: b
 .prof-pick-btn:hover, .prof-pick-btn:focus-visible { border-color: var(--accent); background: var(--panel-2); outline: none; }
 .prof-av.xl { width: 76px; height: 76px; font-size: 32px; }
 .prof-pick p { font-size: 12.5px; }
+.fb-mc-chs .fb-more { color: var(--muted); }
+.fb-mc-chs .fb-more:hover, .fb-mc-chs .fb-more:focus-visible { color: var(--text); }
