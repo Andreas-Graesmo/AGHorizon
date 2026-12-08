@@ -7,10 +7,11 @@ anything in this folder.
 Not on iOS (yet): compatibility mode (an iOS app can't run ffmpeg), downloads, folder sync, picture-in-picture
 windows and the mirror window.
 
-Films and episodes play in the app's own player, VLC's ([MobileVLCKit](https://code.videolan.org/videolan/VLCKit),
-LGPL 2.1), full screen over the page (`src-tauri/gen/apple/Sources/ag-horizon-ios/Player.swift`, and `mobile.js` on
-the page's side). It plays mkv files, DTS and Dolby TrueHD sound, and the subtitles inside the file. Live channels
-play in the page, with what iOS's WebKit can play. Settings › Playback can send films to the page's player too.
+Films and episodes play in the app's own player, VLC's ([VLCKit 4](https://code.videolan.org/videolan/VLCKit),
+LGPL 2.1; VideoLAN still calls version 4 unstable), in the page's player box, full screen and in Picture in Picture
+(`src-tauri/gen/apple/Sources/ag-horizon-ios/Player.swift`, and `mobile.js` on the page's side). It plays mkv files,
+DTS and Dolby TrueHD sound, and the subtitles inside the file. Live channels play in the page, with what iOS's WebKit
+can play. Settings › Playback can send films to the page's player too.
 
 ## What you need
 

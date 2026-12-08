@@ -1,77 +1,25 @@
-// The app's own player for films and episodes on iPhone and iPad: VLC's (MobileVLCKit), full screen over the page.
-// It plays what the phone's own player can't: mkv, DTS and Dolby TrueHD sound, Blu-ray Dolby Vision, every
-// subtitle format inside the file.
+// The app's own player for films and episodes on iPhone and iPad: VLC's (VLCKit 4). It plays what the phone's
+// player can't (mkv, DTS and Dolby TrueHD sound, Blu-ray Dolby Vision, the subtitles inside the file), in the page's
+// player box (on a title's page, or the mini player while browsing), full screen, and in Picture in Picture.
 //
-// The page talks to it as on Android TV (public/js/mobile.js, as tv.js does with PlayerController.kt):
-//   page -> player  window.webkit.messageHandlers.aghPlayer.postMessage({ cmd: 'play' | 'stop', ... })
-//   player -> page  window.iosNative({ token, type: 'time' | 'closed' | 'ended' | 'next' | 'picked' | 'error', ... })
+// Three parts, so that a Swift app can take the player as it is:
+//   PlayerEngine  VLC, Picture in Picture, the lock screen's controls
+//   PlayerView    the picture with its own controls, docked, mini or full screen
+//   AGHPlayer     the web page's side: it says what to play and where its player box is (public/js/mobile.js)
+//
+// The page talks to it as on Android TV (tv.js with PlayerController.kt):
+//   page -> player  window.webkit.messageHandlers.aghPlayer.postMessage({ cmd: 'play' | 'place' | 'stop', ... })
+//   player -> page  window.iosNative({ token, type: 'time' | 'closed' | 'ended' | 'next' | 'picked' | 'expand' | 'error', ... })
 // The Rust shell (src/lib.rs) hands the web view to AGHPlayer.attach(_:) once it is made.
 
 import AVFoundation
+import AVKit
 import MediaPlayer
-import MobileVLCKit
 import UIKit
+import VLCKit
 import WebKit
 
-@objc(AGHPlayer)
-final class AGHPlayer: NSObject, WKScriptMessageHandler {
-    private static let shared = AGHPlayer()
-    private weak var webView: WKWebView?
-    private var screen: PlayerScreen?
-
-    @objc static func attach(_ webView: WKWebView) {
-        shared.webView = webView
-        webView.configuration.userContentController.add(shared, name: "aghPlayer")
-    }
-
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
-        switch cmd {
-        case "play": play(body)
-        case "stop": screen?.close(notify: false)
-        default: break
-        }
-    }
-
-    private func play(_ o: [String: Any]) {
-        guard let s = o["url"] as? String, let url = URL(string: s) else { return }
-        let item = PlayerItem(
-            token: (o["token"] as? NSNumber)?.intValue ?? 0,
-            url: url,
-            ua: o["ua"] as? String ?? "",
-            start: (o["start"] as? NSNumber)?.doubleValue ?? 0,
-            title: o["title"] as? String ?? "",
-            sub: o["sub"] as? String ?? "",
-            audioLang: o["audioLang"] as? String ?? "",
-            subLang: o["subLang"] as? String ?? "",
-            subPicked: o["subPicked"] as? Bool ?? false,
-            nextEp: o["nextEp"] as? String ?? "",
-            accent: PlayerItem.color(o["accent"] as? String)
-        )
-        if let screen, screen.presentingViewController != nil {
-            screen.load(item)   // the next episode: same screen, new video
-            return
-        }
-        guard let web = webView, let top = Self.topController(from: web) else { return }
-        let screen = PlayerScreen(item: item) { [weak self] event in self?.send(event) }
-        screen.onGone = { [weak self, weak screen] in if self?.screen === screen { self?.screen = nil } }
-        self.screen = screen
-        top.present(screen, animated: true)
-    }
-
-    private static func topController(from view: UIView) -> UIViewController? {
-        var c = view.window?.rootViewController
-        while let p = c?.presentedViewController { c = p }
-        return c
-    }
-
-    private func send(_ event: [String: Any]) {
-        guard let web = webView,
-              let data = try? JSONSerialization.data(withJSONObject: event),
-              let json = String(data: data, encoding: .utf8) else { return }
-        web.evaluateJavaScript("window.iosNative && window.iosNative(\(json))", completionHandler: nil)
-    }
-}
+// MARK: - what to play
 
 struct PlayerItem {
     var token: Int
@@ -82,7 +30,6 @@ struct PlayerItem {
     var sub: String
     var audioLang: String
     var subLang: String
-    var subPicked: Bool
     var nextEp: String
     var accent: UIColor
 
@@ -115,20 +62,151 @@ struct PlayerItem {
     }
 }
 
-final class PlayerScreen: UIViewController {
-    private var item: PlayerItem
-    private let emit: ([String: Any]) -> Void
-    var onGone: (() -> Void)?
+// MARK: - the engine: VLC and Picture in Picture
 
-    private let player = VLCMediaPlayer()
-    private let videoView = UIView()
+/// What VLC draws into, and what Picture in Picture asks about the playback (VLCDrawable.h). VLC may ask from its
+/// own threads, so the size is kept here rather than read from the view.
+final class VideoDrawable: NSObject, VLCDrawable, VLCPictureInPictureDrawable, VLCPictureInPictureMediaControlling {
+    weak var view: UIView?
+    weak var engine: PlayerEngine?
+    private let lock = NSLock()
+    private var size = CGRect(x: 0, y: 0, width: 16, height: 9)
+
+    func update(_ bounds: CGRect) {
+        lock.lock(); size = bounds; lock.unlock()
+    }
+
+    func addSubview(_ v: UIView!) {
+        guard let v else { return }
+        let add = { [weak self] in
+            guard let host = self?.view else { return }
+            v.frame = host.bounds
+            v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            host.addSubview(v)
+        }
+        if Thread.isMainThread { add() } else { DispatchQueue.main.async(execute: add) }
+    }
+
+    func bounds() -> CGRect {
+        lock.lock(); defer { lock.unlock() }
+        return size
+    }
+
+    func mediaController() -> VLCPictureInPictureMediaControlling! { self }
+
+    func pictureInPictureReady() -> ((VLCPictureInPictureWindowControlling?) -> Void)! {
+        { [weak self] controller in
+            DispatchQueue.main.async { self?.engine?.pipReady(controller) }
+        }
+    }
+
+    // Picture in Picture's own buttons
+    func play() { DispatchQueue.main.async { self.engine?.player.play() } }
+    func pause() { DispatchQueue.main.async { self.engine?.player.pause() } }
+    func seek(by offset: Int64, completion: (() -> Void)!) {
+        DispatchQueue.main.async {
+            self.engine?.seek(by: Double(offset) / 1000)
+            completion?()
+        }
+    }
+    func mediaLength() -> Int64 { Int64((engine?.duration ?? 0) * 1000) }
+    func mediaTime() -> Int64 { Int64((engine?.position ?? 0) * 1000) }
+    func isMediaSeekable() -> Bool { engine?.player.isSeekable ?? false }
+    func isMediaPlaying() -> Bool { engine?.player.isPlaying ?? false }
+}
+
+final class PlayerEngine: NSObject {
+    let player = VLCMediaPlayer()
+    let drawable = VideoDrawable()
+    private(set) var pip: VLCPictureInPictureWindowControlling?
+    private(set) var inPip = false
+    var onPip: ((_ available: Bool, _ active: Bool) -> Void)?
+
+    init(surface: UIView) {
+        super.init()
+        drawable.view = surface
+        drawable.engine = self
+        player.drawable = drawable
+    }
+
+    var position: Double { Double(player.time.value?.int64Value ?? 0) / 1000 }
+    var duration: Double { Double(player.media?.length.value?.int64Value ?? 0) / 1000 }
+
+    func load(_ item: PlayerItem) {
+        guard let media = VLCMedia(url: item.url) else { return }
+        if !item.ua.isEmpty { media.addOption(":http-user-agent=\(item.ua)") }
+        media.addOption(":network-caching=3000")
+        media.addOption(":http-reconnect")
+        if item.start > 1 { media.addOption(":start-time=\(Int(item.start))") }
+        let audio = PlayerItem.languages(item.audioLang)
+        if !audio.isEmpty { media.addOption(":audio-language=\(audio)") }
+        let subs = PlayerItem.languages(item.subLang)
+        if !subs.isEmpty { media.addOption(":sub-language=\(subs)") }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        player.media = media
+        player.play()
+    }
+
+    func seek(to t: Double) {
+        let d = duration
+        let at = d > 0 ? min(max(0, t), d - 1) : max(0, t)
+        player.time = VLCTime(number: NSNumber(value: Int64(at * 1000)))
+        pip?.invalidatePlaybackState()
+    }
+    func seek(by s: Double) { seek(to: position + s) }
+
+    func toggle() {
+        if player.isPlaying { player.pause() } else { player.play() }
+        pip?.invalidatePlaybackState()
+    }
+
+    func stop() {
+        if inPip { pip?.stopPictureInPicture() }
+        player.stop()
+    }
+
+    fileprivate func pipReady(_ c: VLCPictureInPictureWindowControlling?) {
+        pip = c
+        c?.stateChangeEventHandler = { [weak self] started in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.inPip = started
+                self.onPip?(true, started)
+            }
+        }
+        onPip?(c != nil, false)
+    }
+
+    func startPip() { pip?.startPictureInPicture() }
+    func stopPip() { pip?.stopPictureInPicture() }
+}
+
+// MARK: - the view: the picture and its controls
+
+final class PlayerView: UIView, UIGestureRecognizerDelegate {
+    enum Mode { case docked, mini, full }
+
+    private(set) var item: PlayerItem
+    var onEvent: (([String: Any]) -> Void)?
+    /// the page's player box, in the host's coordinates, and how the page shows it
+    private var placed = CGRect.zero
+    private var pageMode = Mode.docked
+    private var covered = false
+    private(set) var mode = Mode.docked
+    weak var host: UIView?
+
+    private let surface = UIView()
+    private lazy var engine = PlayerEngine(surface: surface)
+
     private let controls = UIView()
     private let shade = CAGradientLayer()
     private let titleLabel = UILabel()
     private let subLabel = UILabel()
-    private let closeButton = UIButton(type: .system)
+    private let closeButton = UIButton(type: .system)     // full screen: back to the page
     private let tracksButton = UIButton(type: .system)
-    private let fillButton = UIButton(type: .system)
+    private let pipButton = UIButton(type: .system)
+    private let fullButton = UIButton(type: .system)
     private let playButton = UIButton(type: .system)
     private let backButton = UIButton(type: .system)
     private let forwardButton = UIButton(type: .system)
@@ -136,6 +214,9 @@ final class PlayerScreen: UIViewController {
     private let slider = UISlider()
     private let timeLabel = UILabel()
     private let leftLabel = UILabel()
+    private let miniBar = UIStackView()                    // mini player: open the title, stop
+    private let expandButton = UIButton(type: .system)
+    private let stopButton = UIButton(type: .system)
     private let spinner = UIActivityIndicatorView(style: .large)
     private let message = UILabel()
 
@@ -143,63 +224,66 @@ final class PlayerScreen: UIViewController {
     private var hideAt = Date.distantFuture
     private var scrubbing = false
     private var lastReport = Date.distantPast
-    private var started = false        // the first picture is there: the start position and tracks are set
+    private var started = false
     private var tracksSet = false
     private var finished = false
+    private var stopping = false
     private var filled = false
+    private var fullScreen: FullScreenController?
     private var wasPortrait = true
+    private var fullByTurning = false
+    private var sizeConstraints: [NSLayoutConstraint] = []
 
-    init(item: PlayerItem, emit: @escaping ([String: Any]) -> Void) {
+    init(item: PlayerItem) {
         self.item = item
-        self.emit = emit
-        super.init(nibName: nil, bundle: nil)
-        modalPresentationStyle = .fullScreen
-        modalTransitionStyle = .crossDissolve
+        super.init(frame: .zero)
+        backgroundColor = .black
+        clipsToBounds = true
+        build()
+        engine.onPip = { [weak self] available, active in self?.pipChanged(available: available, active: active) }
+        remoteCommands(on: true)
+        NotificationCenter.default.addObserver(self, selector: #selector(turned), name: UIDevice.orientationDidChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(leaving), name: UIApplication.willResignActiveNotification, object: nil)
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        load(item)
     }
 
     required init?(coder: NSCoder) { fatalError("not from a storyboard") }
 
-    override var prefersStatusBarHidden: Bool { controls.alpha < 0.5 }
-    override var prefersHomeIndicatorAutoHidden: Bool { true }
-    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
 
-    // MARK: building the screen
+    // MARK: building
 
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .black
-        videoView.backgroundColor = .black
-        videoView.isUserInteractionEnabled = false
-        pin(videoView, in: view)
-
-        controls.backgroundColor = .clear
-        pin(controls, in: view)
-        shade.colors = [UIColor.black.withAlphaComponent(0.7).cgColor, UIColor.clear.cgColor, UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.75).cgColor]
-        shade.locations = [0, 0.28, 0.62, 1]
+    private func build() {
+        surface.backgroundColor = .black
+        surface.isUserInteractionEnabled = false
+        pin(surface)
+        pin(controls)
+        shade.colors = [UIColor.black.withAlphaComponent(0.65).cgColor, UIColor.clear.cgColor, UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.75).cgColor]
+        shade.locations = [0, 0.3, 0.6, 1]
         controls.layer.addSublayer(shade)
 
-        let tint = UIColor.white
-        func symbol(_ b: UIButton, _ name: String, _ size: CGFloat, _ label: String) {
-            b.setImage(UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .semibold)), for: .normal)
-            b.tintColor = tint
+        for (b, name, label) in [(closeButton, "chevron.down", "Leave full screen"), (tracksButton, "captions.bubble", "Sound and subtitles"),
+                                 (pipButton, "pip.enter", "Picture in Picture"), (fullButton, "arrow.up.left.and.arrow.down.right", "Full screen"),
+                                 (backButton, "gobackward.10", "Back 10 seconds"), (playButton, "pause.fill", "Play or pause"),
+                                 (forwardButton, "goforward.10", "Forward 10 seconds")] {
+            b.tintColor = .white
             b.accessibilityLabel = label
+            b.setImage(UIImage(systemName: name), for: .normal)
             b.translatesAutoresizingMaskIntoConstraints = false
             controls.addSubview(b)
         }
-        symbol(closeButton, "xmark", 20, "Close")
-        symbol(tracksButton, "captions.bubble", 20, "Sound and subtitles")
-        symbol(fillButton, "arrow.up.left.and.arrow.down.right", 18, "Fill the screen")
-        symbol(backButton, "gobackward.10", 30, "Back 10 seconds")
-        symbol(playButton, "pause.fill", 44, "Play or pause")
-        symbol(forwardButton, "goforward.10", 30, "Forward 10 seconds")
-
-        closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
-        fillButton.addTarget(self, action: #selector(toggleFill), for: .touchUpInside)
+        closeButton.addTarget(self, action: #selector(leaveFull), for: .touchUpInside)
+        fullButton.addTarget(self, action: #selector(fullTapped), for: .touchUpInside)
+        pipButton.addTarget(self, action: #selector(pipTapped), for: .touchUpInside)
         backButton.addTarget(self, action: #selector(backTapped), for: .touchUpInside)
         forwardButton.addTarget(self, action: #selector(forwardTapped), for: .touchUpInside)
         playButton.addTarget(self, action: #selector(playTapped), for: .touchUpInside)
         tracksButton.showsMenuAsPrimaryAction = true
         tracksButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in done(self?.trackMenu() ?? []) }])
+        pipButton.isHidden = true
 
         titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
         titleLabel.textColor = .white
@@ -211,12 +295,13 @@ final class PlayerScreen: UIViewController {
             controls.addSubview(l)
         }
         for l in [timeLabel, leftLabel] {
-            l.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+            l.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
             l.textColor = .white
             l.text = "0:00"
             l.translatesAutoresizingMaskIntoConstraints = false
             controls.addSubview(l)
         }
+        leftLabel.textAlignment = .right
         slider.minimumTrackTintColor = item.accent
         slider.maximumTrackTintColor = UIColor.white.withAlphaComponent(0.3)
         slider.setThumbImage(Self.thumb(), for: .normal)
@@ -226,83 +311,97 @@ final class PlayerScreen: UIViewController {
         slider.addTarget(self, action: #selector(scrubEnd), for: [.touchUpInside, .touchUpOutside, .touchCancel])
         controls.addSubview(slider)
 
-        nextButton.setTitle("Next episode", for: .normal)
-        nextButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
-        nextButton.setTitleColor(.white, for: .normal)
-        nextButton.backgroundColor = item.accent
-        nextButton.layer.cornerRadius = 10
-        nextButton.contentEdgeInsets = UIEdgeInsets(top: 9, left: 16, bottom: 9, right: 16)
+        var next = UIButton.Configuration.filled()
+        next.baseBackgroundColor = item.accent
+        next.baseForegroundColor = .white
+        next.cornerStyle = .medium
+        next.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14)
+        nextButton.configuration = next
         nextButton.translatesAutoresizingMaskIntoConstraints = false
         nextButton.isHidden = true
         nextButton.addTarget(self, action: #selector(nextTapped), for: .touchUpInside)
-        view.addSubview(nextButton)
+        addSubview(nextButton)
+
+        for (b, name, label) in [(expandButton, "arrow.up.left.and.arrow.down.right", "Open"), (stopButton, "xmark", "Stop")] {
+            b.tintColor = .white
+            b.accessibilityLabel = label
+            b.setImage(UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)), for: .normal)
+            b.widthAnchor.constraint(equalToConstant: 34).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 34).isActive = true
+            miniBar.addArrangedSubview(b)
+        }
+        expandButton.addTarget(self, action: #selector(expandTapped), for: .touchUpInside)
+        stopButton.addTarget(self, action: #selector(stopTapped), for: .touchUpInside)
+        miniBar.axis = .horizontal
+        miniBar.spacing = 2
+        miniBar.translatesAutoresizingMaskIntoConstraints = false
+        miniBar.isHidden = true
+        addSubview(miniBar)
 
         spinner.color = .white
         spinner.hidesWhenStopped = true
         spinner.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(spinner)
+        addSubview(spinner)
         message.textColor = .white
-        message.font = .systemFont(ofSize: 15)
+        message.font = .systemFont(ofSize: 14)
         message.numberOfLines = 0
         message.textAlignment = .center
         message.isHidden = true
         message.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(message)
+        addSubview(message)
 
-        let g = view.safeAreaLayoutGuide
+        let g = safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            closeButton.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 12),
-            closeButton.topAnchor.constraint(equalTo: g.topAnchor, constant: 8),
+            closeButton.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 6),
+            closeButton.topAnchor.constraint(equalTo: g.topAnchor, constant: 4),
             closeButton.widthAnchor.constraint(equalToConstant: 44),
             closeButton.heightAnchor.constraint(equalToConstant: 44),
-            fillButton.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -12),
-            fillButton.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
-            fillButton.widthAnchor.constraint(equalToConstant: 44),
-            fillButton.heightAnchor.constraint(equalToConstant: 44),
-            tracksButton.trailingAnchor.constraint(equalTo: fillButton.leadingAnchor, constant: -4),
-            tracksButton.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
-            tracksButton.widthAnchor.constraint(equalToConstant: 44),
-            tracksButton.heightAnchor.constraint(equalToConstant: 44),
-            titleLabel.leadingAnchor.constraint(equalTo: closeButton.trailingAnchor, constant: 8),
+            fullButton.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -6),
+            fullButton.topAnchor.constraint(equalTo: g.topAnchor, constant: 4),
+            fullButton.widthAnchor.constraint(equalToConstant: 40),
+            fullButton.heightAnchor.constraint(equalToConstant: 40),
+            pipButton.trailingAnchor.constraint(equalTo: fullButton.leadingAnchor),
+            pipButton.centerYAnchor.constraint(equalTo: fullButton.centerYAnchor),
+            pipButton.widthAnchor.constraint(equalToConstant: 40),
+            pipButton.heightAnchor.constraint(equalToConstant: 40),
+            tracksButton.trailingAnchor.constraint(equalTo: pipButton.leadingAnchor),
+            tracksButton.centerYAnchor.constraint(equalTo: fullButton.centerYAnchor),
+            tracksButton.widthAnchor.constraint(equalToConstant: 40),
+            tracksButton.heightAnchor.constraint(equalToConstant: 40),
+            titleLabel.leadingAnchor.constraint(equalTo: closeButton.trailingAnchor, constant: 4),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: tracksButton.leadingAnchor, constant: -8),
             titleLabel.topAnchor.constraint(equalTo: closeButton.topAnchor, constant: 2),
             subLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
             subLabel.trailingAnchor.constraint(lessThanOrEqualTo: tracksButton.leadingAnchor, constant: -8),
             subLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 1),
 
-            playButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            playButton.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            playButton.widthAnchor.constraint(equalToConstant: 80),
-            playButton.heightAnchor.constraint(equalToConstant: 80),
-            backButton.trailingAnchor.constraint(equalTo: playButton.leadingAnchor, constant: -36),
+            playButton.centerXAnchor.constraint(equalTo: centerXAnchor),
+            playButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             backButton.centerYAnchor.constraint(equalTo: playButton.centerYAnchor),
-            backButton.widthAnchor.constraint(equalToConstant: 60),
-            backButton.heightAnchor.constraint(equalToConstant: 60),
-            forwardButton.leadingAnchor.constraint(equalTo: playButton.trailingAnchor, constant: 36),
             forwardButton.centerYAnchor.constraint(equalTo: playButton.centerYAnchor),
-            forwardButton.widthAnchor.constraint(equalToConstant: 60),
-            forwardButton.heightAnchor.constraint(equalToConstant: 60),
 
-            timeLabel.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 20),
-            timeLabel.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -14),
-            timeLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 52),
-            leftLabel.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -20),
+            timeLabel.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 12),
+            timeLabel.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -8),
+            timeLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            leftLabel.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -12),
             leftLabel.centerYAnchor.constraint(equalTo: timeLabel.centerYAnchor),
-            leftLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 52),
-            slider.leadingAnchor.constraint(equalTo: timeLabel.trailingAnchor, constant: 10),
-            slider.trailingAnchor.constraint(equalTo: leftLabel.leadingAnchor, constant: -10),
+            leftLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            slider.leadingAnchor.constraint(equalTo: timeLabel.trailingAnchor, constant: 8),
+            slider.trailingAnchor.constraint(equalTo: leftLabel.leadingAnchor, constant: -8),
             slider.centerYAnchor.constraint(equalTo: timeLabel.centerYAnchor),
 
-            nextButton.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -20),
-            nextButton.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -18),
+            nextButton.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -12),
+            nextButton.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -12),
 
-            spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            message.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            message.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            message.widthAnchor.constraint(lessThanOrEqualTo: g.widthAnchor, constant: -48),
+            miniBar.topAnchor.constraint(equalTo: topAnchor, constant: 2),
+            miniBar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+
+            spinner.centerXAnchor.constraint(equalTo: centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: centerYAnchor),
+            message.centerXAnchor.constraint(equalTo: centerXAnchor),
+            message.centerYAnchor.constraint(equalTo: centerYAnchor),
+            message.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -24),
         ])
-        leftLabel.textAlignment = .right
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         let double = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
@@ -311,48 +410,140 @@ final class PlayerScreen: UIViewController {
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
         for r in [tap, double, pinch] as [UIGestureRecognizer] {
             r.delegate = self
-            view.addGestureRecognizer(r)
+            addGestureRecognizer(r)
         }
-
-        player.drawable = videoView
-        load(item)
+        applyMode()
     }
 
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        shade.frame = controls.bounds
-        if filled { applyFill() }
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        UIApplication.shared.isIdleTimerDisabled = true
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        // films are wide: turn to landscape, and back to how the phone was held when the player closes
-        if let scene = view.window?.windowScene {
-            wasPortrait = scene.interfaceOrientation.isPortrait
-            if wasPortrait && UIDevice.current.userInterfaceIdiom == .phone {
-                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in }
-            }
-        }
-        remoteCommands(on: true)
-    }
-
-    private func pin(_ v: UIView, in parent: UIView) {
+    private func pin(_ v: UIView) {
         v.translatesAutoresizingMaskIntoConstraints = false
-        parent.addSubview(v)
+        addSubview(v)
         NSLayoutConstraint.activate([
-            v.leadingAnchor.constraint(equalTo: parent.leadingAnchor), v.trailingAnchor.constraint(equalTo: parent.trailingAnchor),
-            v.topAnchor.constraint(equalTo: parent.topAnchor), v.bottomAnchor.constraint(equalTo: parent.bottomAnchor),
+            v.leadingAnchor.constraint(equalTo: leadingAnchor), v.trailingAnchor.constraint(equalTo: trailingAnchor),
+            v.topAnchor.constraint(equalTo: topAnchor), v.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
 
     private static func thumb() -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).image { ctx in
+        UIGraphicsImageRenderer(size: CGSize(width: 14, height: 14)).image { ctx in
             UIColor.white.setFill()
-            ctx.cgContext.fillEllipse(in: CGRect(x: 1, y: 1, width: 14, height: 14))
+            ctx.cgContext.fillEllipse(in: CGRect(x: 1, y: 1, width: 12, height: 12))
         }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        shade.frame = controls.bounds
+        engine.drawable.update(surface.bounds)
+    }
+
+    /// what shows in which mode, and how big
+    private func applyMode() {
+        let full = mode == .full, mini = mode == .mini
+        let big: CGFloat = full ? 44 : 34, small: CGFloat = full ? 30 : 24
+        func icon(_ b: UIButton, _ name: String, _ size: CGFloat) {
+            b.setImage(UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .semibold)), for: .normal)
+        }
+        icon(backButton, "gobackward.10", small)
+        icon(forwardButton, "goforward.10", small)
+        icon(closeButton, "chevron.down", 20)
+        icon(tracksButton, "captions.bubble", full ? 20 : 17)
+        icon(pipButton, "pip.enter", full ? 20 : 17)
+        icon(fullButton, "arrow.up.left.and.arrow.down.right", full ? 18 : 15)
+        refreshPlayIcon()
+        NSLayoutConstraint.deactivate(sizeConstraints)
+        let gap: CGFloat = full ? 40 : 26
+        sizeConstraints = [
+            backButton.trailingAnchor.constraint(equalTo: playButton.leadingAnchor, constant: -gap),
+            forwardButton.leadingAnchor.constraint(equalTo: playButton.trailingAnchor, constant: gap),
+        ]
+        NSLayoutConstraint.activate(sizeConstraints)
+        titleLabel.isHidden = !full
+        subLabel.isHidden = !full
+        closeButton.isHidden = !full
+        fullButton.isHidden = full || mini
+        tracksButton.isHidden = mini
+        pipButton.isHidden = mini || engine.pip == nil || !AVPictureInPictureController.isPictureInPictureSupported()
+        for v in [backButton, forwardButton, slider, timeLabel, leftLabel] as [UIView] { v.isHidden = mini }
+        miniBar.isHidden = !mini
+        nextButton.isHidden = nextButton.isHidden || mini
+        spinner.style = mini ? .medium : .large
+    }
+
+    // MARK: where it is
+
+    /// The page's player box moved, changed or got covered (a menu or a dialog over it)
+    func place(_ rect: CGRect?, pageMode: Mode?, covered: Bool) {
+        if let rect { placed = rect }
+        if let pageMode { self.pageMode = pageMode }
+        self.covered = covered
+        guard mode != .full else { return }
+        frame = placed
+        isHidden = rect == nil || covered || engine.inPip
+        if mode != self.pageMode {
+            mode = self.pageMode
+            applyMode()
+        }
+        if filled && mode != .full { setFill(false) }
+    }
+
+    @objc private func fullTapped() { enterFull(turning: false) }
+
+    func enterFull(turning: Bool) {
+        guard mode != .full, let top = Self.topController(from: self) else { return }
+        fullByTurning = turning
+        let vc = FullScreenController()
+        fullScreen = vc
+        mode = .full
+        applyMode()
+        removeFromSuperview()
+        vc.view.addSubview(self)
+        frame = vc.view.bounds
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        isHidden = false
+        top.present(vc, animated: false)
+        if let scene = top.view.window?.windowScene {
+            wasPortrait = scene.interfaceOrientation.isPortrait
+            if !turning && wasPortrait && UIDevice.current.userInterfaceIdiom == .phone {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in }
+            }
+        }
+        showControls()
+    }
+
+    @objc func leaveFull() {
+        guard mode == .full, let vc = fullScreen else { return }
+        let scene = vc.view.window?.windowScene
+        let back = wasPortrait && !fullByTurning && UIDevice.current.userInterfaceIdiom == .phone
+        removeFromSuperview()
+        autoresizingMask = []
+        host?.addSubview(self)
+        mode = pageMode
+        fullScreen = nil
+        applyMode()
+        if filled { setFill(false) }
+        frame = placed
+        isHidden = covered || engine.inPip
+        vc.dismiss(animated: false) {
+            if back { scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in } }
+        }
+        showControls()
+    }
+
+    /// turned on its side on a title's page: full screen, as other video apps do; upright again: back
+    @objc private func turned() {
+        let o = UIDevice.current.orientation
+        if o.isLandscape && mode == .docked && !isHidden && UIDevice.current.userInterfaceIdiom == .phone {
+            enterFull(turning: true)
+        } else if o == .portrait && mode == .full {
+            leaveFull()
+        }
+    }
+
+    private static func topController(from view: UIView) -> UIViewController? {
+        var c = view.window?.rootViewController
+        while let p = c?.presentedViewController { c = p }
+        return c
     }
 
     // MARK: playing
@@ -362,6 +553,7 @@ final class PlayerScreen: UIViewController {
         started = false
         tracksSet = false
         finished = false
+        stopping = false
         lastReport = .distantPast
         titleLabel.text = item.title
         subLabel.text = item.sub
@@ -369,124 +561,110 @@ final class PlayerScreen: UIViewController {
         message.isHidden = true
         spinner.startAnimating()
         slider.value = 0
-
-        let media = VLCMedia(url: item.url)
-        if !item.ua.isEmpty { media.addOption(":http-user-agent=\(item.ua)") }
-        media.addOption(":network-caching=3000")
-        media.addOption(":http-reconnect")
-        if item.start > 1 { media.addOption(":start-time=\(Int(item.start))") }
-        let audio = PlayerItem.languages(item.audioLang)
-        if !audio.isEmpty { media.addOption(":audio-language=\(audio)") }
-        let subs = PlayerItem.languages(item.subLang)
-        if !subs.isEmpty { media.addOption(":sub-language=\(subs)") }
-        player.media = media
-        player.play()
+        engine.load(item)
+        UIApplication.shared.isIdleTimerDisabled = true
         showControls()
         ticker?.invalidate()
         ticker = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
         nowPlaying()
     }
 
-    private var position: Double { Double(player.time.intValue) / 1000 }
-    private var duration: Double { Double(player.media?.length.intValue ?? 0) / 1000 }
+    private func emit(_ type: String, _ extra: [String: Any] = [:]) {
+        var e: [String: Any] = ["token": item.token, "type": type, "pos": engine.position, "dur": engine.duration]
+        e.merge(extra) { _, new in new }
+        onEvent?(e)
+    }
 
     private func tick() {
-        let state = player.state
-        let playing = player.isPlaying
-        switch state {
-        case .error:
+        let p = engine.player
+        let state = p.state
+        let t = engine.position, d = engine.duration
+        if state == .error {
             spinner.stopAnimating()
             if !finished {
                 finished = true
                 ticker?.invalidate()
-                emit(["token": item.token, "type": "error", "message": "VLC could not play this video", "pos": position, "dur": duration])
+                emit("error", ["message": "VLC could not play this video"])
             }
             return
-        case .ended:
-            guard !finished else { return }
-            finished = true
-            emit(["token": item.token, "type": "ended", "pos": duration, "dur": duration])
-            return
-        case .stopped where started:
-            // the end of the file without an "ended" (VLC 3 says stopped then, on some files)
-            guard !finished else { return }
-            finished = true
-            emit(["token": item.token, "type": "ended", "pos": duration, "dur": duration])
-            return
-        default: break
         }
-        let t = position, d = duration
-        if t > 0 || playing { started = started || t > 0 }
-        if state == .buffering && !playing || !started { spinner.startAnimating() } else { spinner.stopAnimating() }
+        if state == .stopped && started && !stopping {
+            // VLC stops at the end of the file; elsewhere it lost the stream
+            guard !finished else { return }
+            finished = true
+            if d > 0 && t > d - 15 { emit("ended", ["pos": d]) } else { emit("error", ["message": "The stream stopped"]) }
+            return
+        }
+        if t > 0 { started = true }
+        let waiting = !started || (p.isPlaying && t == lastT)
+        lastT = t
+        if waiting && state != .paused { spinner.startAnimating() } else { spinner.stopAnimating() }
         if started && !tracksSet { pickSubtitles() }
-
-        playButton.setImage(UIImage(systemName: playing || state == .opening || state == .buffering && !started ? "pause.fill" : "play.fill",
-                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 44, weight: .semibold)), for: .normal)
+        refreshPlayIcon()
         if !scrubbing && d > 0 {
             slider.value = Float(t / d)
             timeLabel.text = Self.clock(t)
             leftLabel.text = "-" + Self.clock(max(0, d - t))
         }
         // "Next episode" in the credits: the last 5 minutes, or the last tenth of a short episode (player.js nearEnd)
-        let credits = !item.nextEp.isEmpty && d > 60 && d - t <= min(300, d * 0.1)
-        if credits && nextButton.isHidden { nextButton.setTitle("Next episode · \(item.nextEp)", for: .normal) }
+        let credits = !item.nextEp.isEmpty && d > 60 && d - t <= min(300, d * 0.1) && mode != .mini
+        if credits && nextButton.isHidden { nextButton.configuration?.title = "Next episode · \(item.nextEp)" }
         nextButton.isHidden = !credits
-        if playing && Date() > hideAt { hideControls() }
+        if p.isPlaying && Date() > hideAt { hideControls() }
         if started && Date().timeIntervalSince(lastReport) >= 5 {
             lastReport = Date()
-            emit(["token": item.token, "type": "time", "pos": t, "dur": d])
+            emit("time")
             nowPlaying()
+            engine.pip?.invalidatePlaybackState()
         }
+    }
+    private var lastT = -1.0
+
+    private func refreshPlayIcon() {
+        let playing = engine.player.isPlaying || !started
+        let size: CGFloat = mode == .full ? 44 : 34
+        playButton.setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .semibold)), for: .normal)
     }
 
     /// The subtitles the page wants (Settings › Languages, or picked for this title): VLC's sub-language did that.
     /// Without a wish only forced ones stay on: files mark full subtitles as default, and VLC turned those on.
     private func pickSubtitles() {
-        let names = player.videoSubTitlesNames.compactMap { $0 as? String }
-        let ids = player.videoSubTitlesIndexes.compactMap { ($0 as? NSNumber)?.int32Value }
-        guard ids.count > 1 || Date().timeIntervalSince(lastReport) > 3 else { return }
+        let subs = engine.player.textTracks
+        guard !subs.isEmpty || Date().timeIntervalSince(lastReport) > 3 else { return }
         tracksSet = true
-        guard item.subLang.isEmpty, player.currentVideoSubTitleIndex != -1 else { return }
-        let cur = player.currentVideoSubTitleIndex
-        if let i = ids.firstIndex(of: cur), i < names.count, names[i].lowercased().contains("forced") { return }
-        player.currentVideoSubTitleIndex = -1
+        guard item.subLang.isEmpty else { return }
+        for t in subs where t.isSelected {
+            let name = "\(t.trackName) \(t.trackDescription ?? "")".lowercased()
+            if !name.contains("forced") { t.isSelected = false }
+        }
     }
 
     private func trackMenu() -> [UIMenuElement] {
-        let lang = languages()
-        func items(_ names: [Any], _ ids: [Any], _ cur: Int32, audio: Bool) -> [UIMenuElement] {
-            let n = names.compactMap { $0 as? String }
-            let ix = ids.compactMap { ($0 as? NSNumber)?.int32Value }
-            return zip(n, ix).map { name, id in
-                let label = id == -1 ? (audio ? "No sound" : "Off") : name
-                return UIAction(title: label, state: id == cur ? .on : .off) { [weak self] _ in
-                    guard let self else { return }
-                    if audio { self.player.currentAudioTrackIndex = id } else { self.player.currentVideoSubTitleIndex = id }
-                    let code = id == -1 ? "off" : (lang[id] ?? "")
-                    if !(audio && id == -1) && !code.isEmpty {
-                        self.emit(["token": self.item.token, "type": "picked", "audio": audio, "lang": code])
-                    }
-                    self.showControls()
-                }
+        let p = engine.player
+        let sound: [UIMenuElement] = p.audioTracks.map { t in
+            UIAction(title: t.trackName, state: t.isSelected ? .on : .off) { [weak self] _ in
+                t.isSelectedExclusively = true
+                if let l = t.language, !l.isEmpty { self?.emit("picked", ["audio": true, "lang": l]) }
+                self?.showControls()
             }
         }
-        let sound = items(player.audioTrackNames, player.audioTrackIndexes, player.currentAudioTrackIndex, audio: true).filter { ($0 as? UIAction)?.title != "No sound" }
-        let subs = items(player.videoSubTitlesNames, player.videoSubTitlesIndexes, player.currentVideoSubTitleIndex, audio: false)
+        let anySub = p.textTracks.contains { $0.isSelected }
+        var subs: [UIMenuElement] = [UIAction(title: "Off", state: anySub ? .off : .on) { [weak self] _ in
+            self?.engine.player.deselectAllTextTracks()
+            self?.emit("picked", ["audio": false, "lang": "off"])
+            self?.showControls()
+        }]
+        subs += p.textTracks.map { t in
+            UIAction(title: t.trackName, state: t.isSelected ? .on : .off) { [weak self] _ in
+                t.isSelectedExclusively = true
+                if let l = t.language, !l.isEmpty { self?.emit("picked", ["audio": false, "lang": l]) }
+                self?.showControls()
+            }
+        }
         return [
             UIMenu(title: "Sound", options: .displayInline, children: sound.isEmpty ? [UIAction(title: "No sound tracks", attributes: .disabled) { _ in }] : sound),
-            UIMenu(title: "Subtitles", options: .displayInline, children: subs.isEmpty ? [UIAction(title: "No subtitles", attributes: .disabled) { _ in }] : subs),
+            UIMenu(title: "Subtitles", options: .displayInline, children: subs),
         ]
-    }
-
-    /// track id -> its language code, from the file
-    private func languages() -> [Int32: String] {
-        var m: [Int32: String] = [:]
-        for t in player.media?.tracksInformation ?? [] {
-            guard let d = t as? [AnyHashable: Any], let id = (d["id"] as? NSNumber)?.int32Value,
-                  let l = d["language"] as? String, !l.isEmpty else { continue }
-            m[id] = l
-        }
-        return m
     }
 
     private static func clock(_ s: Double) -> String {
@@ -494,40 +672,45 @@ final class PlayerScreen: UIViewController {
         return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60)
     }
 
-    private func seek(by s: Double) {
-        let d = duration
-        var t = position + s
-        if d > 0 { t = min(t, d - 1) }
-        player.time = VLCTime(int: Int32(max(0, t) * 1000))
-        showControls()
+    // MARK: Picture in Picture
+
+    private func pipChanged(available: Bool, active: Bool) {
+        applyMode()
+        if active {
+            // the picture is in its own window: nothing left to show here
+            if mode == .full { leaveFull() }
+            isHidden = true
+        } else {
+            isHidden = placed == .zero || covered
+        }
+    }
+
+    @objc private func pipTapped() { engine.startPip() }
+
+    /// Home pressed while a film plays: it goes on in Picture in Picture
+    @objc private func leaving() {
+        guard engine.player.isPlaying, !engine.inPip, engine.pip != nil else { return }
+        engine.startPip()
     }
 
     // MARK: the controls
 
-    @objc private func closeTapped() { close(notify: true) }
-    @objc private func backTapped() { seek(by: -10) }
-    @objc private func forwardTapped() { seek(by: 10) }
-    @objc private func playTapped() { togglePlay() }
-    @objc private func nextTapped() {
-        nextButton.isHidden = true
-        emit(["token": item.token, "type": "next", "pos": position, "dur": duration])
-    }
-
-    private func togglePlay() {
-        if player.isPlaying { player.pause() } else { player.play() }
-        showControls()
-    }
+    @objc private func backTapped() { engine.seek(by: -10); showControls() }
+    @objc private func forwardTapped() { engine.seek(by: 10); showControls() }
+    @objc private func playTapped() { engine.toggle(); refreshPlayIcon(); showControls() }
+    @objc private func nextTapped() { nextButton.isHidden = true; emit("next") }
+    @objc private func expandTapped() { emit("expand") }
+    @objc private func stopTapped() { emit("closed") }
 
     @objc private func scrubStart() { scrubbing = true; showControls() }
     @objc private func scrubMove() {
-        let d = duration
+        let d = engine.duration
         timeLabel.text = Self.clock(Double(slider.value) * d)
         leftLabel.text = "-" + Self.clock(max(0, d - Double(slider.value) * d))
         showControls()
     }
     @objc private func scrubEnd() {
-        let d = duration
-        if d > 0 { player.time = VLCTime(int: Int32(Double(slider.value) * d * 1000)) }
+        engine.seek(to: Double(slider.value) * engine.duration)
         scrubbing = false
         showControls()
     }
@@ -536,46 +719,42 @@ final class PlayerScreen: UIViewController {
         if controls.alpha > 0.5 { hideControls() } else { showControls() }
     }
 
-    /// a double tap on the left or right third: 10 seconds back or forward
+    /// a double tap on the left or right third: 10 seconds back or forward; in the middle: fill the screen
     @objc private func doubleTapped(_ r: UITapGestureRecognizer) {
-        let x = r.location(in: view).x, w = view.bounds.width
-        if x < w / 3 { seek(by: -10) } else if x > w * 2 / 3 { seek(by: 10) } else { toggleFill() }
+        guard mode != .mini else { emit("expand"); return }
+        let x = r.location(in: self).x, w = bounds.width
+        if x < w / 3 { engine.seek(by: -10) } else if x > w * 2 / 3 { engine.seek(by: 10) } else if mode == .full { setFill(!filled) }
+        showControls()
     }
 
     @objc private func pinched(_ r: UIPinchGestureRecognizer) {
         guard r.state == .ended else { return }
-        if (r.scale > 1.05) != filled { toggleFill() }
+        if mode != .full && r.scale > 1.1 { enterFull(turning: false); return }
+        if mode == .full && (r.scale > 1.05) != filled { setFill(!filled) }
     }
 
-    @objc private func toggleFill() {
-        filled.toggle()
-        applyFill()
-        fillButton.setImage(UIImage(systemName: filled ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)), for: .normal)
-        showControls()
-    }
-
-    /// the picture cut to the screen's shape (no black bars), or whole
-    private var cropString: UnsafeMutablePointer<CChar>?
-    private func applyFill() {
-        let b = view.bounds
-        let wanted: UnsafeMutablePointer<CChar>? = filled && b.height > 0 ? strdup("\(Int(b.width)):\(Int(b.height))") : nil
-        player.videoCropGeometry = wanted
-        if let old = cropString { free(old) }
-        cropString = wanted
+    /// the picture cut to the screen's shape, no black bars (full screen only), or whole
+    private func setFill(_ on: Bool) {
+        filled = on
+        engine.player.videoFitMode = on ? .larger : .smaller
     }
 
     private func showControls() {
         UIView.animate(withDuration: 0.2) { self.controls.alpha = 1 }
-        hideAt = Date().addingTimeInterval(4)
-        setNeedsStatusBarAppearanceUpdate()
+        hideAt = Date().addingTimeInterval(mode == .mini ? 2.5 : 4)
+        fullScreen?.chrome(hidden: false)
     }
 
     private func hideControls() {
         guard !scrubbing else { return }
         UIView.animate(withDuration: 0.3) { self.controls.alpha = 0 }
         hideAt = .distantFuture
-        setNeedsStatusBarAppearanceUpdate()
+        fullScreen?.chrome(hidden: true)
+    }
+
+    func gestureRecognizer(_ r: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let v = touch.view else { return true }
+        return !(v is UIControl) && !(v.superview is UIControl)
     }
 
     // MARK: the lock screen and Control Centre
@@ -595,14 +774,14 @@ final class PlayerScreen: UIViewController {
         c.skipForwardCommand.preferredIntervals = [10]
         c.skipBackwardCommand.preferredIntervals = [10]
         commandTargets = [
-            c.playCommand.addTarget { [weak self] _ in self?.player.play(); return .success },
-            c.pauseCommand.addTarget { [weak self] _ in self?.player.pause(); return .success },
-            c.togglePlayPauseCommand.addTarget { [weak self] _ in self?.togglePlay(); return .success },
-            c.skipForwardCommand.addTarget { [weak self] _ in self?.seek(by: 10); return .success },
-            c.skipBackwardCommand.addTarget { [weak self] _ in self?.seek(by: -10); return .success },
+            c.playCommand.addTarget { [weak self] _ in self?.engine.player.play(); return .success },
+            c.pauseCommand.addTarget { [weak self] _ in self?.engine.player.pause(); return .success },
+            c.togglePlayPauseCommand.addTarget { [weak self] _ in self?.engine.toggle(); return .success },
+            c.skipForwardCommand.addTarget { [weak self] _ in self?.engine.seek(by: 10); return .success },
+            c.skipBackwardCommand.addTarget { [weak self] _ in self?.engine.seek(by: -10); return .success },
             c.changePlaybackPositionCommand.addTarget { [weak self] e in
                 guard let self, let e = e as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-                self.player.time = VLCTime(int: Int32(e.positionTime * 1000))
+                self.engine.seek(to: e.positionTime)
                 return .success
             },
         ]
@@ -611,41 +790,127 @@ final class PlayerScreen: UIViewController {
     private func nowPlaying() {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: item.sub.isEmpty ? item.title : "\(item.title) · \(item.sub)",
-            MPMediaItemPropertyPlaybackDuration: duration,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
-            MPNowPlayingInfoPropertyPlaybackRate: player.isPlaying ? 1.0 : 0.0,
+            MPMediaItemPropertyPlaybackDuration: engine.duration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: engine.position,
+            MPNowPlayingInfoPropertyPlaybackRate: engine.player.isPlaying ? 1.0 : 0.0,
         ]
     }
 
-    // MARK: closing
+    // MARK: stopping
 
-    /// notify: the person closed it (the page hears "closed"); not when the page asked for it
-    func close(notify: Bool) {
-        guard presentingViewController != nil, !isBeingDismissed else { return }
-        let t = position, d = duration
+    func stop() {
+        stopping = true
         ticker?.invalidate()
         ticker = nil
-        player.stop()
+        if mode == .full { leaveFull() }
+        engine.stop()
         remoteCommands(on: false)
         UIApplication.shared.isIdleTimerDisabled = false
-        if notify { emit(["token": item.token, "type": "closed", "pos": t, "dur": d]) }
-        let scene = view.window?.windowScene
-        let back = wasPortrait && UIDevice.current.userInterfaceIdiom == .phone
-        dismiss(animated: true) { [weak self] in
-            if back { scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in } }
-            self?.onGone?()
-        }
-    }
-
-    deinit {
-        if let c = cropString { free(c) }
+        removeFromSuperview()
     }
 }
 
-extension PlayerScreen: UIGestureRecognizerDelegate {
-    /// taps on the buttons and the slider are theirs
-    func gestureRecognizer(_ r: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard let v = touch.view else { return true }
-        return !(v is UIControl) && !(v.superview is UIControl)
+/// Full screen: the player over everything, without the clock and the home indicator while the controls are away
+final class FullScreenController: UIViewController {
+    private var bare = false
+
+    override func loadView() {
+        view = UIView()
+        view.backgroundColor = .black
+        modalPresentationStyle = .overFullScreen
+    }
+
+    init() {
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .overFullScreen
+        modalPresentationCapturesStatusBarAppearance = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+    func chrome(hidden: Bool) {
+        bare = hidden
+        setNeedsStatusBarAppearanceUpdate()
+        setNeedsUpdateOfHomeIndicatorAutoHidden()
+    }
+
+    override var prefersStatusBarHidden: Bool { true }
+    override var prefersHomeIndicatorAutoHidden: Bool { bare }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
+}
+
+// MARK: - the web page's side
+
+@objc(AGHPlayer)
+final class AGHPlayer: NSObject, WKScriptMessageHandler {
+    private static let shared = AGHPlayer()
+    private weak var webView: WKWebView?
+    private var view: PlayerView?
+
+    @objc static func attach(_ webView: WKWebView) {
+        shared.webView = webView
+        webView.configuration.userContentController.add(shared, name: "aghPlayer")
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
+        switch cmd {
+        case "play": play(body)
+        case "place": place(body)
+        case "stop":
+            view?.stop()
+            view = nil
+        default: break
+        }
+    }
+
+    private func play(_ o: [String: Any]) {
+        guard let s = o["url"] as? String, let url = URL(string: s), let web = webView else { return }
+        let item = PlayerItem(
+            token: (o["token"] as? NSNumber)?.intValue ?? 0,
+            url: url,
+            ua: o["ua"] as? String ?? "",
+            start: (o["start"] as? NSNumber)?.doubleValue ?? 0,
+            title: o["title"] as? String ?? "",
+            sub: o["sub"] as? String ?? "",
+            audioLang: o["audioLang"] as? String ?? "",
+            subLang: o["subLang"] as? String ?? "",
+            nextEp: o["nextEp"] as? String ?? "",
+            accent: PlayerItem.color(o["accent"] as? String)
+        )
+        if let v = view {
+            v.load(item)   // the next episode, or another film: same player
+        } else {
+            let v = PlayerView(item: item)
+            v.host = web
+            v.onEvent = { [weak self] e in self?.send(e) }
+            v.isHidden = true
+            web.addSubview(v)
+            view = v
+        }
+        place(o)
+    }
+
+    /// The page's player box, in CSS pixels of the web view's window: the same as points here
+    private func place(_ o: [String: Any]) {
+        guard let v = view else { return }
+        var rect: CGRect?
+        if let r = o["rect"] as? [String: Any], let x = (r["x"] as? NSNumber)?.doubleValue, let y = (r["y"] as? NSNumber)?.doubleValue,
+           let w = (r["w"] as? NSNumber)?.doubleValue, let h = (r["h"] as? NSNumber)?.doubleValue {
+            rect = CGRect(x: x, y: y, width: w, height: h)
+        }
+        let mode: PlayerView.Mode? = switch o["mode"] as? String {
+        case "mini": .mini
+        case "docked": .docked
+        default: nil
+        }
+        v.place(rect, pageMode: mode, covered: o["covered"] as? Bool ?? false)
+    }
+
+    private func send(_ event: [String: Any]) {
+        guard let web = webView,
+              let data = try? JSONSerialization.data(withJSONObject: event),
+              let json = String(data: data, encoding: .utf8) else { return }
+        web.evaluateJavaScript("window.iosNative && window.iosNative(\(json))", completionHandler: nil)
     }
 }

@@ -80,7 +80,7 @@ targets:
       - framework: libapp.a
         embed: false
       # the app's own player (Sources/ag-horizon-ios/Player.swift): VLC's, from ios/scripts/vlckit.sh
-      - framework: VLCKit/MobileVLCKit.xcframework
+      - framework: VLCKit/VLCKit.xcframework
         embed: true
       - sdk: CoreGraphics.framework
       - sdk: Metal.framework
