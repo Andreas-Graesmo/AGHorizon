@@ -8,8 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		A1B2C3D4E5F6071829304A02 /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A01 /* Player.swift */; };
-		A1B2C3D4E5F6071829304A04 /* MobileVLCKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A03 /* MobileVLCKit.xcframework */; };
-		A1B2C3D4E5F6071829304A05 /* MobileVLCKit.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A03 /* MobileVLCKit.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		A1B2C3D4E5F6071829304A04 /* VLCKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A03 /* VLCKit.xcframework */; };
+		A1B2C3D4E5F6071829304A05 /* VLCKit.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A03 /* VLCKit.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		1721A40A9646913D8C37F357 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A980628E7A6D915218163F32 /* CoreGraphics.framework */; };
 		184F0DCCFA82BB1FDFF4F9DE /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 07211647B38ABB6B093EF37D /* QuartzCore.framework */; };
 		31251DA3CE980EE6C8C8419D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E231BB12B16057819E3D2CEF /* Assets.xcassets */; };
@@ -31,7 +31,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 10;
 			files = (
-				A1B2C3D4E5F6071829304A05 /* MobileVLCKit.xcframework in Embed Frameworks */,
+				A1B2C3D4E5F6071829304A05 /* VLCKit.xcframework in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -40,7 +40,7 @@
 
 /* Begin PBXFileReference section */
 		A1B2C3D4E5F6071829304A01 /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
-		A1B2C3D4E5F6071829304A03 /* MobileVLCKit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = MobileVLCKit.xcframework; path = VLCKit/MobileVLCKit.xcframework; sourceTree = SOURCE_ROOT; };
+		A1B2C3D4E5F6071829304A03 /* VLCKit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = VLCKit.xcframework; path = VLCKit/VLCKit.xcframework; sourceTree = SOURCE_ROOT; };
 		051983745013539E8C98A353 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
 		07211647B38ABB6B093EF37D /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		194D03AFE5EE3AF12FF73F90 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
@@ -67,7 +67,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B78B677547480729431E27D1 /* libapp.a in Frameworks */,
-				A1B2C3D4E5F6071829304A04 /* MobileVLCKit.xcframework in Frameworks */,
+				A1B2C3D4E5F6071829304A04 /* VLCKit.xcframework in Frameworks */,
 				1721A40A9646913D8C37F357 /* CoreGraphics.framework in Frameworks */,
 				85150A1AD08B1845BE00FDFF /* Metal.framework in Frameworks */,
 				D89ACB755ABDCF4DEAF8573C /* MetalKit.framework in Frameworks */,
@@ -127,7 +127,7 @@
 			children = (
 				A980628E7A6D915218163F32 /* CoreGraphics.framework */,
 				9D2E3330531A3979F9B8EA1D /* libapp.a */,
-				A1B2C3D4E5F6071829304A03 /* MobileVLCKit.xcframework */,
+				A1B2C3D4E5F6071829304A03 /* VLCKit.xcframework */,
 				38CAE221221EF81C90F1944E /* Metal.framework */,
 				194D03AFE5EE3AF12FF73F90 /* MetalKit.framework */,
 				07211647B38ABB6B093EF37D /* QuartzCore.framework */,

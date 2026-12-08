@@ -726,7 +726,7 @@ function playChannel(ch) {
   if (!isVod(ch) && !ch.catchup) loadShortEpg(ch);
   if (TV) tvPlay(ch, token);   // the TV's own player, full screen (tv.js)
   else if (iosNativeFor(ch)) iosPlay(ch, token);   // the iPhone app's own player, for films (mobile.js)
-  else audStart(ch, token);   // startPlayback, after checking a marked live channel's languages when there's a wish
+  else { iosStop(); audStart(ch, token); }   // startPlayback, after checking a marked live channel's languages when there's a wish
   mirrorTitle(ch.name);
   uiPlayback();
   dlSyncWatching();
