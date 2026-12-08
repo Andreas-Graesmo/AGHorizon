@@ -1,3 +1,5 @@
 xcuserdata/
 build/
 Externals/
+# MobileVLCKit, downloaded by ios/scripts/vlckit.sh
+VLCKit/

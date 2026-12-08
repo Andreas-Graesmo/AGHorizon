@@ -97,7 +97,8 @@ fn app_script(app: &AppHandle) -> String {
 
 /// The web view under the clock and the home indicator too: UIKit insets its scroll view by the safe area by itself,
 /// which shrank the page and left a white strip at the bottom. The page leaves the safe area free itself
-/// (style.css: env(safe-area-inset-*), viewport-fit=cover). And a long press is the page's own.
+/// (style.css: env(safe-area-inset-*), viewport-fit=cover). And a long press is the page's own. And films get the
+/// app's own player.
 #[cfg(target_os = "ios")]
 fn full_screen(window: &tauri::WebviewWindow) {
     let _ = window.with_webview(|w| unsafe {
@@ -113,6 +114,13 @@ fn full_screen(window: &tauri::WebviewWindow) {
         if !scroll.is_null() {
             // UIScrollViewContentInsetAdjustmentNever
             let _: () = msg_send![scroll, setContentInsetAdjustmentBehavior: 2isize];
+        }
+        // the app's own player for films (gen/apple/Sources/ag-horizon-ios/Player.swift): the page reaches it through
+        // this web view. Looked up by name: the Swift class is in the app, not in this library.
+        if let player = objc2::runtime::AnyClass::get(c"AGHPlayer") {
+            let _: () = msg_send![player, attach: webview];
+        } else {
+            eprintln!("AG Horizon: no AGHPlayer in the app, films play in the web view");
         }
     });
 }

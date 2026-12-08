@@ -40,6 +40,13 @@ jobs:
       - name: The Tauri CLI
         working-directory: ios
         run: for i in 1 2 3; do npm ci --no-audit --no-fund && break; sleep 15; done
+      # VLC's player for the app's own film player (scripts/vlckit.sh): a large download, so kept between runs
+      - uses: actions/cache@v4
+        with:
+          path: ios/src-tauri/gen/apple/VLCKit
+          key: mobilevlckit-${{ hashFiles('ios/scripts/vlckit.sh') }}
+      - name: VLC's player (MobileVLCKit)
+        run: for i in 1 2 3; do bash ios/scripts/vlckit.sh && break; sleep 15; done; [ -d ios/src-tauri/gen/apple/VLCKit/MobileVLCKit.xcframework ]
       # The Xcode project is in the repository (src-tauri/gen/apple), so building needs no Homebrew: `tauri ios init`
       # installs xcodegen, libimobiledevice and CocoaPods with it. Only when the project is missing (deleted to make
       # it again) it is made here, with Homebrew, and printed into the log as a .tar.gz in base64 to add to the
@@ -166,6 +173,13 @@ jobs:
       - name: The Tauri CLI
         working-directory: ios
         run: for i in 1 2 3; do npm ci --no-audit --no-fund && break; sleep 15; done
+      # VLC's player for the app's own film player (scripts/vlckit.sh): a large download, so kept between runs
+      - uses: actions/cache@v4
+        with:
+          path: ios/src-tauri/gen/apple/VLCKit
+          key: mobilevlckit-${{ hashFiles('ios/scripts/vlckit.sh') }}
+      - name: VLC's player (MobileVLCKit)
+        run: for i in 1 2 3; do bash ios/scripts/vlckit.sh && break; sleep 15; done; [ -d ios/src-tauri/gen/apple/VLCKit/MobileVLCKit.xcframework ]
       # Through secrets.json, as for Android TV: Xcode runs the Rust build (tauri ios xcode-script) with only some of
       # the environment, and TMDB_API_KEY and OPENSUBTITLES_API_KEY were not in it (the app had no keys)
       - name: Add the API keys (repository secrets OPENSUBTITLES_API_KEY and TMDB_API_KEY)

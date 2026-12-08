@@ -725,6 +725,7 @@ function playChannel(ch) {
   if (!ch.catchup) pushRecent(ch);   // catch-up: the channel stays in the history, not each programme
   if (!isVod(ch) && !ch.catchup) loadShortEpg(ch);
   if (TV) tvPlay(ch, token);   // the TV's own player, full screen (tv.js)
+  else if (iosNativeFor(ch)) iosPlay(ch, token);   // the iPhone app's own player, for films (mobile.js)
   else audStart(ch, token);   // startPlayback, after checking a marked live channel's languages when there's a wish
   mirrorTitle(ch.name);
   uiPlayback();
@@ -735,6 +736,7 @@ function playChannel(ch) {
 function stopPlayback() {
   playToken++;
   if (TV) tvStop();
+  iosStop();
   teardown();
   hideOverlay();
   subOff();

@@ -66,3 +66,57 @@ function iosShell() {
     },
   };
 }
+
+/* ───────────── films in the app's own player ─────────────
+   Films and episodes play in VLC's player (ios/src-tauri/gen/apple/Sources/ag-horizon-ios/Player.swift), full
+   screen over the page, as on Android TV (tv.js): it plays what the phone's player can't (mkv, DTS and TrueHD sound,
+   Blu-ray Dolby Vision, the subtitles inside the file). Settings › Playback can turn it off. An app built before
+   the player had no aghPlayer: then everything plays in the page as before. */
+const iosBridge = () => (IOS && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aghPlayer) || null;
+const iosNativeFor = (ch) => !!iosBridge() && isVod(ch) && !ch.local && LS.get('tuner.iosVlc', true);
+let iosNativeOn = false;
+
+function iosPlay(ch, token) {
+  teardown();   // a channel that played in the page
+  const p = playlistById(ch.pid);
+  const resume = progressOf(ch.uid);
+  const start = resume && !resume.w && resume.t > 10 && (!resume.d || resume.d - resume.t > 20) ? resume.t : 0;
+  showOverlay('loading', 'Playing in the full-screen player…');
+  iosNativeOn = true;
+  iosBridge().postMessage({
+    cmd: 'play', token, url: ch.url, ua: (p && p.ua) || '', start,
+    audioLang: audRemembered(ch) || audPrefLang(), subLang: tvSubLang(ch), subPicked: !!LS.get(SUB_PICKS, {})[subPickKey(ch)],
+    nextEp: tvNextLabel(ch), accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
+    ...tvTitles(ch),
+  });
+}
+function iosStop() {
+  if (!iosNativeOn) return;
+  iosNativeOn = false;
+  try { iosBridge().postMessage({ cmd: 'stop' }); } catch { /* the app is closing */ }
+}
+
+// What the player tells the page: where the film is, that it ended, was closed or couldn't play, a track picked
+if (IOS) {
+  window.iosNative = (ev) => {
+    const c = state.current;
+    if (!c || !ev || ev.token !== playToken) return;   // about something that isn't playing any more
+    const watched = () => { if (isVod(c)) { state.progress[c.uid] = { t: 0, d: ev.dur || 0, w: 1, ts: Date.now() }; persistProgress(); } };
+    switch (ev.type) {
+      case 'time': tvSaveProgress(c, ev); break;
+      case 'closed': iosNativeOn = false; tvSaveProgress(c, ev); stopPlayback(); break;
+      case 'ended':
+        watched();
+        if (!(LS.get('tuner.autonext', true) && tvEpisode(c, 1))) stopPlayback();
+        break;
+      case 'next': { watched(); const n = nextEpisodeOf(c); if (n) playChannel(n); break; }
+      case 'picked': if (ev.audio) audRemember(c, ev.lang); else subRemember(c, ev.lang); break;
+      case 'error':   // VLC couldn't: the page's own player tries (the repackaging, or the file as it is)
+        iosStop();   // closes the player
+        toast(`${ev.message || 'The full-screen player could not play this video'}. Trying the built-in player…`, 'err');
+        audStart(c, playToken);
+        break;
+      default: break;
+    }
+  };
+}
