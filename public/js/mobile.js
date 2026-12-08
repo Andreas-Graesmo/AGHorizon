@@ -67,15 +67,15 @@ function iosShell() {
   };
 }
 
-/* ───────────── films in the app's own player ─────────────
-   Films and episodes play in VLC's player (ios/src-tauri/gen/apple/Sources/ag-horizon-ios/Player.swift), as on
-   Android TV (tv.js): it plays what the phone's player can't (mkv, DTS and TrueHD sound, Blu-ray Dolby Vision, the
-   subtitles inside the file), with Picture in Picture. Its picture lies over the page's player box (#player) and
+/* ───────────── the app's own player ─────────────
+   Films, episodes and live channels play in VLC's player (ios/src-tauri/gen/apple/Sources/ag-horizon-ios/Player.swift),
+   as on Android TV (tv.js): it plays what the phone's player can't (mkv, DTS and TrueHD sound, Blu-ray Dolby Vision,
+   the subtitles inside the file, AC-3 in live channels), with Picture in Picture. Its picture lies over the page's player box (#player) and
    follows it: on a title's page, the mini player while browsing; full screen is its own. Something of the page's
    over the box (a menu, a dialog) hides it meanwhile. Settings › Playback can turn it off. An app built before the
    player had no aghPlayer: then everything plays in the page as before. */
 const iosBridge = () => (IOS && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aghPlayer) || null;
-const iosNativeFor = (ch) => !!iosBridge() && isVod(ch) && !ch.local && LS.get('tuner.iosVlc', true);
+const iosNativeFor = (ch) => !!iosBridge() && !ch.local && LS.get('tuner.iosVlc', true);
 let iosNativeOn = false;
 let iosPlaced = '';
 let iosPlaceTimer = 0;
@@ -84,12 +84,13 @@ function iosPlay(ch, token) {
   teardown();   // a channel that played in the page
   hideOverlay();
   const p = playlistById(ch.pid);
-  const resume = progressOf(ch.uid);
+  const vod = isVod(ch);
+  const resume = vod ? progressOf(ch.uid) : null;
   const start = resume && !resume.w && resume.t > 10 && (!resume.d || resume.d - resume.t > 20) ? resume.t : 0;
   iosNativeOn = true;
   iosPlaced = '';
   iosBridge().postMessage({
-    cmd: 'play', token, url: ch.url, ua: (p && p.ua) || '', start,
+    cmd: 'play', token, url: ch.url, ua: (p && p.ua) || '', start, live: !vod && !ch.catchup,   // catch-up: a recording, played as a file
     audioLang: audRemembered(ch) || audPrefLang(), subLang: tvSubLang(ch),
     nextEp: tvNextLabel(ch), accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
     ...tvTitles(ch), ...iosBox(),
@@ -97,6 +98,13 @@ function iosPlay(ch, token) {
   clearInterval(iosPlaceTimer);
   iosPlaceTimer = setInterval(iosPlace, 400);   // menus and dialogs open over the box without moving it
   requestAnimationFrame(iosPlace);
+}
+// The guide moved on: the live channel's lines over the picture
+function iosTitles() {
+  const c = state.current;
+  if (!iosNativeOn || !c || isVod(c)) return;
+  const { title, sub } = tvTitles(c);
+  try { iosBridge().postMessage({ cmd: 'titles', title, sub }); } catch { /* the app is closing */ }
 }
 function iosStop() {
   clearInterval(iosPlaceTimer);
@@ -147,10 +155,11 @@ if (IOS) {
       case 'next': { watched(); const n = nextEpisodeOf(c); if (n) playChannel(n); break; }
       case 'picked': if (ev.audio) audRemember(c, ev.lang); else subRemember(c, ev.lang); break;
       case 'expand': { const b = document.getElementById('pExpand'); if (b) b.click(); break; }
+      case 'zap': zap(ev.delta > 0 ? 1 : -1); break;   // a swipe in full screen: the next or previous channel
       case 'error':   // VLC couldn't: the page's own player tries (the repackaging, or the file as it is)
         tvSaveProgress(c, ev);
         iosStop();   // takes the player away
-        toast(`${ev.message || 'The app’s player could not play this video'}. Trying the phone’s player…`, 'err');
+        toast(`${ev.message || (isVod(c) ? 'The app’s player could not play this video' : 'The app’s player could not play this channel')}. Trying the phone’s player…`, 'err');
         audStart(c, playToken);
         break;
       default: break;

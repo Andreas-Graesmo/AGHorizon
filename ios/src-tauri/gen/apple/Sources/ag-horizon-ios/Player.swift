@@ -32,6 +32,7 @@ struct PlayerItem {
     var subLang: String
     var nextEp: String
     var accent: UIColor
+    var live: Bool   // a live channel: no seeking, no end
 
     /// "#ff7a59" or "rgb(255, 122, 89)", as the page's --accent gives it
     static func color(_ s: String?) -> UIColor {
@@ -101,8 +102,9 @@ final class VideoDrawable: NSObject, VLCDrawable, VLCPictureInPictureDrawable, V
     }
 
     // Picture in Picture's own buttons
-    func play() { DispatchQueue.main.async { self.engine?.player.play() } }
-    func pause() { DispatchQueue.main.async { self.engine?.player.pause() } }
+    func play() { onMain { self.engine?.play() } }
+    func pause() { onMain { self.engine?.pause() } }
+    private func onMain(_ f: @escaping () -> Void) { if Thread.isMainThread { f() } else { DispatchQueue.main.async(execute: f) } }
     func seek(by offset: Int64, completion: (() -> Void)!) {
         DispatchQueue.main.async {
             self.engine?.seek(by: Double(offset) / 1000)
@@ -111,22 +113,54 @@ final class VideoDrawable: NSObject, VLCDrawable, VLCPictureInPictureDrawable, V
     }
     func mediaLength() -> Int64 { Int64((engine?.duration ?? 0) * 1000) }
     func mediaTime() -> Int64 { Int64((engine?.position ?? 0) * 1000) }
-    func isMediaSeekable() -> Bool { engine?.player.isSeekable ?? false }
-    func isMediaPlaying() -> Bool { engine?.player.isPlaying ?? false }
+    func isMediaSeekable() -> Bool { !(engine?.live ?? true) && (engine?.player.isSeekable ?? false) }
+    func isMediaPlaying() -> Bool { engine?.playing ?? false }
 }
 
-final class PlayerEngine: NSObject {
+final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
     let player = VLCMediaPlayer()
     let drawable = VideoDrawable()
     private(set) var pip: VLCPictureInPictureWindowControlling?
     private(set) var inPip = false
     var onPip: ((_ available: Bool, _ active: Bool) -> Void)?
+    var onState: (() -> Void)?
+    /// Playing or paused as last asked, then as VLC says: VLC's own isPlaying follows a moment later, and Picture in
+    /// Picture's button showed the old state from it
+    private(set) var playing = false
+    private(set) var live = false
 
     init(surface: UIView) {
         super.init()
         drawable.view = surface
         drawable.engine = self
         player.drawable = drawable
+        player.delegate = self
+    }
+
+    func mediaPlayerStateChanged(_ newState: VLCMediaPlayerState) {
+        DispatchQueue.main.async {
+            switch newState {
+            case .playing: self.playing = true
+            case .paused, .stopped, .error: self.playing = false
+            default: break
+            }
+            self.pip?.invalidatePlaybackState()
+            self.onState?()
+        }
+    }
+
+    func play() {
+        playing = true
+        player.play()
+        pip?.invalidatePlaybackState()
+        onState?()
+    }
+
+    func pause() {
+        playing = false
+        player.pause()
+        pip?.invalidatePlaybackState()
+        onState?()
     }
 
     var position: Double { Double(player.time.value?.int64Value ?? 0) / 1000 }
@@ -137,15 +171,16 @@ final class PlayerEngine: NSObject {
         if !item.ua.isEmpty { media.addOption(":http-user-agent=\(item.ua)") }
         media.addOption(":network-caching=3000")
         media.addOption(":http-reconnect")
-        if item.start > 1 { media.addOption(":start-time=\(Int(item.start))") }
+        if item.start > 1 && !item.live { media.addOption(":start-time=\(Int(item.start))") }
         let audio = PlayerItem.languages(item.audioLang)
         if !audio.isEmpty { media.addOption(":audio-language=\(audio)") }
         let subs = PlayerItem.languages(item.subLang)
         if !subs.isEmpty { media.addOption(":sub-language=\(subs)") }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
+        live = item.live
         player.media = media
-        player.play()
+        play()
     }
 
     func seek(to t: Double) {
@@ -157,8 +192,7 @@ final class PlayerEngine: NSObject {
     func seek(by s: Double) { seek(to: position + s) }
 
     func toggle() {
-        if player.isPlaying { player.pause() } else { player.play() }
-        pip?.invalidatePlaybackState()
+        if playing { pause() } else { play() }
     }
 
     func stop() {
@@ -219,6 +253,10 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     private let stopButton = UIButton(type: .system)
     private let spinner = UIActivityIndicatorView(style: .large)
     private let message = UILabel()
+    private let liveBadge = UILabel()
+    private var seekGlass: UIView?   // iOS 26: the glass behind the seek bar
+    private var reconnects = 0
+    private var playingSince = Date.distantFuture
 
     private var ticker: Timer?
     private var hideAt = Date.distantFuture
@@ -241,6 +279,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         clipsToBounds = true
         build()
         engine.onPip = { [weak self] available, active in self?.pipChanged(available: available, active: active) }
+        engine.onState = { [weak self] in self?.refreshPlayIcon() }
         remoteCommands(on: true)
         NotificationCenter.default.addObserver(self, selector: #selector(turned), name: UIDevice.orientationDidChangeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(leaving), name: UIApplication.willResignActiveNotification, object: nil)
@@ -302,6 +341,13 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             controls.addSubview(l)
         }
         leftLabel.textAlignment = .right
+        let dot = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: UIColor.systemRed])
+        dot.append(NSAttributedString(string: "LIVE", attributes: [.foregroundColor: UIColor.white]))
+        liveBadge.attributedText = dot
+        liveBadge.font = .systemFont(ofSize: 13, weight: .bold)
+        liveBadge.translatesAutoresizingMaskIntoConstraints = false
+        liveBadge.isHidden = true
+        controls.addSubview(liveBadge)
         slider.minimumTrackTintColor = item.accent
         slider.maximumTrackTintColor = UIColor.white.withAlphaComponent(0.3)
         slider.setThumbImage(Self.thumb(), for: .normal)
@@ -325,7 +371,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         for (b, name, label) in [(expandButton, "arrow.up.left.and.arrow.down.right", "Open"), (stopButton, "xmark", "Stop")] {
             b.tintColor = .white
             b.accessibilityLabel = label
-            b.setImage(UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)), for: .normal)
+            icon(b, name, 14)
             b.widthAnchor.constraint(equalToConstant: 34).isActive = true
             b.heightAnchor.constraint(equalToConstant: 34).isActive = true
             miniBar.addArrangedSubview(b)
@@ -390,6 +436,9 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             slider.trailingAnchor.constraint(equalTo: leftLabel.leadingAnchor, constant: -8),
             slider.centerYAnchor.constraint(equalTo: timeLabel.centerYAnchor),
 
+            liveBadge.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 14),
+            liveBadge.centerYAnchor.constraint(equalTo: timeLabel.centerYAnchor),
+
             nextButton.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -12),
             nextButton.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -12),
 
@@ -408,11 +457,67 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         double.numberOfTapsRequired = 2
         tap.require(toFail: double)
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
-        for r in [tap, double, pinch] as [UIGestureRecognizer] {
+        let up = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
+        up.direction = .up
+        let down = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
+        down.direction = .down
+        for r in [tap, double, pinch, up, down] as [UIGestureRecognizer] {
             r.delegate = self
             addGestureRecognizer(r)
         }
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) { glass() }
+        #endif
         applyMode()
+    }
+
+    #if compiler(>=6.2)
+    /// iOS 26: the controls in Liquid Glass, as the system's own player has them
+    @available(iOS 26.0, *)
+    private func glass() {
+        for b in [closeButton, tracksButton, pipButton, fullButton, backButton, playButton, forwardButton, expandButton, stopButton] {
+            var c = UIButton.Configuration.glass()
+            c.cornerStyle = .capsule
+            c.baseForegroundColor = .white
+            c.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
+            b.configuration = c
+        }
+        var next = UIButton.Configuration.prominentGlass()
+        next.cornerStyle = .capsule
+        next.baseForegroundColor = .white
+        next.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 16)
+        nextButton.configuration = next
+        nextButton.tintColor = item.accent
+
+        let bar = UIVisualEffectView(effect: UIGlassEffect())
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.isUserInteractionEnabled = false
+        bar.layer.cornerRadius = 21
+        bar.layer.cornerCurve = .continuous
+        bar.clipsToBounds = true
+        controls.insertSubview(bar, belowSubview: slider)
+        NSLayoutConstraint.activate([
+            bar.leadingAnchor.constraint(equalTo: timeLabel.leadingAnchor, constant: -12),
+            bar.trailingAnchor.constraint(equalTo: leftLabel.trailingAnchor, constant: 12),
+            bar.centerYAnchor.constraint(equalTo: timeLabel.centerYAnchor),
+            bar.heightAnchor.constraint(equalToConstant: 42),
+        ])
+        seekGlass = bar
+        slider.setThumbImage(nil, for: .normal)   // the system's glass knob
+        // the glass carries the controls: a lighter shade over the picture
+        shade.colors = [UIColor.black.withAlphaComponent(0.35).cgColor, UIColor.clear.cgColor, UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.4).cgColor]
+    }
+    #endif
+
+    /// a button's symbol, at a size; a glass button keeps it in its configuration
+    private func icon(_ b: UIButton, _ name: String, _ size: CGFloat) {
+        let symbol = UIImage.SymbolConfiguration(pointSize: size, weight: .semibold)
+        if b.configuration != nil {
+            b.configuration?.image = UIImage(systemName: name)
+            b.configuration?.preferredSymbolConfigurationForImage = symbol
+        } else {
+            b.setImage(UIImage(systemName: name, withConfiguration: symbol), for: .normal)
+        }
     }
 
     private func pin(_ v: UIView) {
@@ -440,10 +545,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     /// what shows in which mode, and how big
     private func applyMode() {
         let full = mode == .full, mini = mode == .mini
-        let big: CGFloat = full ? 44 : 34, small: CGFloat = full ? 30 : 24
-        func icon(_ b: UIButton, _ name: String, _ size: CGFloat) {
-            b.setImage(UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .semibold)), for: .normal)
-        }
+        let small: CGFloat = full ? 26 : 20
         icon(backButton, "gobackward.10", small)
         icon(forwardButton, "goforward.10", small)
         icon(closeButton, "chevron.down", 20)
@@ -464,7 +566,9 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         fullButton.isHidden = full || mini
         tracksButton.isHidden = mini
         pipButton.isHidden = mini || engine.pip == nil || !AVPictureInPictureController.isPictureInPictureSupported()
-        for v in [backButton, forwardButton, slider, timeLabel, leftLabel] as [UIView] { v.isHidden = mini }
+        for v in [backButton, forwardButton, slider, timeLabel, leftLabel] as [UIView] { v.isHidden = mini || item.live }
+        liveBadge.isHidden = mini || !item.live
+        seekGlass?.isHidden = mini || item.live
         miniBar.isHidden = !mini
         nextButton.isHidden = nextButton.isHidden || mini
         spinner.style = mini ? .medium : .large
@@ -550,6 +654,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
 
     func load(_ next: PlayerItem) {
         item = next
+        reconnects = 0
         started = false
         tracksSet = false
         finished = false
@@ -562,10 +667,18 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         spinner.startAnimating()
         slider.value = 0
         engine.load(item)
+        applyMode()
         UIApplication.shared.isIdleTimerDisabled = true
         showControls()
         ticker?.invalidate()
         ticker = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick() }
+        nowPlaying()
+    }
+
+    /// the page's lines over the picture: a live channel's programme changes as the guide moves on
+    func setTitles(_ title: String?, _ sub: String?) {
+        if let title { item.title = title; titleLabel.text = title }
+        if let sub { item.sub = sub; subLabel.text = sub }
         nowPlaying()
     }
 
@@ -588,6 +701,13 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             }
             return
         }
+        if state == .stopped && started && !stopping && item.live && reconnects < 3 && !finished {
+            // a live stream that dropped: connect again, a few times
+            reconnects += 1
+            started = false
+            engine.load(item)
+            return
+        }
         if state == .stopped && started && !stopping {
             // VLC stops at the end of the file; elsewhere it lost the stream
             guard !finished else { return }
@@ -596,24 +716,28 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             return
         }
         if t > 0 { started = true }
+        if engine.playing && state == .playing {
+            if playingSince == .distantFuture { playingSince = Date() }
+            if Date().timeIntervalSince(playingSince) > 60 { reconnects = 0 }
+        } else { playingSince = .distantFuture }
         let waiting = !started || (p.isPlaying && t == lastT)
         lastT = t
         if waiting && state != .paused { spinner.startAnimating() } else { spinner.stopAnimating() }
         if started && !tracksSet { pickSubtitles() }
         refreshPlayIcon()
-        if !scrubbing && d > 0 {
+        if !scrubbing && d > 0 && !item.live {
             slider.value = Float(t / d)
             timeLabel.text = Self.clock(t)
             leftLabel.text = "-" + Self.clock(max(0, d - t))
         }
         // "Next episode" in the credits: the last 5 minutes, or the last tenth of a short episode (player.js nearEnd)
-        let credits = !item.nextEp.isEmpty && d > 60 && d - t <= min(300, d * 0.1) && mode != .mini
+        let credits = !item.live && !item.nextEp.isEmpty && d > 60 && d - t <= min(300, d * 0.1) && mode != .mini
         if credits && nextButton.isHidden { nextButton.configuration?.title = "Next episode · \(item.nextEp)" }
         nextButton.isHidden = !credits
-        if p.isPlaying && Date() > hideAt { hideControls() }
+        if engine.playing && Date() > hideAt { hideControls() }
         if started && Date().timeIntervalSince(lastReport) >= 5 {
             lastReport = Date()
-            emit("time")
+            if !item.live { emit("time") }
             nowPlaying()
             engine.pip?.invalidatePlaybackState()
         }
@@ -621,9 +745,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     private var lastT = -1.0
 
     private func refreshPlayIcon() {
-        let playing = engine.player.isPlaying || !started
-        let size: CGFloat = mode == .full ? 44 : 34
-        playButton.setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .semibold)), for: .normal)
+        icon(playButton, engine.playing ? "pause.fill" : "play.fill", mode == .full ? 40 : 30)
     }
 
     /// The subtitles the page wants (Settings › Languages, or picked for this title): VLC's sub-language did that.
@@ -689,7 +811,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
 
     /// Home pressed while a film plays: it goes on in Picture in Picture
     @objc private func leaving() {
-        guard engine.player.isPlaying, !engine.inPip, engine.pip != nil else { return }
+        guard engine.playing, !engine.inPip, engine.pip != nil else { return }
         engine.startPip()
     }
 
@@ -722,9 +844,16 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     /// a double tap on the left or right third: 10 seconds back or forward; in the middle: fill the screen
     @objc private func doubleTapped(_ r: UITapGestureRecognizer) {
         guard mode != .mini else { emit("expand"); return }
+        if item.live { if mode == .full { setFill(!filled) }; showControls(); return }
         let x = r.location(in: self).x, w = bounds.width
         if x < w / 3 { engine.seek(by: -10) } else if x > w * 2 / 3 { engine.seek(by: 10) } else if mode == .full { setFill(!filled) }
         showControls()
+    }
+
+    /// live, full screen: a swipe up is the next channel, down the one before (as the page's channel list goes)
+    @objc private func swiped(_ r: UISwipeGestureRecognizer) {
+        guard item.live, mode == .full else { return }
+        emit("zap", ["delta": r.direction == .up ? 1 : -1])
     }
 
     @objc private func pinched(_ r: UIPinchGestureRecognizer) {
@@ -774,8 +903,8 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         c.skipForwardCommand.preferredIntervals = [10]
         c.skipBackwardCommand.preferredIntervals = [10]
         commandTargets = [
-            c.playCommand.addTarget { [weak self] _ in self?.engine.player.play(); return .success },
-            c.pauseCommand.addTarget { [weak self] _ in self?.engine.player.pause(); return .success },
+            c.playCommand.addTarget { [weak self] _ in self?.engine.play(); return .success },
+            c.pauseCommand.addTarget { [weak self] _ in self?.engine.pause(); return .success },
             c.togglePlayPauseCommand.addTarget { [weak self] _ in self?.engine.toggle(); return .success },
             c.skipForwardCommand.addTarget { [weak self] _ in self?.engine.seek(by: 10); return .success },
             c.skipBackwardCommand.addTarget { [weak self] _ in self?.engine.seek(by: -10); return .success },
@@ -792,7 +921,8 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             MPMediaItemPropertyTitle: item.sub.isEmpty ? item.title : "\(item.title) · \(item.sub)",
             MPMediaItemPropertyPlaybackDuration: engine.duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: engine.position,
-            MPNowPlayingInfoPropertyPlaybackRate: engine.player.isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: engine.playing ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyIsLiveStream: item.live,
         ]
     }
 
@@ -857,6 +987,7 @@ final class AGHPlayer: NSObject, WKScriptMessageHandler {
         switch cmd {
         case "play": play(body)
         case "place": place(body)
+        case "titles": view?.setTitles(body["title"] as? String, body["sub"] as? String)
         case "stop":
             view?.stop()
             view = nil
@@ -876,7 +1007,8 @@ final class AGHPlayer: NSObject, WKScriptMessageHandler {
             audioLang: o["audioLang"] as? String ?? "",
             subLang: o["subLang"] as? String ?? "",
             nextEp: o["nextEp"] as? String ?? "",
-            accent: PlayerItem.color(o["accent"] as? String)
+            accent: PlayerItem.color(o["accent"] as? String),
+            live: o["live"] as? Bool ?? false
         )
         if let v = view {
             v.load(item)   // the next episode, or another film: same player

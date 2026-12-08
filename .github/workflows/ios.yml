@@ -171,7 +171,14 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
-      - run: xcodebuild -version
+      # Xcode 26 for iOS 26's look: the app's player has its controls in Liquid Glass then (Player.swift). The
+      # simulator runs keep the runner's own Xcode, so the player is built without it there too.
+      - name: Xcode 26
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"
+          else echo "::warning::no Xcode 26 on this runner: the player's controls are built without Liquid Glass"; ls -d /Applications/Xcode*; fi
+          xcodebuild -version
       - uses: actions/setup-node@v6
         with: { node-version: 22 }
       - name: Player libraries into public/vendor
