@@ -148,6 +148,18 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
 
     func mediaPlayerStateChanged(_ newState: VLCMediaPlayerState) {
         DispatchQueue.main.async {
+            let name: String
+            switch newState {
+            case .nothingSpecial: name = "idle"
+            case .opening: name = "opening"
+            case .playing: name = self.player.canPause ? "playing, can pause" : "playing, can't pause"
+            case .paused: name = "paused"
+            case .stopped: name = "stopped"
+            case .stopping: name = "stopping"
+            case .error: name = "error"
+            @unknown default: name = "state \(newState.rawValue)"
+            }
+            self.note("VLC: " + name)
             switch newState {
             case .playing: self.playing = true
             case .paused, .stopped, .error: self.playing = false
@@ -161,14 +173,27 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
     /// VLC's own word on whether it is waiting for data: below 1 while it fills its buffer
     var buffering = true
     func mediaPlayerBufferingChanged(_ progress: Float) {
-        DispatchQueue.main.async { self.buffering = progress < 1 }
+        DispatchQueue.main.async {
+            if (progress < 1) != self.buffering { self.note(progress < 1 ? "VLC: buffering" : "VLC: buffered") }
+            self.buffering = progress < 1
+        }
+    }
+
+    /// What happened, newest last: More › What happened shows it, to tell what went wrong where nothing else does
+    private(set) var log: [String] = []
+    private static let clock: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; return f }()
+    func note(_ s: String) {
+        log.append("\(Self.clock.string(from: Date()))  \(s)")
+        if log.count > 40 { log.removeFirst(log.count - 40) }
     }
 
     func play() {
         if live, let item = current, [.stopped, .error, .nothingSpecial].contains(player.state) {
+            note("play: the stream had stopped, connecting again")
             load(item)   // a live stream that ended while paused: from where it is now
             return
         }
+        note("play")
         playing = true
         player.play()
         pip?.invalidatePlaybackState()
@@ -176,6 +201,7 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
     }
 
     func pause() {
+        note(player.canPause ? "pause" : "pause (VLC says it can't)")
         playing = false
         player.pause()
         pip?.invalidatePlaybackState()
@@ -205,6 +231,7 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         try? AVAudioSession.sharedInstance().setActive(true)
         live = item.live
         current = item
+        note("open: " + (item.live ? "live" : "film") + (Self.softwareDecoding ? ", VLC's decoder" : ""))
         player.media = media
         playing = true
         player.play()
@@ -239,9 +266,11 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
 
     fileprivate func pipReady(_ c: VLCPictureInPictureWindowControlling?) {
         pip = c
+        note(c == nil ? "PiP: not available" : "PiP: ready")
         c?.stateChangeEventHandler = { [weak self] started in
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.note(started ? "PiP: started" : "PiP: ended")
                 self.inPip = started
                 self.onPip?(true, started)
             }
@@ -782,6 +811,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         if state == .stopped && started && !stopping && item.live && !engine.playing { return }   // paused: play connects again
         if state == .stopped && started && !stopping && item.live && reconnects < 3 && !finished {
             // a live stream that dropped: connect again, a few times
+            engine.note("the stream dropped: connecting again")
             reconnects += 1
             started = false
             engine.load(item)
@@ -903,6 +933,9 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         decoding[0].subtitle = "Faster, easier on the battery"
         decoding[1].subtitle = "If the picture looks wrong"
         items.append(UIMenu(title: "Decoding", options: .displayInline, children: decoding))
+        let lines = engine.log.reversed().map { UIAction(title: $0, attributes: .disabled) { _ in } }
+        items.append(UIMenu(title: "What happened", image: UIImage(systemName: "list.bullet.rectangle"),
+                            children: lines.isEmpty ? [UIAction(title: "Nothing yet", attributes: .disabled) { _ in }] : lines))
         if mode == .full {
             items.append(UIAction(title: "Fill the screen", image: UIImage(systemName: "arrow.up.left.and.arrow.down.right"),
                                   state: filled ? .on : .off) { [weak self] _ in
