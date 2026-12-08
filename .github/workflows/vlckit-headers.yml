@@ -1,0 +1,26 @@
+# Temporary: prints VLCKit 4's layout and headers into the log, to write the app's player against (code.videolan.org
+# isn't reachable from where it is written). To be removed once the player is built.
+name: VLCKit 4 headers
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios]
+    paths: ['.github/workflows/vlckit-headers.yml']
+permissions:
+  contents: read
+jobs:
+  headers:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download and print
+        run: |
+          curl -fL --retry 4 -o v.zip https://download.videolan.org/cocoapods/unstable/VLCKit-4.0-20261109-1916.zip
+          echo "1fec7232f88e706f44d9a015133e08d742166eb2666cb44915c9f570bf339463  v.zip" | sha256sum -c
+          unzip -q v.zip -d v
+          find v -maxdepth 4 | head -60
+          fw=$(find v -type d -name VLCKit.xcframework | head -1)
+          cat "$fw/Info.plist"
+          for b in "$fw"/ios-*/VLCKit.framework; do echo "== $b"; ls "$b"; file "$b/VLCKit" 2>/dev/null; du -sh "$b"; done
+          h=$(ls -d "$fw"/ios-arm64/VLCKit.framework/Headers 2>/dev/null || ls -d "$fw"/ios-*/VLCKit.framework/Headers | head -1)
+          ls "$h"
+          for f in "$h"/*.h; do echo "=================== $(basename "$f")"; grep -v '^\s*$' "$f" | grep -v '^ \*\s*$'; done
