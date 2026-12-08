@@ -117,7 +117,7 @@ fn full_screen(window: &tauri::WebviewWindow) {
         }
         // the app's own player for films (gen/apple/Sources/ag-horizon-ios/Player.swift): the page reaches it through
         // this web view. Looked up by name: the Swift class is in the app, not in this library.
-        if let player = objc2::runtime::AnyClass::get(c"AGHPlayer") {
+        if let Some(player) = objc2::runtime::AnyClass::get(c"AGHPlayer") {
             let _: () = msg_send![player, attach: webview];
         } else {
             eprintln!("AG Horizon: no AGHPlayer in the app, films play in the web view");
