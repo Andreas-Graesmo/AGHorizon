@@ -256,6 +256,8 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     private let liveBadge = UILabel()
     private var seekGlass: UIView?   // iOS 26: the glass behind the seek bar
     private var reconnects = 0
+    private var picked = false          // a track picked in the menu: kept
+    private var loadedAt = Date()
     private var playingSince = Date.distantFuture
 
     private var ticker: Timer?
@@ -655,6 +657,8 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     func load(_ next: PlayerItem) {
         item = next
         reconnects = 0
+        picked = false
+        loadedAt = Date()
         started = false
         tracksSet = false
         finished = false
@@ -723,7 +727,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         let waiting = !started || (p.isPlaying && t == lastT)
         lastT = t
         if waiting && state != .paused { spinner.startAnimating() } else { spinner.stopAnimating() }
-        if started && !tracksSet { pickSubtitles() }
+        if started && !tracksSet { pickTracks() }
         refreshPlayIcon()
         if !scrubbing && d > 0 && !item.live {
             slider.value = Float(t / d)
@@ -748,16 +752,35 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         icon(playButton, engine.playing ? "pause.fill" : "play.fill", mode == .full ? 40 : 30)
     }
 
-    /// The subtitles the page wants (Settings › Languages, or picked for this title): VLC's sub-language did that.
-    /// Without a wish only forced ones stay on: files mark full subtitles as default, and VLC turned those on.
-    private func pickSubtitles() {
-        let subs = engine.player.textTracks
-        guard !subs.isEmpty || Date().timeIntervalSince(lastReport) > 3 else { return }
+    /// The sound and subtitles the page wants (Settings › Languages, or picked for this title), once the file's tracks
+    /// are known: by their language, as VLC's own audio- and sub-language don't always find them (a file's "nob" for
+    /// the page's "no"). Without a subtitle wish only forced ones stay on: files mark full subtitles as default, and
+    /// VLC turns those on. A track picked in the menu is never overridden.
+    private func pickTracks() {
+        let p = engine.player
+        let subs = p.textTracks
+        // the tracks come a moment after the picture; a file without subtitles has none to wait for
+        guard !p.audioTracks.isEmpty, !subs.isEmpty || Date().timeIntervalSince(loadedAt) > 8 else { return }
         tracksSet = true
-        guard item.subLang.isEmpty else { return }
-        for t in subs where t.isSelected {
-            let name = "\(t.trackName) \(t.trackDescription ?? "")".lowercased()
-            if !name.contains("forced") { t.isSelected = false }
+        guard !picked else { return }
+        func codes(_ lang: String) -> Set<String> { Set(PlayerItem.languages(lang).split(separator: ",").map { String($0) }) }
+        func lang(_ t: VLCMediaPlayerTrack) -> String { (t.language ?? "").lowercased() }
+        func forced(_ t: VLCMediaPlayerTrack) -> Bool { "\(t.trackName) \(t.trackDescription ?? "")".lowercased().contains("forced") }
+        if !item.audioLang.isEmpty {
+            let want = codes(item.audioLang)
+            if !p.audioTracks.contains(where: { $0.isSelected && want.contains(lang($0)) }),
+               let t = p.audioTracks.first(where: { want.contains(lang($0)) }) {
+                t.isSelectedExclusively = true
+            }
+        }
+        if item.subLang.isEmpty {
+            for t in subs where t.isSelected && !forced(t) { t.isSelected = false }
+        } else {
+            let want = codes(item.subLang)
+            if !subs.contains(where: { $0.isSelected && want.contains(lang($0)) && !forced($0) }),
+               let t = subs.first(where: { want.contains(lang($0)) && !forced($0) }) ?? subs.first(where: { want.contains(lang($0)) }) {
+                t.isSelectedExclusively = true
+            }
         }
     }
 
@@ -766,6 +789,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         let sound: [UIMenuElement] = p.audioTracks.map { t in
             UIAction(title: t.trackName, state: t.isSelected ? .on : .off) { [weak self] _ in
                 t.isSelectedExclusively = true
+                self?.picked = true
                 if let l = t.language, !l.isEmpty { self?.emit("picked", ["audio": true, "lang": l]) }
                 self?.showControls()
             }
@@ -773,12 +797,14 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         let anySub = p.textTracks.contains { $0.isSelected }
         var subs: [UIMenuElement] = [UIAction(title: "Off", state: anySub ? .off : .on) { [weak self] _ in
             self?.engine.player.deselectAllTextTracks()
+            self?.picked = true
             self?.emit("picked", ["audio": false, "lang": "off"])
             self?.showControls()
         }]
         subs += p.textTracks.map { t in
             UIAction(title: t.trackName, state: t.isSelected ? .on : .off) { [weak self] _ in
                 t.isSelectedExclusively = true
+                self?.picked = true
                 if let l = t.language, !l.isEmpty { self?.emit("picked", ["audio": false, "lang": l]) }
                 self?.showControls()
             }
