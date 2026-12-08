@@ -63,6 +63,15 @@ struct PlayerItem {
     }
 }
 
+/// a capsule whose round ends follow its height, whenever that changes (leaving full screen made it smaller after
+/// its corners had been set)
+final class Capsule: UIVisualEffectView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = bounds.height / 2
+    }
+}
+
 // MARK: - the engine: VLC and Picture in Picture
 
 /// What VLC draws into, and what Picture in Picture asks about the playback (VLCDrawable.h). VLC may ask from its
@@ -156,6 +165,10 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
     }
 
     func play() {
+        if live, let item = current, [.stopped, .error, .nothingSpecial].contains(player.state) {
+            load(item)   // a live stream that ended while paused: from where it is now
+            return
+        }
         playing = true
         player.play()
         pip?.invalidatePlaybackState()
@@ -178,9 +191,11 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         if !item.ua.isEmpty { media.addOption(":http-user-agent=\(item.ua)") }
         media.addOption(":network-caching=3000")
         media.addOption(":http-reconnect")
-        // the phone's decoder hands over whole RGB pictures: with its default two-plane pictures VLC lost the colour
-        // of the last rows of some films (a green bar along the bottom)
-        media.addOption(":videotoolbox-cvpx-chroma=BGRA")
+        if Self.softwareDecoding {
+            // VLC's own decoder rather than the phone's chip: slower, but a way round pictures the chip gets wrong
+            media.addOption(":codec=avcodec,none")
+            media.addOption(":avcodec-hw=none")
+        }
         if item.start > 1 && !item.live { media.addOption(":start-time=\(Int(item.start))") }
         let audio = PlayerItem.languages(item.audioLang)
         if !audio.isEmpty { media.addOption(":audio-language=\(audio)") }
@@ -189,8 +204,20 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         live = item.live
+        current = item
         player.media = media
-        play()
+        playing = true
+        player.play()
+        pip?.invalidatePlaybackState()
+        onState?()
+    }
+
+    /// what is playing: a live stream that stopped while paused starts again from it
+    private(set) var current: PlayerItem?
+
+    static var softwareDecoding: Bool {
+        get { UserDefaults.standard.bool(forKey: "agh.softwareDecoding") }
+        set { UserDefaults.standard.set(newValue, forKey: "agh.softwareDecoding") }
     }
 
     func seek(to t: Double) {
@@ -250,6 +277,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     private let closeButton = UIButton(type: .system)     // full screen: back to the page
     private let subsButton = UIButton(type: .system)
     private let soundButton = UIButton(type: .system)
+    private let moreButton = UIButton(type: .system)      // the picture's size, the decoder, fill the screen
     private let pipButton = UIButton(type: .system)
     private let fullButton = UIButton(type: .system)
     private let playButton = UIButton(type: .system)
@@ -321,7 +349,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         controls.layer.addSublayer(shade)
 
         for (b, name, label) in [(closeButton, "arrow.left", "Leave full screen"), (subsButton, "captions.bubble", "Subtitles"),
-                                 (soundButton, "waveform", "Sound"),
+                                 (soundButton, "waveform", "Sound"), (moreButton, "ellipsis", "More"),
                                  (pipButton, "pip.enter", "Picture in Picture"), (fullButton, "arrow.up.left.and.arrow.down.right", "Full screen"),
                                  (backButton, "gobackward.10", "Back 10 seconds"), (playButton, "pause.fill", "Play or pause"),
                                  (forwardButton, "goforward.10", "Forward 10 seconds")] {
@@ -339,6 +367,8 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         playButton.addTarget(self, action: #selector(playTapped), for: .touchUpInside)
         subsButton.showsMenuAsPrimaryAction = true
         subsButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in done(self?.subtitleMenu() ?? []) }])
+        moreButton.showsMenuAsPrimaryAction = true
+        moreButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in done(self?.moreMenu() ?? []) }])
         soundButton.showsMenuAsPrimaryAction = true
         soundButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in done(self?.soundMenu() ?? []) }])
         pipButton.isHidden = true
@@ -428,11 +458,13 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             closeButton.topAnchor.constraint(equalTo: g.topAnchor, constant: 4),
             closeButton.widthAnchor.constraint(equalToConstant: 44),
             closeButton.heightAnchor.constraint(equalToConstant: 44),
+            moreButton.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -10),
+            moreButton.topAnchor.constraint(equalTo: g.topAnchor, constant: 8),
             titleLabel.leadingAnchor.constraint(equalTo: closeButton.trailingAnchor, constant: 10),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: g.trailingAnchor, constant: -16),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: moreButton.leadingAnchor, constant: -10),
             titleLabel.topAnchor.constraint(equalTo: closeButton.topAnchor, constant: 1),
             subLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            subLabel.trailingAnchor.constraint(lessThanOrEqualTo: g.trailingAnchor, constant: -16),
+            subLabel.trailingAnchor.constraint(lessThanOrEqualTo: moreButton.leadingAnchor, constant: -10),
             subLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 1),
 
             playButton.centerXAnchor.constraint(equalTo: centerXAnchor),
@@ -492,7 +524,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     @available(iOS 26.0, *)
     private func glass() {
         // the round ones on their own; the small ones share their capsule's glass
-        for b in [closeButton, backButton, playButton, forwardButton, expandButton, stopButton] {
+        for b in [closeButton, moreButton, backButton, playButton, forwardButton, expandButton, stopButton] {
             var c = UIButton.Configuration.glass()
             c.cornerStyle = .capsule
             c.baseForegroundColor = .white
@@ -524,7 +556,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
 
     /// a capsule holding buttons side by side: frosted, or Liquid Glass on iOS 26
     private func group(_ buttons: [UIButton]) -> UIVisualEffectView {
-        let v = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+        let v = Capsule(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
         v.translatesAutoresizingMaskIntoConstraints = false
         v.clipsToBounds = true
         v.layer.cornerCurve = .continuous
@@ -574,7 +606,6 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         super.layoutSubviews()
         shade.frame = controls.bounds
         engine.drawable.update(surface.bounds)
-        for g in [leftGroup, rightGroup] { g?.layer.cornerRadius = (g?.bounds.height ?? 0) / 2 }
     }
 
     /// what shows in which mode, and how big
@@ -584,6 +615,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         icon(backButton, "gobackward.10", small)
         icon(forwardButton, "goforward.10", small)
         icon(closeButton, "arrow.left", 20)
+        icon(moreButton, "ellipsis", full ? 20 : 16)
         let symbol: CGFloat = full ? 22 : 18
         icon(subsButton, "captions.bubble", symbol)
         icon(soundButton, "waveform", symbol)
@@ -607,6 +639,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         titleLabel.isHidden = !full
         subLabel.isHidden = !full
         closeButton.isHidden = !full
+        moreButton.isHidden = mini
         leftGroup.isHidden = mini
         rightGroup.isHidden = mini
         pipButton.isHidden = mini || engine.pip == nil || !AVPictureInPictureController.isPictureInPictureSupported()
@@ -746,6 +779,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             }
             return
         }
+        if state == .stopped && started && !stopping && item.live && !engine.playing { return }   // paused: play connects again
         if state == .stopped && started && !stopping && item.live && reconnects < 3 && !finished {
             // a live stream that dropped: connect again, a few times
             reconnects += 1
@@ -845,6 +879,47 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         }
         return [UIMenu(title: "Sound", options: .displayInline,
                        children: sound.isEmpty ? [UIAction(title: "No sound tracks", attributes: .disabled) { _ in }] : sound)]
+    }
+
+    /// "•••": what the picture is, which decoder makes it, and (full screen) whether it fills the screen
+    private func moreMenu() -> [UIMenuElement] {
+        let p = engine.player
+        var items: [UIMenuElement] = []
+        if let v = p.videoTracks.first(where: { $0.isSelected }) ?? p.videoTracks.first, let video = v.video {
+            let a = UIAction(title: "Picture \(video.width)×\(video.height)", attributes: .disabled) { _ in }
+            let shown = p.videoSize
+            var about = [v.codecName()]
+            if shown.width > 0 && (Int(shown.width) != Int(video.width) || Int(shown.height) != Int(video.height)) {
+                about.append("shown \(Int(shown.width))×\(Int(shown.height))")
+            }
+            a.subtitle = about.filter { !$0.isEmpty }.joined(separator: " · ")
+            items.append(a)
+        }
+        let soft = PlayerEngine.softwareDecoding
+        let decoding = [
+            UIAction(title: "The phone's chip", state: soft ? .off : .on) { [weak self] _ in self?.setDecoding(false) },
+            UIAction(title: "VLC's own", state: soft ? .on : .off) { [weak self] _ in self?.setDecoding(true) },
+        ]
+        decoding[0].subtitle = "Faster, easier on the battery"
+        decoding[1].subtitle = "If the picture looks wrong"
+        items.append(UIMenu(title: "Decoding", options: .displayInline, children: decoding))
+        if mode == .full {
+            items.append(UIAction(title: "Fill the screen", image: UIImage(systemName: "arrow.up.left.and.arrow.down.right"),
+                                  state: filled ? .on : .off) { [weak self] _ in
+                guard let self else { return }
+                self.setFill(!self.filled)
+            })
+        }
+        return items
+    }
+
+    /// another decoder: the film starts again where it is, with it
+    private func setDecoding(_ software: Bool) {
+        guard software != PlayerEngine.softwareDecoding else { return }
+        PlayerEngine.softwareDecoding = software
+        var again = item
+        if !again.live { again.start = engine.position }
+        load(again)
     }
 
     private func subtitleMenu() -> [UIMenuElement] {
