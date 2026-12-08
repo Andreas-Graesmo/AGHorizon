@@ -178,6 +178,9 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         if !item.ua.isEmpty { media.addOption(":http-user-agent=\(item.ua)") }
         media.addOption(":network-caching=3000")
         media.addOption(":http-reconnect")
+        // the phone's decoder hands over whole RGB pictures: with its default two-plane pictures VLC lost the colour
+        // of the last rows of some films (a green bar along the bottom)
+        media.addOption(":videotoolbox-cvpx-chroma=BGRA")
         if item.start > 1 && !item.live { media.addOption(":start-time=\(Int(item.start))") }
         let audio = PlayerItem.languages(item.audioLang)
         if !audio.isEmpty { media.addOption(":audio-language=\(audio)") }
@@ -245,7 +248,8 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     private let titleLabel = UILabel()
     private let subLabel = UILabel()
     private let closeButton = UIButton(type: .system)     // full screen: back to the page
-    private let tracksButton = UIButton(type: .system)
+    private let subsButton = UIButton(type: .system)
+    private let soundButton = UIButton(type: .system)
     private let pipButton = UIButton(type: .system)
     private let fullButton = UIButton(type: .system)
     private let playButton = UIButton(type: .system)
@@ -261,7 +265,10 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     private let spinner = UIActivityIndicatorView(style: .large)
     private let message = UILabel()
     private let liveBadge = UILabel()
-    private var seekGlass: UIView?   // iOS 26: the glass behind the seek bar
+    private var leftGroup: UIVisualEffectView!     // subtitles · sound
+    private var rightGroup: UIVisualEffectView!    // picture in picture · full screen
+    private var groupButtons: [UIButton] { [subsButton, soundButton, pipButton, fullButton] }
+    private let above = UILayoutGuide()            // the picture above the capsules
     private var reconnects = 0
     private var picked = false          // a track picked in the menu: kept
     private var loadedAt = Date()
@@ -313,7 +320,8 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         shade.locations = [0, 0.3, 0.6, 1]
         controls.layer.addSublayer(shade)
 
-        for (b, name, label) in [(closeButton, "chevron.down", "Leave full screen"), (tracksButton, "captions.bubble", "Sound and subtitles"),
+        for (b, name, label) in [(closeButton, "arrow.left", "Leave full screen"), (subsButton, "captions.bubble", "Subtitles"),
+                                 (soundButton, "waveform", "Sound"),
                                  (pipButton, "pip.enter", "Picture in Picture"), (fullButton, "arrow.up.left.and.arrow.down.right", "Full screen"),
                                  (backButton, "gobackward.10", "Back 10 seconds"), (playButton, "pause.fill", "Play or pause"),
                                  (forwardButton, "goforward.10", "Forward 10 seconds")] {
@@ -329,9 +337,14 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         backButton.addTarget(self, action: #selector(backTapped), for: .touchUpInside)
         forwardButton.addTarget(self, action: #selector(forwardTapped), for: .touchUpInside)
         playButton.addTarget(self, action: #selector(playTapped), for: .touchUpInside)
-        tracksButton.showsMenuAsPrimaryAction = true
-        tracksButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in done(self?.trackMenu() ?? []) }])
+        subsButton.showsMenuAsPrimaryAction = true
+        subsButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in done(self?.subtitleMenu() ?? []) }])
+        soundButton.showsMenuAsPrimaryAction = true
+        soundButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in done(self?.soundMenu() ?? []) }])
         pipButton.isHidden = true
+        // the small buttons sit side by side in two capsules at the bottom, as the system's player has them
+        leftGroup = group([subsButton, soundButton])
+        rightGroup = group([pipButton, fullButton])
 
         titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
         titleLabel.textColor = .white
@@ -407,50 +420,43 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         addSubview(message)
 
         let g = safeAreaLayoutGuide
+        addLayoutGuide(above)
         NSLayoutConstraint.activate([
+            above.topAnchor.constraint(equalTo: topAnchor),
+            above.bottomAnchor.constraint(equalTo: leftGroup.topAnchor),
             closeButton.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 6),
             closeButton.topAnchor.constraint(equalTo: g.topAnchor, constant: 4),
             closeButton.widthAnchor.constraint(equalToConstant: 44),
             closeButton.heightAnchor.constraint(equalToConstant: 44),
-            fullButton.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -6),
-            fullButton.topAnchor.constraint(equalTo: g.topAnchor, constant: 4),
-            fullButton.widthAnchor.constraint(equalToConstant: 40),
-            fullButton.heightAnchor.constraint(equalToConstant: 40),
-            pipButton.trailingAnchor.constraint(equalTo: fullButton.leadingAnchor),
-            pipButton.centerYAnchor.constraint(equalTo: fullButton.centerYAnchor),
-            pipButton.widthAnchor.constraint(equalToConstant: 40),
-            pipButton.heightAnchor.constraint(equalToConstant: 40),
-            tracksButton.trailingAnchor.constraint(equalTo: pipButton.leadingAnchor),
-            tracksButton.centerYAnchor.constraint(equalTo: fullButton.centerYAnchor),
-            tracksButton.widthAnchor.constraint(equalToConstant: 40),
-            tracksButton.heightAnchor.constraint(equalToConstant: 40),
-            titleLabel.leadingAnchor.constraint(equalTo: closeButton.trailingAnchor, constant: 4),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: tracksButton.leadingAnchor, constant: -8),
-            titleLabel.topAnchor.constraint(equalTo: closeButton.topAnchor, constant: 2),
+            titleLabel.leadingAnchor.constraint(equalTo: closeButton.trailingAnchor, constant: 10),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: g.trailingAnchor, constant: -16),
+            titleLabel.topAnchor.constraint(equalTo: closeButton.topAnchor, constant: 1),
             subLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            subLabel.trailingAnchor.constraint(lessThanOrEqualTo: tracksButton.leadingAnchor, constant: -8),
+            subLabel.trailingAnchor.constraint(lessThanOrEqualTo: g.trailingAnchor, constant: -16),
             subLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 1),
 
             playButton.centerXAnchor.constraint(equalTo: centerXAnchor),
-            playButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             backButton.centerYAnchor.constraint(equalTo: playButton.centerYAnchor),
             forwardButton.centerYAnchor.constraint(equalTo: playButton.centerYAnchor),
 
-            timeLabel.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 12),
-            timeLabel.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -8),
-            timeLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            leftLabel.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -12),
+            // from the bottom: the times, the seek bar over the whole width, the two capsules
+            timeLabel.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 16),
+            timeLabel.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -6),
+            leftLabel.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -16),
             leftLabel.centerYAnchor.constraint(equalTo: timeLabel.centerYAnchor),
-            leftLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            slider.leadingAnchor.constraint(equalTo: timeLabel.trailingAnchor, constant: 8),
-            slider.trailingAnchor.constraint(equalTo: leftLabel.leadingAnchor, constant: -8),
-            slider.centerYAnchor.constraint(equalTo: timeLabel.centerYAnchor),
+            slider.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 16),
+            slider.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -16),
+            slider.bottomAnchor.constraint(equalTo: timeLabel.topAnchor, constant: 2),
+            leftGroup.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 12),
+            leftGroup.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -4),
+            rightGroup.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -12),
+            rightGroup.centerYAnchor.constraint(equalTo: leftGroup.centerYAnchor),
 
-            liveBadge.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 14),
-            liveBadge.centerYAnchor.constraint(equalTo: timeLabel.centerYAnchor),
+            liveBadge.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 16),
+            liveBadge.centerYAnchor.constraint(equalTo: slider.centerYAnchor),
 
             nextButton.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -12),
-            nextButton.bottomAnchor.constraint(equalTo: slider.topAnchor, constant: -12),
+            nextButton.bottomAnchor.constraint(equalTo: rightGroup.topAnchor, constant: -10),
 
             miniBar.topAnchor.constraint(equalTo: topAnchor, constant: 2),
             miniBar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
@@ -485,11 +491,18 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     /// iOS 26: the controls in Liquid Glass, as the system's own player has them
     @available(iOS 26.0, *)
     private func glass() {
-        for b in [closeButton, tracksButton, pipButton, fullButton, backButton, playButton, forwardButton, expandButton, stopButton] {
+        // the round ones on their own; the small ones share their capsule's glass
+        for b in [closeButton, backButton, playButton, forwardButton, expandButton, stopButton] {
             var c = UIButton.Configuration.glass()
             c.cornerStyle = .capsule
             c.baseForegroundColor = .white
-            c.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
+            c.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10)
+            b.configuration = c
+        }
+        for b in groupButtons {
+            var c = UIButton.Configuration.plain()
+            c.baseForegroundColor = .white
+            c.contentInsets = .zero
             b.configuration = c
         }
         var next = UIButton.Configuration.prominentGlass()
@@ -498,26 +511,37 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         next.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 16)
         nextButton.configuration = next
         nextButton.tintColor = item.accent
-
-        let bar = UIVisualEffectView(effect: UIGlassEffect())
-        bar.translatesAutoresizingMaskIntoConstraints = false
-        bar.isUserInteractionEnabled = false
-        bar.layer.cornerRadius = 21
-        bar.layer.cornerCurve = .continuous
-        bar.clipsToBounds = true
-        controls.insertSubview(bar, belowSubview: slider)
-        NSLayoutConstraint.activate([
-            bar.leadingAnchor.constraint(equalTo: timeLabel.leadingAnchor, constant: -12),
-            bar.trailingAnchor.constraint(equalTo: leftLabel.trailingAnchor, constant: 12),
-            bar.centerYAnchor.constraint(equalTo: timeLabel.centerYAnchor),
-            bar.heightAnchor.constraint(equalToConstant: 42),
-        ])
-        seekGlass = bar
+        for g in [leftGroup, rightGroup] {
+            let e = UIGlassEffect()
+            e.isInteractive = true
+            g?.effect = e
+        }
         slider.setThumbImage(nil, for: .normal)   // the system's glass knob
         // the glass carries the controls: a lighter shade over the picture
         shade.colors = [UIColor.black.withAlphaComponent(0.35).cgColor, UIColor.clear.cgColor, UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.4).cgColor]
     }
     #endif
+
+    /// a capsule holding buttons side by side: frosted, or Liquid Glass on iOS 26
+    private func group(_ buttons: [UIButton]) -> UIVisualEffectView {
+        let v = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+        v.translatesAutoresizingMaskIntoConstraints = false
+        v.clipsToBounds = true
+        v.layer.cornerCurve = .continuous
+        let row = UIStackView(arrangedSubviews: buttons)
+        row.axis = .horizontal
+        row.spacing = 4
+        row.translatesAutoresizingMaskIntoConstraints = false
+        v.contentView.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: v.contentView.leadingAnchor, constant: 8),
+            row.trailingAnchor.constraint(equalTo: v.contentView.trailingAnchor, constant: -8),
+            row.topAnchor.constraint(equalTo: v.contentView.topAnchor),
+            row.bottomAnchor.constraint(equalTo: v.contentView.bottomAnchor),
+        ])
+        controls.addSubview(v)
+        return v
+    }
 
     /// a button's symbol, at a size; a glass button keeps it in its configuration
     private func icon(_ b: UIButton, _ name: String, _ size: CGFloat) {
@@ -550,6 +574,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         super.layoutSubviews()
         shade.frame = controls.bounds
         engine.drawable.update(surface.bounds)
+        for g in [leftGroup, rightGroup] { g?.layer.cornerRadius = (g?.bounds.height ?? 0) / 2 }
     }
 
     /// what shows in which mode, and how big
@@ -558,27 +583,35 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         let small: CGFloat = full ? 26 : 20
         icon(backButton, "gobackward.10", small)
         icon(forwardButton, "goforward.10", small)
-        icon(closeButton, "chevron.down", 20)
-        icon(tracksButton, "captions.bubble", full ? 20 : 17)
-        icon(pipButton, "pip.enter", full ? 20 : 17)
-        icon(fullButton, "arrow.up.left.and.arrow.down.right", full ? 18 : 15)
+        icon(closeButton, "arrow.left", 20)
+        let symbol: CGFloat = full ? 22 : 18
+        icon(subsButton, "captions.bubble", symbol)
+        icon(soundButton, "waveform", symbol)
+        icon(pipButton, "pip.enter", symbol)
+        icon(fullButton, full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", symbol - 2)
         refreshPlayIcon()
         NSLayoutConstraint.deactivate(sizeConstraints)
         let gap: CGFloat = full ? 40 : 26
+        let side: CGFloat = full ? 50 : 40
         sizeConstraints = [
             backButton.trailingAnchor.constraint(equalTo: playButton.leadingAnchor, constant: -gap),
             forwardButton.leadingAnchor.constraint(equalTo: playButton.trailingAnchor, constant: gap),
+            // full screen: in the middle; in the page's box: in the middle of the picture above the capsules
+            full ? playButton.centerYAnchor.constraint(equalTo: centerYAnchor)
+                 : playButton.centerYAnchor.constraint(equalTo: above.centerYAnchor),
         ]
+        for b in groupButtons {
+            sizeConstraints += [b.widthAnchor.constraint(equalToConstant: side), b.heightAnchor.constraint(equalToConstant: side)]
+        }
         NSLayoutConstraint.activate(sizeConstraints)
         titleLabel.isHidden = !full
         subLabel.isHidden = !full
         closeButton.isHidden = !full
-        fullButton.isHidden = full || mini
-        tracksButton.isHidden = mini
+        leftGroup.isHidden = mini
+        rightGroup.isHidden = mini
         pipButton.isHidden = mini || engine.pip == nil || !AVPictureInPictureController.isPictureInPictureSupported()
         for v in [backButton, forwardButton, slider, timeLabel, leftLabel] as [UIView] { v.isHidden = mini || item.live }
         liveBadge.isHidden = mini || !item.live
-        seekGlass?.isHidden = mini || item.live
         miniBar.isHidden = !mini
         nextButton.isHidden = nextButton.isHidden || mini
         spinner.style = mini ? .medium : .large
@@ -601,7 +634,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         if filled && mode != .full { setFill(false) }
     }
 
-    @objc private func fullTapped() { enterFull(turning: false) }
+    @objc private func fullTapped() { if mode == .full { leaveFull() } else { enterFull(turning: false) } }
 
     func enterFull(turning: Bool) {
         guard mode != .full, let top = Self.topController(from: self) else { return }
@@ -798,7 +831,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    private func trackMenu() -> [UIMenuElement] {
+    private func soundMenu() -> [UIMenuElement] {
         let p = engine.player
         let sound: [UIMenuElement] = p.audioTracks.map { t -> UIMenuElement in
             let a = UIAction(title: t.trackName, state: t.isSelected ? .on : .off) { [weak self] _ in
@@ -810,6 +843,12 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             a.subtitle = Self.about(t)
             return a
         }
+        return [UIMenu(title: "Sound", options: .displayInline,
+                       children: sound.isEmpty ? [UIAction(title: "No sound tracks", attributes: .disabled) { _ in }] : sound)]
+    }
+
+    private func subtitleMenu() -> [UIMenuElement] {
+        let p = engine.player
         let anySub = p.textTracks.contains { $0.isSelected }
         var subs: [UIMenuElement] = [UIAction(title: "Off", state: anySub ? .off : .on) { [weak self] _ in
             self?.engine.player.deselectAllTextTracks()
@@ -827,10 +866,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             a.subtitle = Self.about(t)
             return a
         }
-        return [
-            UIMenu(title: "Sound", options: .displayInline, children: sound.isEmpty ? [UIAction(title: "No sound tracks", attributes: .disabled) { _ in }] : sound),
-            UIMenu(title: "Subtitles", options: .displayInline, children: subs),
-        ]
+        return [UIMenu(title: "Subtitles", options: .displayInline, children: subs)]
     }
 
     /// a track's format under its name in the menu: "PGS (picture) · Forced", "Text", "E-AC-3 · 6 channels"
