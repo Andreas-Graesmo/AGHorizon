@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		A1B2C3D4E5F6071829304A02 /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A01 /* Player.swift */; };
 		A1B2C3D4E5F6071829304A04 /* MobileVLCKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A03 /* MobileVLCKit.xcframework */; };
+		A1B2C3D4E5F6071829304A05 /* MobileVLCKit.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A03 /* MobileVLCKit.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		1721A40A9646913D8C37F357 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A980628E7A6D915218163F32 /* CoreGraphics.framework */; };
 		184F0DCCFA82BB1FDFF4F9DE /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 07211647B38ABB6B093EF37D /* QuartzCore.framework */; };
 		31251DA3CE980EE6C8C8419D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E231BB12B16057819E3D2CEF /* Assets.xcassets */; };
@@ -22,6 +23,20 @@
 		D89ACB755ABDCF4DEAF8573C /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 194D03AFE5EE3AF12FF73F90 /* MetalKit.framework */; };
 		E14316FCED3AC7D3EF3FA63C /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 51A4649134846A9F2B5E54C6 /* WebKit.framework */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A1B2C3D4E5F6071829304A06 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				A1B2C3D4E5F6071829304A05 /* MobileVLCKit.xcframework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A1B2C3D4E5F6071829304A01 /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
@@ -168,6 +183,7 @@
 				1B7FF415AEAF77935C6868D7 /* Sources */,
 				9E854D0C487C532ECE971424 /* Resources */,
 				C8BD6B1BB12E5E585BA4E216 /* Frameworks */,
+				A1B2C3D4E5F6071829304A06 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -345,37 +361,6 @@
 				);
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-ObjC",
-					"-lc++",
-					"-lxml2",
-					"-lz",
-					"-lbz2",
-					"-liconv",
-					"-framework",
-					AVFoundation,
-					"-framework",
-					AudioToolbox,
-					"-framework",
-					CFNetwork,
-					"-framework",
-					CoreGraphics,
-					"-framework",
-					CoreMedia,
-					"-framework",
-					CoreText,
-					"-framework",
-					MediaPlayer,
-					"-framework",
-					OpenGLES,
-					"-framework",
-					QuartzCore,
-					"-framework",
-					Security,
-					"-framework",
-					VideoToolbox,
-				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.aghorizon.ios;
 				PRODUCT_NAME = "AG Horizon";
 				SDKROOT = iphoneos;
@@ -464,37 +449,6 @@
 				);
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					"-ObjC",
-					"-lc++",
-					"-lxml2",
-					"-lz",
-					"-lbz2",
-					"-liconv",
-					"-framework",
-					AVFoundation,
-					"-framework",
-					AudioToolbox,
-					"-framework",
-					CFNetwork,
-					"-framework",
-					CoreGraphics,
-					"-framework",
-					CoreMedia,
-					"-framework",
-					CoreText,
-					"-framework",
-					MediaPlayer,
-					"-framework",
-					OpenGLES,
-					"-framework",
-					QuartzCore,
-					"-framework",
-					Security,
-					"-framework",
-					VideoToolbox,
-				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.aghorizon.ios;
 				PRODUCT_NAME = "AG Horizon";
 				SDKROOT = iphoneos;

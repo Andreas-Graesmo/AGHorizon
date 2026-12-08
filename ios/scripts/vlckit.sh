@@ -1,5 +1,5 @@
 #!/bin/bash
-# MobileVLCKit, VLC's player for iOS (LGPL 2.1), for the app's own film player (src-tauri/gen/apple/Sources/
+# MobileVLCKit, VLC's player for iOS (LGPL 2.1, a dynamic framework the app carries), for the app's own film player (src-tauri/gen/apple/Sources/
 # ag-horizon-ios/Player.swift). From VideoLAN, as its CocoaPods spec gives it, checked against the spec's SHA-256.
 # Into src-tauri/gen/apple/VLCKit/ (git leaves it out). Run it once before building; again does nothing.
 set -euo pipefail
@@ -25,6 +25,12 @@ rm -rf "$dir"
 mkdir -p "$dir"
 mv "$fw" "$dir/"
 cp "$(dirname "$fw")/COPYING.txt" "$dir/" 2>/dev/null || true
+# the phone's part without its 32-bit code (armv7, armv7s): no iPhone that runs this app has it, and it is large
+dev=$(ls -d "$dir"/MobileVLCKit.xcframework/ios-arm64_armv7* 2>/dev/null | head -1)
+if [ -n "$dev" ] && lipo -archs "$dev/MobileVLCKit.framework/MobileVLCKit" | grep -q armv7; then
+  lipo -thin arm64 "$dev/MobileVLCKit.framework/MobileVLCKit" -output "$tmp/MobileVLCKit"
+  mv "$tmp/MobileVLCKit" "$dev/MobileVLCKit.framework/MobileVLCKit"
+fi
 echo "$VERSION" > "$dir/.version"
 ls "$dir/MobileVLCKit.xcframework"
 for b in "$dir"/MobileVLCKit.xcframework/*/MobileVLCKit.framework/MobileVLCKit; do file "$b"; done
