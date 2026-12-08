@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A1B2C3D4E5F6071829304A02 /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A01 /* Player.swift */; };
+		A1B2C3D4E5F6071829304A04 /* MobileVLCKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6071829304A03 /* MobileVLCKit.xcframework */; };
 		1721A40A9646913D8C37F357 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A980628E7A6D915218163F32 /* CoreGraphics.framework */; };
 		184F0DCCFA82BB1FDFF4F9DE /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 07211647B38ABB6B093EF37D /* QuartzCore.framework */; };
 		31251DA3CE980EE6C8C8419D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = E231BB12B16057819E3D2CEF /* Assets.xcassets */; };
@@ -22,6 +24,8 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		A1B2C3D4E5F6071829304A01 /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6071829304A03 /* MobileVLCKit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = MobileVLCKit.xcframework; path = VLCKit/MobileVLCKit.xcframework; sourceTree = SOURCE_ROOT; };
 		051983745013539E8C98A353 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
 		07211647B38ABB6B093EF37D /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		194D03AFE5EE3AF12FF73F90 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
@@ -48,6 +52,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B78B677547480729431E27D1 /* libapp.a in Frameworks */,
+				A1B2C3D4E5F6071829304A04 /* MobileVLCKit.xcframework in Frameworks */,
 				1721A40A9646913D8C37F357 /* CoreGraphics.framework in Frameworks */,
 				85150A1AD08B1845BE00FDFF /* Metal.framework in Frameworks */,
 				D89ACB755ABDCF4DEAF8573C /* MetalKit.framework in Frameworks */,
@@ -80,6 +85,7 @@
 			isa = PBXGroup;
 			children = (
 				AD21911F79371B39A9E474C0 /* main.mm */,
+				A1B2C3D4E5F6071829304A01 /* Player.swift */,
 				1F902665A5F5CD5DF286F089 /* bindings */,
 			);
 			path = "ag-horizon-ios";
@@ -106,6 +112,7 @@
 			children = (
 				A980628E7A6D915218163F32 /* CoreGraphics.framework */,
 				9D2E3330531A3979F9B8EA1D /* libapp.a */,
+				A1B2C3D4E5F6071829304A03 /* MobileVLCKit.xcframework */,
 				38CAE221221EF81C90F1944E /* Metal.framework */,
 				194D03AFE5EE3AF12FF73F90 /* MetalKit.framework */,
 				07211647B38ABB6B093EF37D /* QuartzCore.framework */,
@@ -244,6 +251,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				855B863C541D67837A899456 /* main.mm in Sources */,
+				A1B2C3D4E5F6071829304A02 /* Player.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -337,6 +345,37 @@
 				);
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+					"-lc++",
+					"-lxml2",
+					"-lz",
+					"-lbz2",
+					"-liconv",
+					"-framework",
+					AVFoundation,
+					"-framework",
+					AudioToolbox,
+					"-framework",
+					CFNetwork,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					CoreMedia,
+					"-framework",
+					CoreText,
+					"-framework",
+					MediaPlayer,
+					"-framework",
+					OpenGLES,
+					"-framework",
+					QuartzCore,
+					"-framework",
+					Security,
+					"-framework",
+					VideoToolbox,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.aghorizon.ios;
 				PRODUCT_NAME = "AG Horizon";
 				SDKROOT = iphoneos;
@@ -425,6 +464,37 @@
 				);
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+					"-lc++",
+					"-lxml2",
+					"-lz",
+					"-lbz2",
+					"-liconv",
+					"-framework",
+					AVFoundation,
+					"-framework",
+					AudioToolbox,
+					"-framework",
+					CFNetwork,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					CoreMedia,
+					"-framework",
+					CoreText,
+					"-framework",
+					MediaPlayer,
+					"-framework",
+					OpenGLES,
+					"-framework",
+					QuartzCore,
+					"-framework",
+					Security,
+					"-framework",
+					VideoToolbox,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.aghorizon.ios;
 				PRODUCT_NAME = "AG Horizon";
 				SDKROOT = iphoneos;

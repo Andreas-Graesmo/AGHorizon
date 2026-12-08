@@ -5,7 +5,12 @@ An early iOS version of the app, for trying out. Like the Android TV app it runs
 anything in this folder.
 
 Not on iOS (yet): compatibility mode (an iOS app can't run ffmpeg), downloads, folder sync, picture-in-picture
-windows and the mirror window. Playback is what iOS's WebKit can play.
+windows and the mirror window.
+
+Films and episodes play in the app's own player, VLC's ([MobileVLCKit](https://code.videolan.org/videolan/VLCKit),
+LGPL 2.1), full screen over the page (`src-tauri/gen/apple/Sources/ag-horizon-ios/Player.swift`, and `mobile.js` on
+the page's side). It plays mkv files, DTS and Dolby TrueHD sound, and the subtitles inside the file. Live channels
+play in the page, with what iOS's WebKit can play. Settings › Playback can send films to the page's player too.
 
 ## What you need
 
@@ -23,6 +28,7 @@ No paid Apple developer account is needed for the simulator, or for your own iPh
 npm run setup          # in the repository's root: the player libraries into public/vendor
 cd ios
 npm install
+bash scripts/vlckit.sh # VLC's player for iOS, from VideoLAN, into src-tauri/gen/apple/VLCKit
 ```
 
 (`npm run init` makes the Xcode project again, if you ever delete `src-tauri/gen/apple`. That one needs Homebrew:

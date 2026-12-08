@@ -75,9 +75,14 @@ targets:
         LIBRARY_SEARCH_PATHS[arch=arm64]: $(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
         ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: true
         EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+        # what MobileVLCKit (a static framework) needs from the system, as its podspec lists it
+        OTHER_LDFLAGS: [$(inherited), -ObjC, -lc++, -lxml2, -lz, -lbz2, -liconv, -framework, AVFoundation, -framework, AudioToolbox, -framework, CFNetwork, -framework, CoreGraphics, -framework, CoreMedia, -framework, CoreText, -framework, MediaPlayer, -framework, OpenGLES, -framework, QuartzCore, -framework, Security, -framework, VideoToolbox]
       groups: [app]
     dependencies:
       - framework: libapp.a
+        embed: false
+      # the app's own player (Sources/ag-horizon-ios/Player.swift): VLC's, from ios/scripts/vlckit.sh
+      - framework: VLCKit/MobileVLCKit.xcframework
         embed: false
       - sdk: CoreGraphics.framework
       - sdk: Metal.framework
