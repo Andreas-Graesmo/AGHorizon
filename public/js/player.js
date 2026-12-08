@@ -167,6 +167,7 @@ function teardown() {
   if (tsPlayer) { try { tsPlayer.pause(); tsPlayer.unload(); tsPlayer.detachMediaElement(); tsPlayer.destroy(); } catch { /* ignore */ } tsPlayer = null; }
   clearTimeout(checkTimer);
   tcState.on = false;
+  if (remuxNow) clearTimeout(remuxNow.ladder);
   remuxNow = null;
   remuxDiagStop();
   liveClock.wall = 0;   // a new stream: live from its first picture (#18)
@@ -292,18 +293,14 @@ async function startPlayback(ch, kinds, token, lastError) {
     if (!info.audio.length && info.leftOut.length) {
       toast(`This video’s sound (${[...new Set(info.leftOut.map((t) => audCodecName(t.codec)))].join(', ')}) can’t be played on this device`, 'err');
     }
-    remuxNow = { uid: ch.uid, id: info.id, subs: (info.subs || []).map((s) => ({ index: s.track, lang: s.lang, title: s.name, forced: s.forced, sdh: s.sdh, default: s.default })) };
+    remuxNow = { uid: ch.uid, id: info.id, q, track, step: remuxSteps.get(info.id) || 0, tried: [], subs: (info.subs || []).map((s) => ({ index: s.track, lang: s.lang, title: s.name, forced: s.forced, sdh: s.sdh, default: s.default })) };
     await subAutoPlan(ch, { subs: remuxNow.subs });
     if (token !== playToken) return;
-    video.src = `${location.origin}/api/remux/master.m3u8?${q}${track != null ? `&audio=${track}` : ''}`;
     video.onerror = () => fail(video.error && video.error.message ? video.error.message : 'The repackaged video could not be played');
     const resume = progressOf(ch.uid);
     const at = resumeAt != null ? resumeAt : resume && !resume.w && resume.t > 10 ? resume.t : null;
     resumeAt = null;
-    if (at != null) {
-      video.addEventListener('loadedmetadata', () => { if (token === playToken && video.duration - at > (resume && at === resume.t ? 20 : 1)) video.currentTime = at; }, { once: true });
-    }
-    video.play().catch(() => {});
+    remuxLoad(token, at, resume && at === resume.t ? 20 : 1);
     subAfterTc(ch);   // a subtitle track of the film picked automatically: its lines come from the repackaging
     remuxWatch(token);
   } else if (kind === 'tc') {
@@ -358,6 +355,41 @@ async function startPlayback(ch, kinds, token, lastError) {
   }
 }
 
+// The master playlist of a repackaged film, at a level of `simple` (remux.rs): the phone's player turned some films'
+// full one down without a word (it asked for nothing after it and waited). Then the next, simpler level is tried after
+// a few seconds; the level that worked is kept for the film.
+const REMUX_STEPS = ['as it is', 'without the HDR label and channel count', 'picture only', 'picture only, without codecs'];
+const remuxSteps = new Map();
+async function remuxPlaylists(n) {
+  try { const r = await fetch(`/api/remux/${n.id}/log`); if (r.ok) return (await r.json()).playlists || 0; } catch { /* the server didn't answer */ }
+  return null;
+}
+async function remuxLoad(token, at, slack) {
+  const n = remuxNow;
+  const before = await remuxPlaylists(n);
+  if (token !== playToken || remuxNow !== n) return;
+  n.tried.push(n.step);
+  video.src = `${location.origin}/api/remux/master.m3u8?${n.q}${n.track != null ? `&audio=${n.track}` : ''}${n.step ? `&simple=${n.step}` : ''}`;
+  if (at != null) {
+    video.addEventListener('loadedmetadata', () => { if (token === playToken && video.duration - at > slack) video.currentTime = at; }, { once: true });
+  }
+  if (n.step) {
+    video.addEventListener('playing', () => {
+      if (token === playToken && remuxNow === n) toast(`This film plays with a simpler playlist: ${REMUX_STEPS[n.step]}`);
+    }, { once: true });
+  }
+  video.play().catch(() => {});
+  clearTimeout(n.ladder);
+  n.ladder = setTimeout(async () => {
+    if (token !== playToken || remuxNow !== n || n.step >= REMUX_STEPS.length - 1) return;
+    const now = await remuxPlaylists(n);
+    if (token !== playToken || remuxNow !== n || now == null || before == null || now > before) return;
+    n.step++;
+    remuxSteps.set(n.id, n.step);
+    remuxLoad(token, video.currentTime > 1 ? video.currentTime : at, slack);
+  }, 7000);
+}
+
 // A repackaged film that keeps buffering: after 12 s without playing, a short report over the picture (the film's
 // make-up, what the server read and how fast, the player's state) to take a screenshot of. Gone once it plays; a tap
 // hides it.
@@ -387,6 +419,7 @@ function remuxWatch(token) {
     remuxDiagEl.textContent = [
       `Still loading after ${Math.round((Date.now() - stuckSince) / 1000)} s (tap to hide)`,
       j ? j.about : 'No report from the server',
+      `Playlist tried: ${remuxNow.tried.map((k) => REMUX_STEPS[k]).join(' → ')} · playlists asked for: ${j ? j.playlists : '?'}`,
       `Player: at ${video.currentTime.toFixed(1)} s · ready ${video.readyState} · network ${video.networkState} · ${err} · buffered ${b.join(' ') || 'nothing'}`,
       ...(j ? ['Requests:', ...(j.requests || []).slice(-12), 'Reads:', ...j.lines.slice(-8)] : []),
     ].join('\n');

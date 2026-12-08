@@ -19,6 +19,7 @@ use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -308,6 +309,9 @@ struct Media {
     reads: Mutex<HashMap<usize, tokio::task::AbortHandle>>,
     /// what happened, for the player's diagnostics when a film keeps buffering (/api/remux/<id>/log)
     log: Mutex<VecDeque<String>>,
+    /// how often the player asked for a picture or sound playlist: none after the master playlist means the player
+    /// turned it down (the page then tries a simpler one)
+    playlists: AtomicUsize,
     cuts: Vec<Cut>,
     // MP4 times can't be below 0, Matroska's can (AAC's priming frame, just before the picture): then everything,
     // picture and sound, starts this much later, so they stay together
@@ -1094,6 +1098,7 @@ async fn probe(url: url::Url, ua: String, id: String) -> ApiResult<Media> {
         reading: tokio::sync::Mutex::new(()),
         reads: Mutex::new(HashMap::new()),
         log: Mutex::new(VecDeque::new()),
+        playlists: AtomicUsize::new(0),
         cuts,
         shift_ns: 0,
     };
@@ -1623,36 +1628,40 @@ fn audio_fragment(m: &Media, a: &Audio, i: usize, seg: &SegData) -> Vec<u8> {
 /* ───────────── playlists ───────────── */
 
 /// `want`: the sound track to start with (the player's pick), else the file's default.
-fn master(m: &Media, want: Option<u64>) -> String {
+/// `simple`, for a player that turned the full one down: 1 leaves out the HDR label, the channel count and the Dolby
+/// Vision hint; 2 the sound too (picture only); 3 also the codecs and size (the player finds them itself)
+fn master(m: &Media, want: Option<u64>, simple: u8) -> String {
     let mut s = String::from("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n");
     let dur = (m.duration_ns as f64 / 1e9).max(1.0);
     let bandwidth = if m.size > 0 { (m.size as f64 * 8.0 / dur) as u64 } else { 8_000_000 };
     let mut codecs = vec![video_codec(&m.video)];
     let default = want.and_then(|n| m.audio.iter().position(|a| a.t.num == n)).or_else(|| m.audio.iter().position(|a| a.t.default)).unwrap_or(0);
-    for (k, a) in m.audio.iter().enumerate() {
+    let audios: &[Audio] = if simple >= 2 { &[] } else { &m.audio };
+    for (k, a) in audios.iter().enumerate() {
         let c = sound_codec(a);
         if !codecs.contains(&c) {
             codecs.push(c);
         }
         let yes = if k == default { "YES" } else { "NO" };
+        let channels = if simple >= 1 { String::new() } else { format!(",CHANNELS=\"{}\"", a.t.channels.max(1)) };
         s.push_str(&format!(
-            "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"{}\",LANGUAGE=\"{}\",DEFAULT={yes},AUTOSELECT={yes},CHANNELS=\"{}\",URI=\"{}/a{}.m3u8\"\n",
+            "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"{}\",LANGUAGE=\"{}\",DEFAULT={yes},AUTOSELECT={yes}{channels},URI=\"{}/a{}.m3u8\"\n",
             a.t.name.replace('"', "'"),
             lang_tag(&a.t.lang),
-            a.t.channels.max(1),
             m.id,
             a.t.num
         ));
     }
-    let audio = if m.audio.is_empty() { String::new() } else { ",AUDIO=\"a\"".into() };
-    let res = if m.video.width > 0 { format!(",RESOLUTION={}x{}", m.video.width, m.video.height) } else { String::new() };
-    let range = video_range(&m.video).map(|r| format!(",VIDEO-RANGE={r}")).unwrap_or_default();
+    let audio = if audios.is_empty() { String::new() } else { ",AUDIO=\"a\"".into() };
+    let res = if m.video.width > 0 && simple < 3 { format!(",RESOLUTION={}x{}", m.video.width, m.video.height) } else { String::new() };
+    let range = video_range(&m.video).filter(|_| simple == 0).map(|r| format!(",VIDEO-RANGE={r}")).unwrap_or_default();
     // Dolby Vision profile 8: HEVC for any player, Dolby Vision for one that has it
     let supplemental = match dovi(&m.video) {
-        Some((8, level, compat @ (1 | 4))) if m.video.codec.contains("HEVC") => format!(",SUPPLEMENTAL-CODECS=\"dvh1.08.{level:02}/{}\"", if compat == 4 { "db4h" } else { "db1p" }),
+        Some((8, level, compat @ (1 | 4))) if m.video.codec.contains("HEVC") && simple == 0 => format!(",SUPPLEMENTAL-CODECS=\"dvh1.08.{level:02}/{}\"", if compat == 4 { "db4h" } else { "db1p" }),
         _ => String::new(),
     };
-    s.push_str(&format!("#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},CODECS=\"{}\"{supplemental}{res}{range}{audio}\n{}/v.m3u8\n", codecs.join(","), m.id));
+    let codecs = if simple >= 3 { String::new() } else { format!(",CODECS=\"{}\"", codecs.join(",")) };
+    s.push_str(&format!("#EXT-X-STREAM-INF:BANDWIDTH={bandwidth}{codecs}{supplemental}{res}{range}{audio}\n{}/v.m3u8\n", m.id));
     s
 }
 
@@ -1820,32 +1829,42 @@ fn info_json(m: &Media) -> Value {
     })
 }
 
-/// Every request to the repackaging, answered or not, for the report of a film that keeps buffering
-static REQUESTS: LazyLock<Mutex<VecDeque<String>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
+/// Every request to the repackaging, answered or not, for the report of a film that keeps buffering: each is listed
+/// as soon as it comes in ("waiting"), so one that never gets an answer shows too
+static REQUESTS: LazyLock<Mutex<VecDeque<(u64, String)>>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
+static REQUEST_NO: AtomicUsize = AtomicUsize::new(0);
 static SINCE: LazyLock<std::time::Instant> = LazyLock::new(std::time::Instant::now);
 
 pub async fn logged(path: &str, q: &Query, range: Option<&str>, head: bool, agent: &str) -> ApiResult<Resp> {
     let t = std::time::Instant::now();
-    let r = handle(path, q, range).await;
     let file = path.trim_start_matches("/api/remux/");
     let file = file.split_once('/').map(|(_, f)| f).unwrap_or(file);
-    if file != "log" && !file.ends_with(".vtt") {
+    let listed = file != "log" && !file.ends_with(".vtt");
+    let no = REQUEST_NO.fetch_add(1, Ordering::Relaxed) as u64;
+    // the player's name, short: "AppleCoreMedia/1.0.0.23A…" or the browser's
+    let who = agent.split_whitespace().next().unwrap_or("-").chars().take(28).collect::<String>();
+    let what = format!(
+        "{:6.1}s {}{file}{}",
+        SINCE.elapsed().as_secs_f64(),
+        if head { "HEAD " } else { "" },
+        range.map(|r| format!(" [{r}]")).unwrap_or_default()
+    );
+    if listed {
+        let mut l = REQUESTS.lock().unwrap();
+        l.push_back((no, format!("{what} -> waiting · {who}")));
+        while l.len() > 40 {
+            l.pop_front();
+        }
+    }
+    let r = handle(path, q, range).await;
+    if listed {
         let (status, size) = match &r {
             Ok(resp) => (resp.status().as_u16(), hyper::body::Body::size_hint(resp.body()).exact().map(|n| format!("{n} bytes")).unwrap_or_default()),
             Err(e) => (e.status, e.message.clone()),
         };
-        // the player's name, short: "AppleCoreMedia/1.0.0.23A…" or the browser's
-        let who = agent.split_whitespace().next().unwrap_or("-").chars().take(28).collect::<String>();
         let mut l = REQUESTS.lock().unwrap();
-        l.push_back(format!(
-            "{:6.1}s {}{file}{} -> {status} {size} in {} ms · {who}",
-            SINCE.elapsed().as_secs_f64(),
-            if head { "HEAD " } else { "" },
-            range.map(|r| format!(" [{r}]")).unwrap_or_default(),
-            t.elapsed().as_millis()
-        ));
-        while l.len() > 40 {
-            l.pop_front();
+        if let Some(e) = l.iter_mut().find(|e| e.0 == no) {
+            e.1 = format!("{what} -> {status} {size} in {} ms · {who}", t.elapsed().as_millis());
         }
     }
     r
@@ -1860,7 +1879,7 @@ pub async fn handle(path: &str, q: &Query, range: Option<&str>) -> ApiResult<Res
         let id = media_id(u.as_str(), &ua);
         SOURCES.lock().unwrap().insert(id.clone(), (u, ua));
         let m = media(&id).await?;
-        return Ok(if rest == "info" { send_json(200, &info_json(&m)) } else { m3u8(master(&m, q.get("audio").and_then(|n| n.parse().ok()))) });
+        return Ok(if rest == "info" { send_json(200, &info_json(&m)) } else { m3u8(master(&m, q.get("audio").and_then(|n| n.parse().ok()), q.get("simple").and_then(|n| n.parse().ok()).unwrap_or(0))) });
     }
     let (id, file) = rest.split_once('/').ok_or_else(|| ApiError::new(404, "Not found"))?;
     if id.len() != 16 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -1890,8 +1909,11 @@ pub async fn handle(path: &str, q: &Query, range: Option<&str>) -> ApiResult<Res
             m.audio.iter().map(sound_codec).collect::<Vec<_>>().join(", "),
             if m.left_out.is_empty() { String::new() } else { format!(" (left out: {})", m.left_out.iter().filter_map(|t| t["codec"].as_str()).collect::<Vec<_>>().join(", ")) }
         );
-        let requests: Vec<String> = REQUESTS.lock().unwrap().iter().cloned().collect();
-        return Ok(send_json(200, &json!({ "about": about, "requests": requests, "lines": m.log.lock().unwrap().iter().collect::<Vec<_>>() })));
+        let requests: Vec<String> = REQUESTS.lock().unwrap().iter().map(|e| e.1.clone()).collect();
+        return Ok(send_json(200, &json!({ "about": about, "playlists": m.playlists.load(Ordering::Relaxed), "requests": requests, "lines": m.log.lock().unwrap().iter().collect::<Vec<_>>() })));
+    }
+    if file.ends_with(".m3u8") {
+        m.playlists.fetch_add(1, Ordering::Relaxed);
     }
     if file == "v.m3u8" {
         return Ok(m3u8(media_playlist(&m, None)));
