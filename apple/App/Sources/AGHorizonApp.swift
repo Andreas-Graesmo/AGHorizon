@@ -161,10 +161,16 @@ struct RootView: View {
             }
         }
         .task {
+            #if DEBUG
+            Screens.setUp(model)
+            #endif
             async let t: Void = discover.refreshTrending()
             await model.loadAll(force: false)
             await model.loadGuides()
             await t
+            #if DEBUG
+            await Screens.show(router, model)
+            #endif
         }
         .onReceive(player.$openRequest.compactMap { $0 }) { it in
             router.open(it, model: model)
