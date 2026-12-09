@@ -29,13 +29,20 @@ Logins are never synced; they stay in the iOS keychain.
 ## Stages
 
 1. **The core** (this package): playlists, channels, movies, series and episodes; storage per profile; sync's
-   code, keys, encryption and records.
-2. **The app**: tabs (Dashboard, Live TV, Series, Movies, More), adding playlists, channel lists with categories
-   and search, movies and series with details, the VLC player (docked, mini, full screen, Picture in Picture),
-   where you stopped, favorites, history. Still to do here: the live relay the Tauri app's server gives
-   (it keeps reading a live channel while the player is paused, so Picture in Picture survives a pause).
-3. **The TV guide**: XMLTV and Xtream's short guide, now and next, the guide grid, catch-up.
-4. **The dashboard**: continue watching, Trending and Top rated (TMDB), new episodes.
-5. **Sync and profiles**: AG Horizon cloud and a synced folder (iCloud Drive).
-6. **The rest**: football, reminders, downloads, subtitles, multi view, every setting.
+   code, keys, encryption and records. Done.
+2. **The app**: tabs (Home, Live TV, Movies, Series, More), adding playlists, channel lists with categories and
+   search, movies and series with details, the VLC player (docked, mini, full screen, Picture in Picture), where you
+   stopped, favorites, history, and the live relay (`LiveRelay.swift`: it keeps reading a live channel while the
+   player is paused, as the Tauri app's server does, so Picture in Picture survives a pause). Done.
+3. **The TV guide**: XMLTV and Xtream's short guide, now and next, the guide grid, catch-up. Done.
+4. **The dashboard**: continue watching, Trending and Top rated (TMDB, with the app's key from the repository
+   secret `TMDB_API_KEY`), new episodes, cast photos. Done.
+5. **Sync and profiles**: AG Horizon cloud and a synced folder (iCloud Drive). Done.
+6. **The rest**: football (`Football.swift`, the web app's teams and matching; fixtures from TheSportsDB),
+   reminders (notifications on the phone), downloads (in the background, also in the Files app), subtitles
+   (the video's own, and OpenSubtitles with the key from `OPENSUBTITLES_API_KEY`), multi view, languages, hidden
+   categories, the decoder. Done; to be tried on a phone.
 7. **The switch**: this app is built and released instead of the Tauri one; `ios/` goes.
+
+The API keys reach the app through `Info.plist` (`AGHTMDBKey`, `AGHOpenSubtitlesKey`): the CI gives them to
+`xcodebuild`, and without them the pages that need them say they aren't available in this build.
