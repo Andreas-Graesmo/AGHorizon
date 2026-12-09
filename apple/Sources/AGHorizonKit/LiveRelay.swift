@@ -8,6 +8,9 @@ import Network
 /// connection keeps going and what arrives meanwhile waits (up to 160 MB), so play carries on where it paused.
 ///
 /// The player gets http://127.0.0.1:<port>/live/<token>; the provider's link and user agent stay in here.
+///
+/// With a fallback (an Xtream channel's HLS link, when its MPEG-TS one is tried first): if the provider refuses the
+/// first link or can't be reached, the player is sent on to the fallback (302), and plays that directly.
 public final class LiveRelay: @unchecked Sendable {
     public static let shared = LiveRelay()
     static let holdBytes = 160 * 1024 * 1024
@@ -16,17 +19,18 @@ public final class LiveRelay: @unchecked Sendable {
     private var listener: NWListener?
     private var port: UInt16 = 0
     private var waiting: [CheckedContinuation<UInt16?, Never>] = []
-    private var links: [String: (url: URL, ua: String)] = [:]
+    private var links: [String: (url: URL, ua: String, fallback: URL?)] = [:]
     private var pipes: [ObjectIdentifier: Pipe] = [:]
 
     /// the link the player plays for a live channel, or nil when the relay can't start
-    public func url(for upstream: String, ua: String) async -> URL? {
+    public func url(for upstream: String, ua: String, fallback: String? = nil) async -> URL? {
         guard let u = URL(string: upstream), let s = u.scheme?.lowercased(), s == "http" || s == "https" else { return nil }
+        let back = fallback.flatMap { URL(string: $0) }
         guard let port = await start() else { return nil }
         let token = UUID().uuidString.lowercased()
         queue.sync {
             if links.count > 50 { links.removeAll() }
-            links[token] = (u, ua)
+            links[token] = (u, ua, back)
         }
         return URL(string: "http://127.0.0.1:\(port)/live/\(token).ts")
     }
@@ -95,7 +99,7 @@ public final class LiveRelay: @unchecked Sendable {
         guard path.hasPrefix("/live/") else { reply(conn, "404 Not Found"); return }
         let token = String(path.dropFirst(6).prefix { $0 != "." && $0 != "?" })
         guard let link = links[token] else { reply(conn, "404 Not Found"); return }
-        let pipe = Pipe(conn: conn, relay: self)
+        let pipe = Pipe(conn: conn, relay: self, fallback: link.fallback)
         pipes[ObjectIdentifier(pipe)] = pipe
         conn.stateUpdateHandler = { [weak pipe] st in
             switch st {
@@ -120,6 +124,7 @@ public final class LiveRelay: @unchecked Sendable {
     fileprivate final class Pipe: NSObject, URLSessionDataDelegate {
         let conn: NWConnection
         weak var relay: LiveRelay?
+        let fallback: URL?
         var headOnly = false
         private var session: URLSession?
         private var waitingData: [Data] = []
@@ -130,9 +135,19 @@ public final class LiveRelay: @unchecked Sendable {
         private var answered = false
         private var headQueued = false
 
-        init(conn: NWConnection, relay: LiveRelay) {
+        init(conn: NWConnection, relay: LiveRelay, fallback: URL?) {
             self.conn = conn
             self.relay = relay
+            self.fallback = fallback
+        }
+
+        /// the provider said no: on to the fallback, or a bad gateway
+        private func refuse() {
+            if let fallback {
+                answer("HTTP/1.1 302 Found\r\nLocation: \(fallback.absoluteString)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            } else {
+                answer("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            }
         }
 
         func open(_ url: URL, ua: String, queue: DispatchQueue) {
@@ -153,14 +168,15 @@ public final class LiveRelay: @unchecked Sendable {
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 200
-            guard (200..<300).contains(code) else {
-                answer("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            let type = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") ?? "video/mp2t"
+            // an error page instead of video (some providers answer 200 with one)
+            guard (200..<300).contains(code), !type.lowercased().hasPrefix("text/html") else {
+                refuse()
                 ended = true
                 completionHandler(.cancel)
                 pump()
                 return
             }
-            let type = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") ?? "video/mp2t"
             answer("HTTP/1.1 200 OK\r\nContent-Type: \(type)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
             if headOnly { ended = true; completionHandler(.cancel); pump(); return }
             completionHandler(.allow)
@@ -185,7 +201,7 @@ public final class LiveRelay: @unchecked Sendable {
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            if !answered { answer("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n") }
+            if !answered { refuse() }
             ended = true
             pump()
         }

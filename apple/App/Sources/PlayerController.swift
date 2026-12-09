@@ -70,12 +70,18 @@ final class PlayerController: ObservableObject {
         Task {
             let it = item.isVod && local == nil ? await model.library.bestURL(item) : item
             guard var url = local ?? URL(string: it.url) else { return }
-            // live TV through the app's relay, which keeps reading while the player is paused (HLS needs none:
-            // each piece is its own request)
-            if it.kind == .live && it.catchUp == nil && url.scheme?.hasPrefix("http") == true
-                && it.url.range(of: #"\.m3u8?(\?|$)"#, options: [.regularExpression, .caseInsensitive]) == nil,
-               let relayed = await LiveRelay.shared.url(for: it.url, ua: p.ua) {
-                url = relayed
+            // live TV through the app's relay, which keeps reading while the player is paused, so play carries on
+            // where it paused, with the same picture (and the same Picture in Picture). An Xtream channel set to
+            // Automatic is tried as MPEG-TS: HLS, after a pause, starts its picture over, which left Picture in
+            // Picture grey. If the provider refuses MPEG-TS, the relay sends the player on to the HLS link.
+            let hls = it.url.range(of: #"\.m3u8?(\?|$)"#, options: [.regularExpression, .caseInsensitive]) != nil
+            if it.kind == .live && it.catchUp == nil && url.scheme?.hasPrefix("http") == true {
+                if !hls, let relayed = await LiveRelay.shared.url(for: it.url, ua: p.ua) {
+                    url = relayed
+                } else if hls, it.xtream, p.format == "m3u8", it.url.lowercased().hasSuffix(".m3u8"),
+                          let relayed = await LiveRelay.shared.url(for: String(it.url.dropLast(5)) + ".ts", ua: p.ua, fallback: it.url) {
+                    url = relayed
+                }
             }
             token += 1
             self.queue = queue

@@ -530,8 +530,13 @@ struct PlaylistEditor: View {
                     TextField("Username", text: $p.username).textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField("Password", text: $p.password)
                     Picker("Live streams as", selection: $p.format) {
-                        Text("HLS (m3u8)").tag("m3u8")
+                        Text("Automatic").tag("m3u8")
                         Text("MPEG-TS").tag("ts")
+                        Text("HLS (m3u8)").tag("hls")
+                    }
+                    if p.format == "m3u8" {
+                        Text("Automatic: MPEG-TS, which carries on cleanly after a pause and in Picture in Picture; HLS if the provider refuses it.")
+                            .font(.ag(13)).foregroundStyle(Theme.muted)
                     }
                     Button(checking ? "Checking…" : "Check the login") { check() }.disabled(!valid || checking)
                     if let checkResult { Text(checkResult).font(.ag(13)).foregroundStyle(Theme.muted) }
