@@ -58,7 +58,14 @@ final class PlayerController: ObservableObject {
         guard let model, let p = model.playlist(item.pid) else { return }
         Task {
             let it = item.isVod ? await model.library.bestURL(item) : item
-            guard let url = URL(string: it.url) else { return }
+            guard var url = URL(string: it.url) else { return }
+            // live TV through the app's relay, which keeps reading while the player is paused (HLS needs none:
+            // each piece is its own request)
+            if it.kind == .live && it.catchUp == nil && url.scheme?.hasPrefix("http") == true
+                && it.url.range(of: #"\.m3u8?(\?|$)"#, options: [.regularExpression, .caseInsensitive]) == nil,
+               let relayed = await LiveRelay.shared.url(for: it.url, ua: p.ua) {
+                url = relayed
+            }
             token += 1
             self.queue = queue
             if !channels.isEmpty { self.channels = channels }
