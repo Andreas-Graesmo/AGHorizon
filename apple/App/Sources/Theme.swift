@@ -123,7 +123,14 @@ struct AGButtonStyle: ButtonStyle {
             .padding(.vertical, kind == .square ? 0 : compact ? 7 : 9)
             .frame(width: kind == .square ? 36 : nil, height: kind == .square ? 36 : nil)
             .background(bg, in: RoundedRectangle(cornerRadius: compact || kind == .square ? 8 : 10, style: .continuous))
-            .opacity(configuration.isPressed ? 0.8 : 1)
+            .modifier(Dim(pressed: configuration.isPressed))
+    }
+
+    /// pressed, a little; turned off, by half (as .btn[disabled])
+    private struct Dim: ViewModifier {
+        @Environment(\.isEnabled) private var enabled
+        var pressed: Bool
+        func body(content: Content) -> some View { content.opacity(!enabled ? 0.5 : pressed ? 0.8 : 1) }
     }
 }
 
@@ -266,7 +273,84 @@ struct SetCard<Content: View>: View {
     }
 }
 
+/// .set-row: a setting's name and what it does, with its control under them (as on a phone); a line above all but the
+/// first in a card
+struct SetRow<Control: View>: View {
+    var title: String
+    var sub = ""
+    var first = false
+    @ViewBuilder var control: Control
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.ag(16, .semibold)).foregroundStyle(Theme.text)
+                if !sub.isEmpty { Text(sub).font(.ag(13)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true) }
+            }
+            control
+        }
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .top) { if !first { Rectangle().fill(Theme.line).frame(height: 1) } }
+    }
+}
+
+extension SetRow where Control == EmptyView {
+    init(title: String, sub: String = "", first: Bool = false) {
+        self.init(title: title, sub: sub, first: first) { EmptyView() }
+    }
+}
+
+/// .seg: a choice of a few, the chosen one in the accent colour
+struct Seg<Value: Hashable>: View {
+    var options: [(value: Value, label: String)]
+    @Binding var value: Value
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options.indices, id: \.self) { i in
+                let on = options[i].value == value
+                Button { value = options[i].value } label: {
+                    Text(options[i].label).font(.ag(15, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        .foregroundStyle(on ? Theme.accentInk : Theme.muted)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(on ? Theme.accent : Color.clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line, lineWidth: 1))
+    }
+}
+
+/// a <select>: the chosen value in a box with a small arrow, the choices in a menu
+struct SelectBox<Content: View>: View {
+    var value: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Menu { content } label: {
+            HStack {
+                Text(value).font(.ag(15)).foregroundStyle(Theme.text).lineLimit(1)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.muted)
+            }
+            .agInput()
+        }
+    }
+}
+
 extension View {
+    /// an <input>: the second panel colour, a thin line round it
+    func agInput() -> some View {
+        padding(.horizontal, 12).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line, lineWidth: 1))
+    }
+
     /// a page's background
     func agPage() -> some View {
         background(Theme.bg.ignoresSafeArea())
