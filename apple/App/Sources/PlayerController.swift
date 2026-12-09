@@ -14,7 +14,13 @@ final class PlayerController: ObservableObject {
     weak var downloads: Downloads?
     private var view: PlayerView?
     private var token = 0
-    private let overlay = PassthroughView()
+    /// the player's own window over the app's: its menus (subtitles, sound, •••) need a view controller to open
+    /// from, and the window keeps it over everything else. Touches beside the player go through to the app.
+    private let host = PlayerHostController()
+    private var playerWindow: PlayerWindow?
+    private var overlay: UIView { host.view }
+    /// a sheet over the page (More): the player hides under it
+    var covered = false { didSet { if covered != oldValue { place() } } }
     private var slots: [(id: UUID, rect: CGRect)] = []
     private var queue: [Item] = []          // episodes after this one
     private var channels: [Item] = []       // live: the list a swipe goes through
@@ -49,13 +55,15 @@ final class PlayerController: ObservableObject {
         return ch.group
     }
 
-    /// once the window is there: the player's layer goes over the screens
+    /// once the app's window is there: the player's window goes over it, in the same scene
     func attach(to window: UIWindow) {
-        guard overlay.superview !== window else { return }
-        overlay.frame = window.bounds
-        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        overlay.backgroundColor = .clear
-        window.addSubview(overlay)
+        guard playerWindow == nil, let scene = window.windowScene else { return }
+        let w = PlayerWindow(windowScene: scene)
+        w.windowLevel = window.windowLevel + 1
+        w.backgroundColor = .clear
+        w.rootViewController = host
+        w.isHidden = false   // shown, but the app's window stays the key one (the keyboard, the menus there)
+        playerWindow = w
         place()
     }
 
@@ -242,13 +250,13 @@ final class PlayerController: ObservableObject {
     private func place() {
         guard let v = view else { return }
         if let r = slots.last?.rect, r.width >= 20, r.height >= 20 {
-            v.place(r, pageMode: .docked, covered: false)
+            v.place(r, pageMode: .docked, covered: covered)
         } else if let w = overlay.window {
             // small, in the lower right corner above the tab bar
-            let width = min(220, w.bounds.width * 0.5), height = width * 9 / 16
+            let width = min(260, w.bounds.width * 0.56), height = width * 9 / 16
             let bottom = w.safeAreaInsets.bottom + 49 + 10
             v.place(CGRect(x: w.bounds.width - width - 10, y: w.bounds.height - bottom - height, width: width, height: height),
-                    pageMode: .mini, covered: false)
+                    pageMode: .mini, covered: covered)
         }
     }
 }
@@ -261,10 +269,40 @@ final class PassthroughView: UIView {
     }
 }
 
+/// the player's window: what isn't the player (or something it opened, like full screen or a menu) goes through
+final class PlayerWindow: UIWindow {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        return hit === self || hit === rootViewController?.view ? nil : hit
+    }
+}
+
+/// the player window's controller: an empty, see-through layer the player is put on
+final class PlayerHostController: UIViewController {
+    override func loadView() {
+        let v = PassthroughView()
+        v.backgroundColor = .clear
+        view = v
+    }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .all }
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+}
+
+/// whether a tab is the one showing: the tabs you left stay (each keeps its place), only hidden
+private struct ActiveTabKey: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    var activeTab: Bool {
+        get { self[ActiveTabKey.self] }
+        set { self[ActiveTabKey.self] = newValue }
+    }
+}
+
 /// The page's player box: the player is put where this is, while it is on screen
 struct PlayerSlot: View {
     @EnvironmentObject private var player: PlayerController
+    @Environment(\.activeTab) private var active
     @State private var id = UUID()
+    @State private var frame: CGRect?
 
     var body: some View {
         Color.black
@@ -272,11 +310,15 @@ struct PlayerSlot: View {
             .frame(maxWidth: .infinity)
             .background(GeometryReader { g in
                 Color.clear
-                    .onAppear { player.setSlot(id, g.frame(in: .global)) }
-                    .onChange(of: g.frame(in: .global)) { player.setSlot(id, $0) }
+                    .onAppear { frame = g.frame(in: .global); report() }
+                    .onChange(of: g.frame(in: .global)) { frame = $0; report() }
             })
-            .onDisappear { player.setSlot(id, nil) }
+            .onDisappear { frame = nil; report() }
+            // on another tab the player goes small into the corner, as it does from a title's page
+            .onChange(of: active) { _ in report() }
     }
+
+    private func report() { player.setSlot(id, active ? frame : nil) }
 }
 
 /// the window the screens are in, for the player's layer

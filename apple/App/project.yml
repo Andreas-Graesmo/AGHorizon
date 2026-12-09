@@ -19,6 +19,8 @@ targets:
       # DM Sans, the web app's font (SIL Open Font License, Fonts/OFL.txt): one file per weight the app uses
       - path: Fonts
         buildPhase: resources
+      # the app's icon, the same as the Tauri app's
+      - path: Assets.xcassets
     info:
       path: Info.plist
       properties:
@@ -68,6 +70,7 @@ targets:
         ENABLE_BITCODE: false
         CODE_SIGNING_ALLOWED: false
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     scheme: {}
     dependencies:
       - package: AGHorizonKit

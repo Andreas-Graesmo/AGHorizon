@@ -362,6 +362,15 @@ final class AppModel: ObservableObject {
         persist("tuner.favdata", .object(favdata))
     }
 
+    /// a favorite out, known only by its snapshot (its playlist not loaded)
+    func removeFav(_ uid: String) {
+        guard let i = favs.firstIndex(of: uid) else { return }
+        favs.remove(at: i)
+        favdata[uid] = nil
+        persist("tuner.favs", .array(favs.map(JSON.string)))
+        persist("tuner.favdata", .object(favdata))
+    }
+
     func pushRecent(_ it: Item) {
         var s = Self.snap(it)
         s["ts"] = .number(Self.now)
@@ -413,6 +422,12 @@ final class AppModel: ObservableObject {
     func saveProgress(_ it: Item, t: Double, d: Double) {
         guard it.kind == .movie || it.kind == .episode, d.isFinite, d >= 60 else { return }
         progress[it.uid] = ["t": .number(t), "d": .number(d), "w": .number(d - t < min(90, d * 0.04) ? 1 : 0), "ts": .number(Self.now)]
+        persistProgress()
+    }
+
+    /// Mark as not watched: as if never started
+    func clearProgress(_ uid: String) {
+        progress[uid] = nil
         persistProgress()
     }
 

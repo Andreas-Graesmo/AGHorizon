@@ -181,3 +181,82 @@ func matches(_ it: Item, _ q: String) -> Bool {
     guard !words.isEmpty else { return true }
     return words.allSatisfy { it.name.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
 }
+
+/// A card's long-press menu (ui.js cardMenuItems): only what fits the card. A channel: Watch. A film or an episode:
+/// Play or Resume, Details, Mark as (not) watched. A series: Open. Then the heart (an episode's is its series'), and
+/// Remove from history where the card is history (the dashboard's Recently watched rows and Recently viewed).
+struct CardMenu: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var router: Router
+    var uid: String
+    var history = false
+    /// a channel's list a swipe goes through, when played from here
+    var channels: [Item] = []
+
+    var body: some View {
+        let it = model.item(uid)
+        if let it {
+            switch it.kind {
+            case .live:
+                Button { player.play(it, channels: channels.isEmpty ? model.shown(.live) : channels); router.open(it, model: model) } label: {
+                    Label("Watch", systemImage: "play.fill")
+                }
+            case .movie, .episode:
+                let p = model.progress(it.uid)
+                Button { play(it) } label: {
+                    Label(p.map { !$0.watched && $0.t > 10 } == true ? "Resume" : "Play", systemImage: "play.fill")
+                }
+                Button { details(it) } label: { Label("Details", systemImage: "info.circle") }
+                if p?.watched == true {
+                    Button { model.clearProgress(it.uid) } label: { Label("Mark as not watched", systemImage: "checkmark.circle.badge.xmark") }
+                } else {
+                    Button { model.markWatched(it, d: p?.d ?? 0) } label: { Label("Mark as watched", systemImage: "checkmark.circle") }
+                }
+            case .series:
+                Button { router.open(it, model: model) } label: { Label("Open", systemImage: "info.circle") }
+            }
+            let fav = it.kind == .episode ? model.item(it.seriesUid) ?? it : it
+            Button { model.toggleFav(fav) } label: {
+                Label(model.isFav(fav.uid) ? "Remove from favorites" : "Add to favorites",
+                      systemImage: model.isFav(fav.uid) ? "heart.slash" : "heart")
+            }
+        } else if model.isFav(uid) {
+            // its playlist isn't loaded: what can be done without it
+            Button { model.removeFav(uid) } label: { Label("Remove from favorites", systemImage: "heart.slash") }
+        }
+        if history && model.recent.contains(where: { $0["uid"]?.string == uid }) {
+            Divider()
+            Button(role: .destructive) { model.removeRecent(uid) } label: { Label("Remove from history", systemImage: "xmark") }
+        }
+    }
+
+    private func details(_ it: Item) {
+        if it.kind == .episode, let s = model.item(it.seriesUid) { router.open(s, model: model) } else { router.open(it, model: model) }
+    }
+
+    /// a film: its page, playing; an episode: its series' page, playing it with the episodes after it
+    private func play(_ it: Item) {
+        if it.kind == .episode, let s = model.item(it.seriesUid) {
+            Task {
+                var queue: [Item] = []
+                if let p = model.playlist(s.pid), let d = try? await model.library.detail(s, p) {
+                    let all = d.seasons.keys.sorted().flatMap { d.seasons[$0] ?? [] }
+                    if let i = all.firstIndex(where: { $0.uid == it.uid }) { queue = Array(all.dropFirst(i + 1)) }
+                }
+                player.play(it, queue: queue)
+                router.open(s, model: model)
+            }
+        } else {
+            player.play(it)
+            router.open(it, model: model)
+        }
+    }
+}
+
+extension View {
+    /// the card's long-press menu
+    func cardMenu(_ uid: String, history: Bool = false, channels: [Item] = []) -> some View {
+        contextMenu { CardMenu(uid: uid, history: history, channels: channels) }
+    }
+}

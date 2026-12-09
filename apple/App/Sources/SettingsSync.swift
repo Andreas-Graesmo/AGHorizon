@@ -260,7 +260,9 @@ struct WhoIsWatching: View {
     var body: some View {
         VStack(spacing: 28) {
             Text("Who’s watching?").font(.ag(30, .bold))
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 20)], spacing: 20) {
+            // as many columns as there are profiles (up to three), so the grid sits in the middle
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(104), spacing: 22), count: model.profiles.count == 4 ? 2 : max(1, min(3, model.profiles.count))),
+                      spacing: 22) {
                 ForEach(model.profiles) { p in
                     Button {
                         model.switchProfile(p.id)
@@ -268,15 +270,19 @@ struct WhoIsWatching: View {
                     } label: {
                         VStack(spacing: 8) {
                             ProfileAvatar(profile: p, size: 84)
-                            Text(p.name).font(.ag(16, .semibold))
+                            Text(p.name).font(.ag(16, .semibold)).lineLimit(1)
                         }
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal)
-            Text("Always start as one of them on this device: More › Profiles.").font(.ag(13)).foregroundStyle(Theme.muted)
+            .frame(maxWidth: .infinity)
+            Text("Always start as one of them on this device: Settings › Profiles.").font(.ag(13)).foregroundStyle(Theme.muted)
+                .multilineTextAlignment(.center)
         }
         .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg.ignoresSafeArea())
+        .foregroundStyle(Theme.text)
     }
 }
