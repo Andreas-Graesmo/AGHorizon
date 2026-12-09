@@ -2,7 +2,7 @@ import Foundation
 
 /// Small helpers that must give the same answers as the web app's (public/js/core.js): ids made from them are
 /// shared with the other devices through sync.
-public enum Text {
+public enum TextTools {
     /// core.js hashStr(): djb2 over UTF-16 code units, as a 32-bit number in base 36
     public static func hash(_ s: String) -> String {
         var h: Int32 = 5381

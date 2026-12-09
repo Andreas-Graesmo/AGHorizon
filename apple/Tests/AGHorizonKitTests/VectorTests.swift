@@ -11,8 +11,8 @@ final class VectorTests: XCTestCase {
     var v: JSON { Self.vectors }
 
     func testHashesAndNames() {
-        for pair in v["hashes"]!.array! { XCTAssertEqual(Text.hash(pair[0]!.string!), pair[1]!.string, pair[0]!.string!) }
-        for pair in v["norms"]!.array! { XCTAssertEqual(Text.normName(pair[0]!.string!), pair[1]!.string, pair[0]!.string!) }
+        for pair in v["hashes"]!.array! { XCTAssertEqual(TextTools.hash(pair[0]!.string!), pair[1]!.string, pair[0]!.string!) }
+        for pair in v["norms"]!.array! { XCTAssertEqual(TextTools.normName(pair[0]!.string!), pair[1]!.string, pair[0]!.string!) }
     }
 
     func testSyncCode() throws {
