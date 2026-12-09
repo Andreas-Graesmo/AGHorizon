@@ -3,25 +3,28 @@ import SwiftUI
 import UIKit
 
 /// The look of the web app (public/style.css): near-black chrome, navy surfaces, one accent colour, DM Sans.
-/// The Midnight palette and the coral accent, its defaults.
+/// The colours of the palette and accent picked in Settings › Appearance (Look): Midnight and coral by default.
 enum Theme {
-    static let accent = Color(hex: "#ff7a59")
-    static let accentInk = Color(hex: "#2a0c04")
-    static let bg = Color(hex: "#131826")
-    static let nav = Color(hex: "#0a0d14")
-    static let side = Color(hex: "#0e121e")
-    static let panel = Color(hex: "#171d2d")
-    static let panel2 = Color(hex: "#1d2539")
-    static let panel3 = Color(hex: "#283049")
-    static let line = Color(hex: "#222a40")
-    static let tile = Color(hex: "#2a2b30")
-    static let head = Color(hex: "#182036")
-    static let text = Color(hex: "#e7eaf3")
-    static let muted = Color(hex: "#8791a8")
-    static let red = Color(hex: "#ff5a63")
-    static let green = Color(hex: "#4fd1a1")
+    private static var p: Look.Palette { Look.shared.palette }
+    static var accent: Color { Look.shared.accentColor }
+    static var accentInk: Color { Look.shared.accentInk }
+    static var bg: Color { Color(hex: p.bg) }
+    static var nav: Color { Color(hex: p.nav) }
+    static var side: Color { Color(hex: p.side) }
+    static var panel: Color { Color(hex: p.panel) }
+    static var panel2: Color { Color(hex: p.panel2) }
+    static var panel3: Color { Color(hex: p.panel3) }
+    static var line: Color { Color(hex: p.line) }
+    static var tile: Color { Color(hex: p.tile) }
+    static var head: Color { Color(hex: p.head) }
+    static var text: Color { Color(hex: p.text) }
+    static var muted: Color { Color(hex: p.muted) }
+    static var red: Color { Color(hex: p.red) }
+    static var green: Color { Color(hex: p.green) }
     /// a card's title: the text a little dimmed
-    static let soft = text.opacity(0.82)
+    static var soft: Color { text.opacity(0.82) }
+    /// a channel logo's backdrop: dark on the light palettes too, since most logos are drawn for dark backgrounds
+    static var logoBg: Color { Look.shared.isDark ? panel3.opacity(0.6) : Color(hex: "#2b3140") }
 
     /// the bars and lists UIKit draws: the navigation bar, the tab bar, segmented pickers
     static func setUpUIKit() {

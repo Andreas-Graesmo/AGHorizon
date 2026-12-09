@@ -156,7 +156,7 @@ struct SwitcherPopup: View {
     private func sub(_ p: Playlist) -> String {
         var s = p.type.label
         if p.updated > 0 {
-            s += " · updated " + Date(timeIntervalSince1970: p.updated / 1000).formatted(.dateTime.month(.abbreviated).day().hour().minute())
+            s += " · updated " + Look.shared.dateTime(Date(timeIntervalSince1970: p.updated / 1000))
         }
         return s
     }

@@ -131,7 +131,7 @@ struct FootballView: View {
                 Text(n.at <= AppModel.now ? "Now" : "Next").bold()
                 Text("\(n.home) – \(n.away)")
                 Spacer()
-                Text(at.formatted(.dateTime.weekday(.abbreviated).hour().minute())).foregroundStyle(Theme.muted)
+                Text(Look.shared.dayTime(at)).foregroundStyle(Theme.muted)
             }
             .font(.ag(13))
         }
@@ -227,7 +227,7 @@ struct FootballView: View {
 
     private func when(_ ms: Double) -> String {
         let d = Date(timeIntervalSince1970: ms / 1000)
-        return Calendar.current.isDateInToday(d) ? clock(ms) : d.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        return Calendar.current.isDateInToday(d) ? clock(ms) : Look.shared.dayTime(d)
     }
 }
 

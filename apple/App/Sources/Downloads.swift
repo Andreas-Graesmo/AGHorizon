@@ -235,9 +235,38 @@ final class Downloads: NSObject, ObservableObject {
         next()
     }
 
-    /// one at a time: the next one waiting starts
+    /// Settings › Downloads: wait while a stream plays (on unless switched off)
+    static var pauseWhileWatching: Bool {
+        get { UserDefaults.standard.object(forKey: "agh.dlPauseWhileWatching") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "agh.dlPauseWhileWatching") }
+    }
+
+    /// waiting for the player: a stream from the provider is playing
+    @Published private(set) var held = false
+
+    /// on: the download running stops where it is, and waits with the others; off: they carry on
+    func hold(_ on: Bool) {
+        let on = on && Self.pauseWhileWatching
+        guard on != held else { return }
+        held = on
+        guard on else { next(); return }
+        for i in entries.indices where entries[i].state == .downloading {
+            let id = entries[i].id
+            entries[i].state = .queued
+            session.getAllTasks { tasks in
+                for t in tasks where t.taskDescription == id {
+                    (t as? URLSessionDownloadTask)?.cancel(byProducingResumeData: { data in
+                        Task { @MainActor in if let data { self.resumeData[id] = data } }
+                    })
+                }
+            }
+        }
+        save()
+    }
+
+    /// one at a time: the next one waiting starts (not while held)
     private func next() {
-        guard !entries.contains(where: { $0.state == .downloading }),
+        guard !held, !entries.contains(where: { $0.state == .downloading }),
               let i = entries.firstIndex(where: { $0.state == .queued }) else { return }
         let e = entries[i]
         entries[i].state = .downloading
@@ -277,7 +306,8 @@ final class Downloads: NSObject, ObservableObject {
             if let staged { try? FileManager.default.removeItem(at: staged) }
             return
         }
-        if entries[i].state == .paused {
+        // paused, or waiting while a stream plays: kept to go on from where it stopped
+        if entries[i].state == .paused || (held && entries[i].state == .queued) {
             if let resume { resumeData[id] = resume }
             return
         }
@@ -460,7 +490,7 @@ struct DownloadsView: View {
                     ProgressLine(fraction: e.fraction)
                     Text(e.size > 0 ? "\(formatBytes(e.received)) of \(formatBytes(e.size))" : formatBytes(e.received))
                         .font(.ag(12)).foregroundStyle(Theme.muted)
-                case .queued: Text("Waiting").font(.ag(12)).foregroundStyle(Theme.muted)
+                case .queued: Text(downloads.held ? "Waiting while you watch" : "Waiting").font(.ag(12)).foregroundStyle(Theme.muted)
                 case .paused: Text("Paused · \(formatBytes(e.received))").font(.ag(12)).foregroundStyle(Theme.muted)
                 case .failed: Text(e.error.isEmpty ? "Failed" : e.error).font(.ag(12)).foregroundStyle(Theme.red).lineLimit(2)
                 }

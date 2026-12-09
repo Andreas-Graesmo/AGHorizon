@@ -453,3 +453,77 @@ final class AppModel: ObservableObject {
         }
     }
 }
+
+extension AppModel {
+    /// Settings › Playback: the next episode plays when one ends (on unless switched off)
+    var autonext: Bool {
+        get { store.get("tuner.autonext")?.bool ?? true }
+        set { store.set("tuner.autonext", .bool(newValue)); objectWillChange.send() }
+    }
+}
+
+/// Settings › Dashboard (ui.js DASH_ROWS, dashRows, dashOrder): which rows Home shows, and in which order
+extension AppModel {
+    /// [id, name, what it is]
+    static let dashRows: [(id: String, name: String, about: String)] = [
+        ("favorites", "Live now on your favorites", "Your favorite channels."),
+        ("fav-vod", "Your favorite series and movies", ""),
+        ("continue", "Continue watching", "Movies and episodes you started and haven’t finished."),
+        ("new-eps", "New episodes", "Series you follow (favorites, and those you watch) that got new episodes."),
+        ("football", "Live football", "Your teams’ matches while they are on, one card per match with the channels showing it. Only shows during a match."),
+        ("recent-live", "Recently watched live TV", ""),
+        ("recent-series", "Recently watched series", ""),
+        ("recent-movies", "Recently watched movies", ""),
+        ("trending", "Trending this week", "Or Recently added, when Trending isn’t available."),
+    ]
+
+    struct DashRow: Hashable { var id: String; var on: Bool }
+
+    /// the rows as set: a row the saved list doesn't know goes in at its usual place, on
+    var dashRowsSet: [DashRow] {
+        let known = Set(Self.dashRows.map(\.id))
+        var out = (store.get("tuner.dashRows")?.array ?? []).compactMap { j -> DashRow? in
+            guard let id = j["id"]?.string, known.contains(id) else { return nil }
+            return DashRow(id: id, on: j["on"]?.bool ?? true)
+        }
+        for (i, r) in Self.dashRows.enumerated() where !out.contains(where: { $0.id == r.id }) {
+            let prev = i > 0 ? (out.firstIndex { $0.id == Self.dashRows[i - 1].id } ?? -1) : -1
+            out.insert(DashRow(id: r.id, on: true), at: prev + 1)
+        }
+        return out
+    }
+
+    func setDashRows(_ rows: [DashRow]) {
+        store.set("tuner.dashRows", .array(rows.map { .object(["id": .string($0.id), "on": .bool($0.on)]) }))
+        objectWillChange.send()
+    }
+
+    /// auto sort: on unless switched off
+    var dashAuto: Bool {
+        get { store.get("tuner.dashAuto")?.bool ?? true }
+        set {
+            if !newValue { setDashRows(dashOrder) }   // the arrows start from the order auto sort had
+            store.set("tuner.dashAuto", .bool(newValue))
+            objectWillChange.send()
+        }
+    }
+
+    /// the rows in the order Home shows them: auto sort puts favorites first, then live football, what you are
+    /// watching and new episodes, then Recently watched with the kind watched last first, Trending last
+    var dashOrder: [DashRow] {
+        let rows = dashRowsSet
+        guard dashAuto else { return rows }
+        let first = ["favorites", "fav-vod", "football", "continue", "new-eps"]
+        let kinds = ["live": "recent-live", "episode": "recent-series", "series": "recent-series", "movie": "recent-movies"]
+        var last: [String: Int] = [:]
+        for (i, r) in recent.enumerated() {
+            if let id = kinds[r["kind"]?.string ?? ""], last[id] == nil, playlist(r["pid"]?.string ?? "") != nil { last[id] = i }
+        }
+        func rank(_ r: DashRow) -> Int {
+            if let f = first.firstIndex(of: r.id) { return f }
+            if let l = last[r.id] { return 10 + l }
+            return r.id == "trending" ? 1_000_000 : 100_000 + (Self.dashRows.firstIndex { $0.id == r.id } ?? 0)
+        }
+        return rows.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+    }
+}

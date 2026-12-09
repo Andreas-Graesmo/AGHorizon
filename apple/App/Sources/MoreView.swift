@@ -67,7 +67,7 @@ struct PlaylistsPage: View {
     private func meta(_ p: Playlist) -> String {
         var parts = [p.type.label]
         if p.added > 0 { parts.append("added " + Date(timeIntervalSince1970: p.added / 1000).formatted(.dateTime.month(.abbreviated).day())) }
-        parts.append(p.updated > 0 ? "updated " + Date(timeIntervalSince1970: p.updated / 1000).formatted(.dateTime.month(.abbreviated).day().hour().minute())
+        parts.append(p.updated > 0 ? "updated " + Look.shared.dateTime(Date(timeIntervalSince1970: p.updated / 1000))
                                    : "not updated yet")
         return parts.joined(separator: " · ")
     }
@@ -387,14 +387,18 @@ struct FlowLayout: Layout {
 
 /// Settings' sections (ui.js renderSettings): a row of buttons, and the one picked under them
 enum SettingsPane: String, CaseIterable, Hashable {
-    case profiles, playback, languages, categories, sync, about
+    case appearance, dashboard, profiles, football, playback, languages, categories, downloads, sync, about
 
     var title: String {
         switch self {
+        case .appearance: return "Appearance"
+        case .dashboard: return "Dashboard"
         case .profiles: return "Profiles"
+        case .football: return "Football"
         case .playback: return "Playback"
         case .languages: return "Languages"
         case .categories: return "Hidden categories"
+        case .downloads: return "Downloads"
         case .sync: return "Sync"
         case .about: return "About"
         }
@@ -402,10 +406,14 @@ enum SettingsPane: String, CaseIterable, Hashable {
 
     var icon: String {
         switch self {
+        case .appearance: return "sun.max"
+        case .dashboard: return "square.grid.2x2"
         case .profiles: return "person"
+        case .football: return "soccerball"
         case .playback: return "play"
         case .languages: return "globe"
         case .categories: return "eye.slash"
+        case .downloads: return "arrow.down.circle"
         case .sync: return "cloud"
         case .about: return "info.circle"
         }
@@ -413,10 +421,14 @@ enum SettingsPane: String, CaseIterable, Hashable {
 
     var sub: String {
         switch self {
+        case .appearance: return "Theme, palettes and accent colour."
+        case .dashboard: return "What the dashboard shows, and in which order."
         case .profiles: return "Who is watching: each has their own favorites, history and progress."
-        case .playback: return "How the player decodes and shows video."
+        case .football: return "Your teams, your main team, and live football on the dashboard."
+        case .playback: return "The next episode, and how the player decodes video."
         case .languages: return "Audio and subtitle languages, and subtitles from OpenSubtitles."
         case .categories: return "Categories you don’t want to see, per playlist."
+        case .downloads: return "Where downloads are saved, and when they run."
         case .sync: return "Favorites, history and progress on all your devices. Never playlists or logins."
         case .about: return "The app, and what it keeps."
         }
@@ -439,6 +451,10 @@ struct SettingsPage: View {
             PageTitle(title: pane.title, sub: pane.sub).padding(.horizontal, 14).padding(.top, 22).padding(.bottom, 4)
             Group {
                 switch pane {
+                case .appearance: AppearanceView()
+                case .dashboard: DashboardSettingsView()
+                case .football: FootballSettingsView()
+                case .downloads: DownloadsSettingsView()
                 case .profiles: ProfilesView()
                 case .playback: PlayerSettingsView()
                 case .languages: LanguagesView()
@@ -457,6 +473,7 @@ struct SettingsPage: View {
 /// Settings › About
 struct AboutPane: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var discover: Discover
 
     var body: some View {
         ScrollView {
@@ -468,7 +485,15 @@ struct AboutPane: View {
                         .buttonStyle(.agGhost).disabled(model.recent.isEmpty)
                 }
             }
-            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 30)
+            .padding(.horizontal, 14).padding(.top, 12)
+            VStack(spacing: 8) {
+                if discover.tmdb.available {
+                    Text("This product uses the TMDB API but is not endorsed or certified by TMDB.")
+                }
+                Text("Video is played by VLCKit from VideoLAN (LGPL 2.1).")
+            }
+            .font(.ag(13)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 30)
         }
     }
 }

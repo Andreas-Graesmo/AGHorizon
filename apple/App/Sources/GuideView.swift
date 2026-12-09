@@ -3,7 +3,7 @@ import SwiftUI
 
 /// "19:30" or "7:30 PM", as the phone is set
 func clock(_ ms: Double) -> String {
-    Date(timeIntervalSince1970: ms / 1000).formatted(date: .omitted, time: .shortened)
+    Look.shared.time(Date(timeIntervalSince1970: ms / 1000))
 }
 
 /// One channel's programmes: what has been (from its archive, when it keeps one), what is on, and what is coming

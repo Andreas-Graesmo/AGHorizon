@@ -35,6 +35,11 @@ enum Screens {
         case "settings": router.go(.settings)
         case "sync": router.go(.settings, pane: .sync)
         case "languages": router.go(.settings, pane: .languages)
+        case "dashboard": router.go(.settings, pane: .dashboard)
+        case "football-settings": router.go(.settings, pane: .football)
+        case "light":   // kept: so it goes last
+            Look.shared.set("theme", "light")
+            router.tab = .home
         case "favorites": router.go(.favorites)
         default: router.tab = .home
         }

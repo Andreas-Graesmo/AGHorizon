@@ -103,7 +103,7 @@ final class PlayerController: ObservableObject {
             }
             var pi = PlayerItem(token: token, url: url, ua: p.ua, start: model.startAt(it), title: title, sub: sub,
                                 audioLang: model.audioFor(it), subLang: model.subsFor(it), nextEp: queue.first.map(Self.episodeLabel) ?? "",
-                                accent: PlayerItem.color(nil), live: it.kind == .live && it.catchUp == nil)
+                                accent: PlayerItem.color(Look.shared.accentHex), live: it.kind == .live && it.catchUp == nil)
             if local != nil, let saved = downloads?.savedSubtitles(item.uid), !saved.isEmpty {
                 // a download's subtitles, saved next to it: added here (VLC's own search would add them a second time),
                 // the one in the language wanted turned on
@@ -125,10 +125,13 @@ final class PlayerController: ObservableObject {
             }
             lastSave = .distantPast
             place()
+            // a stream from the provider: downloads wait (Settings › Downloads), as most allow one or two connections
+            downloads?.hold(local == nil)
         }
     }
 
     func stop() {
+        downloads?.hold(false)
         view?.stop()
         view = nil
         current = nil
@@ -157,7 +160,8 @@ final class PlayerController: ObservableObject {
             }
         case "ended":
             model?.markWatched(it, d: dur)
-            if let next = queue.first { play(next, queue: Array(queue.dropFirst())) } else { stop() }
+            // the next episode, unless Settings › Playback says not to
+            if let next = queue.first, model?.autonext ?? true { play(next, queue: Array(queue.dropFirst())) } else { stop() }
         case "next":
             if dur > 0 { model?.markWatched(it, d: dur) }
             if let next = queue.first { play(next, queue: Array(queue.dropFirst())) }
@@ -285,7 +289,10 @@ final class PlayerHostController: UIViewController {
         view = v
     }
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .all }
-    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+    /// over the app (this window is on top): the app's own; full screen, the player's (light on black)
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        view.window?.isKeyWindow == true || Look.shared.isDark ? .lightContent : .darkContent
+    }
 }
 
 /// whether a tab is the one showing: the tabs you left stay (each keeps its place), only hidden
