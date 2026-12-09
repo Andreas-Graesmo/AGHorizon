@@ -14,7 +14,9 @@
 
 import AVFoundation
 import AVKit
+import CoreMedia
 import MediaPlayer
+import ObjectiveC
 import UIKit
 import VLCKit
 import WebKit
@@ -69,6 +71,61 @@ final class Capsule: UIVisualEffectView {
     override func layoutSubviews() {
         super.layoutSubviews()
         layer.cornerRadius = bounds.height / 2
+    }
+}
+
+/// The phone's video chip hands VLC pictures taller than the film (rows of padding under it, as its decoder works in
+/// blocks), and VLC's Picture in Picture capable output gives them to iOS without saying which part is the picture,
+/// so the padding showed as a green bar along the bottom. Each picture on its way to iOS's display layer gets that
+/// said (its clean aperture): the film's own size, from its top left corner. VLC's own decoder makes pictures of the
+/// film's size, which are left as they are.
+enum CleanAperture {
+    private static let lock = NSLock()
+    private static var size = CGSize.zero
+
+    /// the film's picture size, as VLC knows it; zero while it doesn't
+    static var visible: CGSize {
+        get { lock.lock(); defer { lock.unlock() }; return size }
+        set { lock.lock(); size = newValue; lock.unlock() }
+    }
+
+    private typealias Enqueue = @convention(c) (AnyObject, Selector, CMSampleBuffer) -> Void
+
+    /// once, before VLC draws: AVSampleBufferDisplayLayer's enqueueSampleBuffer: trims what it is given first
+    static let install: Void = {
+        let sel = NSSelectorFromString("enqueueSampleBuffer:")
+        guard let method = class_getInstanceMethod(AVSampleBufferDisplayLayer.self, sel) else { return }
+        let original = unsafeBitCast(method_getImplementation(method), to: Enqueue.self)
+        let trimming: @convention(block) (AnyObject, CMSampleBuffer) -> Void = { layer, sample in
+            original(layer, sel, trimmed(sample) ?? sample)
+        }
+        method_setImplementation(method, imp_implementationWithBlock(trimming))
+    }()
+
+    /// the same picture, told which part of it is the film; nil when there is nothing to trim
+    private static func trimmed(_ sample: CMSampleBuffer) -> CMSampleBuffer? {
+        guard let pixels = CMSampleBufferGetImageBuffer(sample) else { return nil }
+        let w = CVPixelBufferGetWidth(pixels), h = CVPixelBufferGetHeight(pixels)
+        let film = visible
+        let fw = Int(film.width), fh = Int(film.height)
+        guard fw > 0, fh > 0, fw <= w, fh <= h, fw < w || fh < h else { return nil }
+        // the aperture's centre, from the picture's centre: the film sits in the top left corner
+        let aperture: [CFString: Any] = [
+            kCVImageBufferCleanApertureWidthKey: fw,
+            kCVImageBufferCleanApertureHeightKey: fh,
+            kCVImageBufferCleanApertureHorizontalOffsetKey: Double(fw - w) / 2,
+            kCVImageBufferCleanApertureVerticalOffsetKey: Double(fh - h) / 2,
+        ]
+        CVBufferSetAttachment(pixels, kCVImageBufferCleanApertureKey, aperture as CFDictionary, .shouldPropagate)
+        var format: CMVideoFormatDescription?
+        guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixels,
+                                                           formatDescriptionOut: &format) == noErr, let format else { return nil }
+        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMSampleBufferGetPresentationTimeStamp(sample),
+                                        decodeTimeStamp: .invalid)
+        var out: CMSampleBuffer?
+        guard CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixels, formatDescription: format,
+                                                       sampleTiming: &timing, sampleBufferOut: &out) == noErr else { return nil }
+        return out
     }
 }
 
@@ -139,6 +196,7 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
     private(set) var live = false
 
     init(surface: UIView) {
+        _ = CleanAperture.install
         super.init()
         drawable.view = surface
         drawable.engine = self
@@ -231,6 +289,7 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         try? AVAudioSession.sharedInstance().setActive(true)
         live = item.live
         current = item
+        CleanAperture.visible = .zero
         note("open: " + (item.live ? "live" : "film") + (Self.softwareDecoding ? ", VLC's decoder" : ""))
         player.media = media
         playing = true
@@ -838,6 +897,12 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         let waiting = !started || (engine.buffering && still > 1.5) || still > 4
         if waiting && state != .paused { spinner.startAnimating() } else { spinner.stopAnimating() }
         if started && !tracksSet { pickTracks() }
+        // the film's own size, for trimming the chip's pictures (CleanAperture)
+        if let v = (p.videoTracks.first(where: { $0.isSelected }) ?? p.videoTracks.first)?.video, v.width > 0, v.height > 0 {
+            CleanAperture.visible = CGSize(width: Int(v.width), height: Int(v.height))
+        } else if p.videoSize.width > 0 {
+            CleanAperture.visible = p.videoSize
+        }
         refreshPlayIcon()
         if !scrubbing && d > 0 && !item.live {
             slider.value = Float(t / d)
