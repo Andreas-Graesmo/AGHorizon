@@ -91,6 +91,33 @@ jobs:
           xcrun simctl spawn "$udid" launchctl list | grep -q app.aghorizon.swift || { echo "::error::the app is not running"; exit 1; }
           xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/swift-app.png"
           echo "the app started and is running"
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+      # each screen with a made-up playlist (apple/App/Demo), also in the log as text (SHOT <screen> <base64 JPEG>)
+      - name: Screenshots
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          python3 apple/App/Demo/make_demo.py "$RUNNER_TEMP/demo" http://127.0.0.1:8765
+          (cd "$RUNNER_TEMP/demo" && python3 -m http.server 8765 >/dev/null 2>&1 &)
+          sleep 2
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 --cellularBars 4 || true
+          mkdir -p "$RUNNER_TEMP/shots"
+          for s in home live series movies series-page movie-page more guide search playlists settings; do
+            xcrun simctl terminate "$UDID" app.aghorizon.swift 2>/dev/null || true
+            SIMCTL_CHILD_AGH_DEMO=http://127.0.0.1:8765/list.m3u SIMCTL_CHILD_AGH_SCREEN=$s xcrun simctl launch "$UDID" app.aghorizon.swift >/dev/null
+            sleep 14
+            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/$s.png" >/dev/null 2>&1
+            sips -s format jpeg -s formatOptions 55 -Z 900 "$RUNNER_TEMP/shots/$s.png" --out "$RUNNER_TEMP/shots/$s.jpg" >/dev/null
+            base64 -i "$RUNNER_TEMP/shots/$s.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOT $s /"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swift-app-screens
+          path: ${{ runner.temp }}/shots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Why it didn't start
         if: failure()
         run: for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -2); do echo "=== $f"; head -c 6000 "$f"; echo; done

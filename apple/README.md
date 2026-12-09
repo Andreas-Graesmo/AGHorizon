@@ -13,6 +13,10 @@ install until this one does everything it does.
   (`ios/src-tauri/gen/apple/Sources/ag-horizon-ios/Player.swift`), shared until this app replaces that one.
   It installs as its own app ("Horizon", `app.aghorizon.swift`) next to the Tauri app. The CI builds it as an
   unsigned .ipa (`AG-Horizon-swift-unsigned.ipa`), to install with Sideloadly.
+- The look is the web app's on a phone (`public/style.css`): its colours (Midnight, coral) and DM Sans
+  (`App/Fonts`, one file per weight, made from `public/fonts`), the top bar, the tab bar with its More sheet, the
+  cards and pages (`App/Sources/Theme.swift`). The CI starts the app on a simulated iPhone with a made-up playlist
+  (`App/Demo/make_demo.py`) and takes a picture of each screen.
 
 ## Kept the same as on the other devices
 
