@@ -1,0 +1,39 @@
+# The Swift app (apple/): its core (AGHorizonKit) tested on a Mac, against values made by the web app's own code, so
+# playlists, ids and sync stay the same on every device.
+name: Apple (Swift)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios, test]
+    paths: ['apple/**', 'public/js/core.js', 'public/js/sync-core.js', '.github/workflows/apple.yml']
+  pull_request:
+    paths: ['apple/**', '.github/workflows/apple.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - run: swift --version
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      # the vectors in the repository must be what the web app's code makes now
+      - name: Test vectors are up to date
+        run: |
+          node apple/Tests/make-vectors.js "$PWD" > /tmp/v.json
+          node -e '
+            const a = require("/tmp/v.json"), b = require("./apple/Tests/AGHorizonKitTests/Fixtures/sync-vectors.json");
+            delete a.sealedB64; delete b.sealedB64;   // a new IV every time
+            if (JSON.stringify(a) !== JSON.stringify(b)) { console.error("run: node apple/Tests/make-vectors.js \"$PWD\" > apple/Tests/AGHorizonKitTests/Fixtures/sync-vectors.json"); process.exit(1); }'
+      - name: swift test
+        working-directory: apple
+        run: swift test 2>&1 | tail -200; exit ${PIPESTATUS[0]}
