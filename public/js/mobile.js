@@ -89,8 +89,15 @@ function iosPlay(ch, token) {
   const start = resume && !resume.w && resume.t > 10 && (!resume.d || resume.d - resume.t > 20) ? resume.t : 0;
   iosNativeOn = true;
   iosPlaced = '';
+  const live = !vod && !ch.catchup;   // catch-up: a recording, played as a file
+  const ua = (p && p.ua) || '';
+  // live TV through the app's own server, which keeps reading the channel while the player is paused: the
+  // provider would otherwise close the idle connection, and connecting again ends Picture in Picture (stream.rs)
+  const url = live && /^https?:/i.test(ch.url)
+    ? `${location.origin}/api/stream?url=${encodeURIComponent(ch.url)}${ua ? `&ua=${encodeURIComponent(ua)}` : ''}&hold=1`
+    : ch.url;
   iosBridge().postMessage({
-    cmd: 'play', token, url: ch.url, ua: (p && p.ua) || '', start, live: !vod && !ch.catchup,   // catch-up: a recording, played as a file
+    cmd: 'play', token, url, ua, start, live,
     audioLang: audRemembered(ch) || audPrefLang(), subLang: tvSubLang(ch),
     nextEp: tvNextLabel(ch), accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
     ...tvTitles(ch), ...iosBox(),
