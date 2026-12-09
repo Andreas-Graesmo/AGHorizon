@@ -81,7 +81,17 @@ struct ChannelRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name).lineLimit(1)
                     .foregroundStyle(player.current?.uid == item.uid ? Theme.accent : Color.primary)
-                Text(item.group).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                TimelineView(.everyMinute) { ctx in
+                    let t = ctx.date.timeIntervalSince1970 * 1000
+                    if let now = Guide.nowNext(model.programmes(item), at: t).now {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(now.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            ProgressLine(fraction: (t - now.start) / max(1, now.end - now.start)).frame(maxWidth: 120)
+                        }
+                    } else {
+                        Text(item.group).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
             }
             Spacer()
             if model.isFav(item.uid) { Image(systemName: "star.fill").font(.caption).foregroundStyle(Theme.accent) }

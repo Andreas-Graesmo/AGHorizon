@@ -19,6 +19,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var items: [Mode: [Item]] = [:]
     @Published private(set) var loading: Set<Mode> = []
 
+    @Published private(set) var guides: [String: Guide] = [:]          // playlist id -> its XMLTV guide
+    @Published private(set) var guideState: [String: LoadState] = [:]
+    @Published private(set) var short: [String: [Programme]] = [:]     // channel uid -> Xtream's short guide
+
     @Published private(set) var favs: [String]
     @Published private(set) var favdata: [String: JSON]
     @Published private(set) var recent: [JSON]
@@ -103,6 +107,40 @@ final class AppModel: ObservableObject {
     func item(_ uid: String) -> Item? {
         for m in [Mode.live, .movie, .series] { if let it = items[m]?.first(where: { $0.uid == uid }) { return it } }
         return nil
+    }
+
+    // MARK: the TV guide
+
+    func loadGuides(force: Bool = false) async {
+        for p in playlists {
+            guideState[p.id] = .loading
+            do {
+                guides[p.id] = try await library.guide(p, force: force)
+                guideState[p.id] = .ok
+            } catch {
+                guides[p.id] = nil
+                guideState[p.id] = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    /// a channel's programmes: from the guide, else Xtream's short guide for it (asked for when it plays)
+    func programmes(_ ch: Item) -> [Programme]? {
+        if let l = guides[ch.pid]?.programmes(for: ch) { return l }
+        if let l = short[ch.uid], !l.isEmpty { return l }
+        return nil
+    }
+
+    func loadShortGuide(_ ch: Item) async {
+        guard ch.xtream, guides[ch.pid]?.programmes(for: ch) == nil, let p = playlist(ch.pid) else { return }
+        let l = await library.shortGuide(ch, p)
+        if !l.isEmpty { short[ch.uid] = l }
+    }
+
+    /// a programme from the channel's archive, as an item to play
+    func catchUp(_ ch: Item, _ prog: Programme) async -> Item? {
+        guard let p = playlist(ch.pid), Xtream.canCatchUp(ch, prog) else { return nil }
+        return Xtream.catchUp(ch, prog, p, timeZone: await library.timeZone(p))
     }
 
     // MARK: favorites, history, where you stopped
