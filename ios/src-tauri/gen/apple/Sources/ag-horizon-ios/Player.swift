@@ -35,6 +35,10 @@ struct PlayerItem {
     var nextEp: String
     var accent: UIColor
     var live: Bool   // a live channel: no seeking, no end
+    /// VLC options for this one (":sub-autodetect-file=0" for a download whose subtitles the app adds itself)
+    var options: [String] = []
+    /// subtitle files to add (a download's saved .srt files); the first with `on` is turned on
+    var subFiles: [(url: URL, on: Bool)] = []
 
     /// "#ff7a59" or "rgb(255, 122, 89)", as the page's --accent gives it
     static func color(_ s: String?) -> UIColor {
@@ -292,6 +296,7 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
             media.addOption(":avcodec-hw=none")
         }
         if item.start > 1 && !item.live { media.addOption(":start-time=\(Int(item.start))") }
+        for o in item.options { media.addOption(o) }
         let audio = PlayerItem.languages(item.audioLang)
         if !audio.isEmpty { media.addOption(":audio-language=\(audio)") }
         let subs = PlayerItem.languages(item.subLang)
@@ -303,6 +308,8 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         CleanAperture.visible = .zero
         note("open: " + (item.live ? "live" : "film") + (Self.softwareDecoding ? ", VLC's decoder" : ""))
         player.media = media
+        for f in item.subFiles { player.addPlaybackSlave(f.url, type: .subtitle, enforce: f.on) }
+        applySubtitleLook()
         playing = true
         player.play()
         pip?.invalidatePlaybackState()
@@ -311,6 +318,23 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
 
     /// what is playing: a live stream that stopped while paused starts again from it
     private(set) var current: PlayerItem?
+
+    /// How subtitles look (the app's settings): the size (1 = VLC's own) and the colour of the letters (0xRRGGBB).
+    /// Set through VLCKit's own calls where this VLCKit has them.
+    static var subtitleScale: Float = 1
+    static var subtitleColor: Int = 0xFFFFFF
+    static var subtitleBold = false
+
+    func applySubtitleLook() {
+        let p = player as NSObject
+        if p.responds(to: NSSelectorFromString("setCurrentSubTitleFontScale:")) {
+            p.setValue(NSNumber(value: Self.subtitleScale), forKey: "currentSubTitleFontScale")
+        }
+        let color = NSSelectorFromString("setTextRendererFontColor:")
+        if p.responds(to: color) { p.perform(color, with: NSNumber(value: Self.subtitleColor)) }
+        let bold = NSSelectorFromString("setTextRendererFontForceBold:")
+        if p.responds(to: bold) { p.perform(bold, with: NSNumber(value: Self.subtitleBold)) }
+    }
 
     static var softwareDecoding: Bool {
         get { UserDefaults.standard.bool(forKey: "agh.softwareDecoding") }
@@ -1058,6 +1082,9 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         if let more = moreSubtitles?(), !more.isEmpty { menus.append(UIMenu(title: "", options: .displayInline, children: more)) }
         return menus
     }
+
+    /// the subtitles' look changed in the settings
+    func applySubtitleLook() { engine.applySubtitleLook() }
 
     /// a subtitle file (.srt) for what is playing, turned on (OpenSubtitles, or one saved with a download)
     func addSubtitle(_ file: URL, select: Bool = true) {

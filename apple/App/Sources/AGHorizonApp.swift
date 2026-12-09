@@ -12,6 +12,7 @@ struct AGHorizonApp: App {
     @StateObject private var discover: Discover
     @StateObject private var reminders: Reminders
     @StateObject private var downloads: Downloads
+    @StateObject private var football = FootballIndex()
 
     init() {
         let m = AppModel()
@@ -19,6 +20,7 @@ struct AGHorizonApp: App {
         let d = Downloads()
         let pc = PlayerController(model: m)
         pc.downloads = d
+        d.model = m
         _player = StateObject(wrappedValue: pc)
         _downloads = StateObject(wrappedValue: d)
         _sync = StateObject(wrappedValue: SyncService(model: m))
@@ -36,6 +38,7 @@ struct AGHorizonApp: App {
                 .environmentObject(discover)
                 .environmentObject(reminders)
                 .environmentObject(downloads)
+                .environmentObject(football)
                 .tint(Theme.accent)
                 .preferredColorScheme(.dark)
         }

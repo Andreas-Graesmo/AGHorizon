@@ -281,6 +281,8 @@ final class AppModel: ObservableObject {
 
     /// a section's lists arrived (New episodes looks at the series)
     var loaded: ((Mode) -> Void)?
+    /// the subtitles' look changed (the player shows it at once)
+    var lookChanged: (() -> Void)?
 
     /// each playlist's movies or series, the playlists in their order (ui.js catalogues)
     func catalogues(_ mode: Mode) -> [[Item]] {

@@ -13,6 +13,7 @@ struct HomeView: View {
                     EmptyNote(title: "Welcome to AG Horizon", text: "Add your IPTV playlist under More to get started.",
                               icon: "sparkles.tv")
                 }
+                LiveFootballRow()
                 row("Continue watching", model.continueWatching, wide: true)
                 newEpisodes
                 if discover.trending.count >= 5 {
