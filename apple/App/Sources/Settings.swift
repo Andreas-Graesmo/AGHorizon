@@ -273,14 +273,16 @@ private struct CategoryToggles: View {
 
 /// More › Player
 struct PlayerSettingsView: View {
+    @EnvironmentObject private var model: AppModel
     @AppStorage("agh.softwareDecoding") private var software = false
 
     var body: some View {
         ScrollView {
             SetCard {
+                SetToggle(title: "Play next episode automatically", first: true,
+                          isOn: Binding(get: { model.autonext }, set: { model.autonext = $0 }))
                 SetRow(title: "Decoding",
-                       sub: "The phone's chip is faster and easier on the battery. VLC's own decoder is a way round pictures the chip gets wrong. Also in the player's ••• menu.",
-                       first: true) {
+                       sub: "The phone's chip is faster and easier on the battery. VLC's own decoder is a way round pictures the chip gets wrong. Also in the player's ••• menu.") {
                     Seg(options: [(false, "The phone's chip"), (true, "VLC's own")], value: $software)
                 }
             }

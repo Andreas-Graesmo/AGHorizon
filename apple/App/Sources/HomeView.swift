@@ -63,28 +63,27 @@ struct HomeView: View {
 
     private func mine(_ list: [JSON]) -> [JSON] { list.filter { model.playlist($0["pid"]?.string ?? "") != nil } }
 
-    /// the rows in the web app's automatic order: favorites, football, what you are watching, new episodes, then what
-    /// you watched (the kind you watched last first), Trending last
+    /// the rows in the order Settings › Dashboard sets (auto sort: favorites, football, what you are watching, new
+    /// episodes, then what you watched, the kind you watched last first, Trending last), the ones switched off left out
     @ViewBuilder private var rows: some View {
         let favs = mine(model.favs.reversed().compactMap { model.favdata[$0] })
-        let favLive = favs.filter { $0["kind"]?.string == "live" }
-        let favVod = favs.filter { ["series", "movie"].contains($0["kind"]?.string ?? "") }
-        snapRail("Live now on your favorites", favLive, sub: nil)
-        snapRail("Your favorite series and movies", favVod, sub: nil)
-        LiveFootballRow()
-        snapRail("Continue watching", continuing, sub: continueSub)
-        newEpisodes
-        ForEach(recentOrder, id: \.self) { k in
-            switch k {
-            case "live": snapRail("Recently watched live TV", recent("live"), sub: nil, history: true)
-            case "series": snapRail("Recently watched series", recent("series"), sub: nil, history: true)
-            default: snapRail("Recently watched movies", recent("movie"), sub: nil, history: true)
+        ForEach(model.dashOrder.filter(\.on).map(\.id), id: \.self) { id in
+            switch id {
+            case "favorites": snapRail("Live now on your favorites", favs.filter { $0["kind"]?.string == "live" }, sub: nil)
+            case "fav-vod": snapRail("Your favorite series and movies", favs.filter { ["series", "movie"].contains($0["kind"]?.string ?? "") }, sub: nil)
+            case "football": LiveFootballRow()
+            case "continue": snapRail("Continue watching", continuing, sub: continueSub)
+            case "new-eps": newEpisodes
+            case "recent-live": snapRail("Recently watched live TV", recent("live"), sub: nil, history: true)
+            case "recent-series": snapRail("Recently watched series", recent("series"), sub: nil, history: true)
+            case "recent-movies": snapRail("Recently watched movies", recent("movie"), sub: nil, history: true)
+            default:
+                if discover.trending.count >= 5 {
+                    itemRail("Trending this week", discover.trending.map(\.it))
+                } else if discover.trendDone || !discover.tmdb.available {
+                    itemRail("Recently added", recentlyAdded)
+                }
             }
-        }
-        if discover.trending.count >= 5 {
-            itemRail("Trending this week", discover.trending.map(\.it))
-        } else if discover.trendDone || !discover.tmdb.available {
-            itemRail("Recently added", recentlyAdded)
         }
         if favs.isEmpty && model.recent.isEmpty && discover.trending.count < 5 && recentlyAdded.isEmpty {
             Text("Nothing watched yet – pick something under Live TV, Series or Movies. Your favorite channels and what you watch appear here.")
@@ -130,17 +129,6 @@ struct HomeView: View {
                 return shows.insert(s).inserted
             }
         }
-    }
-
-    /// the Recently watched rows, the kind watched last first
-    private var recentOrder: [String] {
-        var out: [String] = []
-        for r in mine(model.recent) {
-            let k = r["kind"]?.string ?? ""
-            let row = k == "live" ? "live" : k == "movie" ? "movie" : (k == "episode" || k == "series") ? "series" : ""
-            if !row.isEmpty && !out.contains(row) { out.append(row) }
-        }
-        return out
     }
 
     private var recentlyAdded: [Item] {

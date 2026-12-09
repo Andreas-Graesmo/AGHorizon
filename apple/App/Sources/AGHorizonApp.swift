@@ -13,10 +13,11 @@ struct AGHorizonApp: App {
     @StateObject private var reminders: Reminders
     @StateObject private var downloads: Downloads
     @StateObject private var football = FootballIndex()
+    @ObservedObject private var look = Look.shared
 
     init() {
-        Theme.setUpUIKit()
         let m = AppModel()
+        Look.shared.load(m.store)   // the colours, and the bars UIKit draws in them
         _model = StateObject(wrappedValue: m)
         let d = Downloads()
         let pc = PlayerController(model: m)
@@ -42,7 +43,7 @@ struct AGHorizonApp: App {
                 .environmentObject(football)
                 .tint(Theme.accent)
                 .font(.ag(15))
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(look.scheme)
         }
     }
 }
@@ -56,7 +57,7 @@ final class Router: ObservableObject {
     @Published var paths: [AppTab: NavigationPath] = [:]
     /// the page the More tab shows, and Settings' pane
     @Published var morePage = MorePage.playlists
-    @Published var settingsPane = SettingsPane.playback
+    @Published var settingsPane = SettingsPane.appearance
     /// the More sheet is up
     @Published var moreOpen = false
     /// the playlist switcher (My playlists) is up
@@ -120,6 +121,8 @@ struct RootView: View {
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var discover: Discover
     @EnvironmentObject private var reminders: Reminders
+    @ObservedObject private var look = Look.shared
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -137,7 +140,10 @@ struct RootView: View {
             }
             AGTabBar()
         }
+        .id(look.version)   // Settings › Appearance changed: drawn again in the new colours
+        .background(Theme.bg.ignoresSafeArea())
         .ignoresSafeArea(.keyboard, edges: .bottom)
+        .onChange(of: scheme) { look.system(dark: $0 == .dark) }
         .onReceive(router.$tab) { visited.insert($0) }
         .onChange(of: router.moreOpen) { player.covered = $0 || router.switcherOpen }
         .onChange(of: router.switcherOpen) { player.covered = $0 || router.moreOpen }
