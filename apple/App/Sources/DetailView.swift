@@ -39,7 +39,7 @@ struct DetailView: View {
             }
         }
         .agPage()
-        .agChrome()
+        .agChrome(back: true)
         .task(id: item.uid) { await load() }
         .task(id: item.uid) {
             // the cast with photos, when the provider says which title on TMDB this is
