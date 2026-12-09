@@ -1,0 +1,180 @@
+import AGHorizonKit
+import SwiftUI
+import UIKit
+
+/// The player (Player.swift's PlayerView, VLC) over the SwiftUI screens: in the box of the page that shows what is
+/// playing (PlayerSlot), or small in a corner while browsing elsewhere, or full screen. It plays one thing at a time.
+@MainActor
+final class PlayerController: ObservableObject {
+    @Published private(set) var current: Item?
+    /// the mini player's "open": the page of what is playing
+    @Published var openRequest: Item?
+
+    weak var model: AppModel?
+    private var view: PlayerView?
+    private var token = 0
+    private let overlay = PassthroughView()
+    private var slots: [(id: UUID, rect: CGRect)] = []
+    private var queue: [Item] = []          // episodes after this one
+    private var channels: [Item] = []       // live: the list a swipe goes through
+    private var lastSave = Date.distantPast
+
+    init(model: AppModel) { self.model = model }
+
+    /// once the window is there: the player's layer goes over the screens
+    func attach(to window: UIWindow) {
+        guard overlay.superview !== window else { return }
+        overlay.frame = window.bounds
+        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        overlay.backgroundColor = .clear
+        window.addSubview(overlay)
+        place()
+    }
+
+    // MARK: playing
+
+    /// queue: for an episode, the ones after it; channels: for a live channel, the list it was picked from
+    func play(_ item: Item, queue: [Item] = [], channels: [Item] = []) {
+        guard let model, let p = model.playlist(item.pid) else { return }
+        Task {
+            let it = item.isVod ? await model.library.bestURL(item) : item
+            guard let url = URL(string: it.url) else { return }
+            token += 1
+            self.queue = queue
+            if !channels.isEmpty { self.channels = channels }
+            current = it
+            model.pushRecent(it)
+            let (title, sub) = Self.titles(it)
+            let pi = PlayerItem(token: token, url: url, ua: p.ua, start: model.startAt(it), title: title, sub: sub,
+                                audioLang: "", subLang: "", nextEp: queue.first.map(Self.episodeLabel) ?? "",
+                                accent: PlayerItem.color(nil), live: it.kind == .live && it.catchUp == nil)
+            if let v = view {
+                v.load(pi)
+            } else {
+                let v = PlayerView(item: pi)
+                v.host = overlay
+                v.onEvent = { [weak self] e in self?.event(e) }
+                v.isHidden = true
+                overlay.addSubview(v)
+                view = v
+            }
+            lastSave = .distantPast
+            place()
+        }
+    }
+
+    func stop() {
+        view?.stop()
+        view = nil
+        current = nil
+        queue = []
+    }
+
+    static func titles(_ it: Item) -> (String, String) {
+        switch it.kind {
+        case .episode: return (it.seriesName.isEmpty ? it.name : it.seriesName, it.name)
+        case .movie: return (it.name, it.year)
+        default: return (it.name, it.group)
+        }
+    }
+
+    static func episodeLabel(_ e: Item) -> String { e.name }
+
+    private func event(_ e: [String: Any]) {
+        guard (e["token"] as? Int) == token, let type = e["type"] as? String, let it = current else { return }
+        let pos = (e["pos"] as? Double) ?? 0, dur = (e["dur"] as? Double) ?? 0
+        switch type {
+        case "time":
+            if Date().timeIntervalSince(lastSave) > 5 {
+                lastSave = Date()
+                model?.saveProgress(it, t: pos, d: dur)
+            }
+        case "ended":
+            model?.markWatched(it, d: dur)
+            if let next = queue.first { play(next, queue: Array(queue.dropFirst())) } else { stop() }
+        case "next":
+            if dur > 0 { model?.markWatched(it, d: dur) }
+            if let next = queue.first { play(next, queue: Array(queue.dropFirst())) }
+        case "closed":
+            if it.isVod && dur > 0 { model?.saveProgress(it, t: pos, d: dur) }
+            stop()
+        case "expand":
+            openRequest = it
+        case "zap":
+            let delta = (e["delta"] as? Int) ?? 1
+            guard let i = channels.firstIndex(where: { $0.uid == it.uid }), !channels.isEmpty else { return }
+            play(channels[(i + delta + channels.count) % channels.count])
+        default:
+            break
+        }
+    }
+
+    // MARK: where it is
+
+    func setSlot(_ id: UUID, _ rect: CGRect?) {
+        slots.removeAll { $0.id == id }
+        if let rect { slots.append((id, rect)) }
+        place()
+    }
+
+    private func place() {
+        guard let v = view else { return }
+        if let r = slots.last?.rect, r.width >= 20, r.height >= 20 {
+            v.place(r, pageMode: .docked, covered: false)
+        } else if let w = overlay.window {
+            // small, in the lower right corner above the tab bar
+            let width = min(220, w.bounds.width * 0.5), height = width * 9 / 16
+            let bottom = w.safeAreaInsets.bottom + 49 + 10
+            v.place(CGRect(x: w.bounds.width - width - 10, y: w.bounds.height - bottom - height, width: width, height: height),
+                    pageMode: .mini, covered: false)
+        }
+    }
+}
+
+/// lets touches through to the screens below, except where the player is
+final class PassthroughView: UIView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        return hit === self ? nil : hit
+    }
+}
+
+/// The page's player box: the player is put where this is, while it is on screen
+struct PlayerSlot: View {
+    @EnvironmentObject private var player: PlayerController
+    @State private var id = UUID()
+
+    var body: some View {
+        Color.black
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .frame(maxWidth: .infinity)
+            .background(GeometryReader { g in
+                Color.clear
+                    .onAppear { player.setSlot(id, g.frame(in: .global)) }
+                    .onChange(of: g.frame(in: .global)) { player.setSlot(id, $0) }
+            })
+            .onDisappear { player.setSlot(id, nil) }
+    }
+}
+
+/// the window the screens are in, for the player's layer
+struct WindowReader: UIViewRepresentable {
+    var found: (UIWindow) -> Void
+
+    final class Probe: UIView {
+        var found: ((UIWindow) -> Void)?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let window { found?(window) }
+        }
+    }
+
+    func makeUIView(context: Context) -> Probe {
+        let v = Probe()
+        v.isUserInteractionEnabled = false
+        v.found = found
+        return v
+    }
+
+    func updateUIView(_ v: Probe, context: Context) {}
+}

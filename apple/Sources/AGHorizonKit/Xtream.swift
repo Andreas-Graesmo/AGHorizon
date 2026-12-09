@@ -108,8 +108,8 @@ public enum Xtream {
             it.num = i + 1
             it.logo = s["stream_icon"]?.string ?? ""
             it.group = group(s, names)
-            it.year = nonEmpty(Text.year(s["year"]?.string ?? s["releasedate"]?.string)) ?? Text.year(it.name)
-            it.rating = Text.rating(s["rating"])
+            it.year = nonEmpty(TextTools.year(s["year"]?.string ?? s["releasedate"]?.string)) ?? TextTools.year(it.name)
+            it.rating = TextTools.rating(s["rating"])
             it.added = s["added"]?.number ?? 0
             it.tmdb = tmdb(s)
             it.ext = ext
@@ -129,8 +129,8 @@ public enum Xtream {
             it.num = i + 1
             it.logo = s["cover"]?.string ?? ""
             it.group = group(s, names)
-            it.year = nonEmpty(Text.year(s["releaseDate"]?.string ?? s["release_date"]?.string)) ?? Text.year(it.name)
-            it.rating = Text.rating(s["rating"])
+            it.year = nonEmpty(TextTools.year(s["releaseDate"]?.string ?? s["release_date"]?.string)) ?? TextTools.year(it.name)
+            it.rating = TextTools.rating(s["rating"])
             it.added = s["last_modified"]?.number ?? 0
             it.tmdb = tmdb(s)
             it.runtime = Int(s["episode_run_time"]?.number ?? 0)

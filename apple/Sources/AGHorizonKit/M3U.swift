@@ -33,7 +33,8 @@ public enum M3U {
         var grp = ""
         var body = Substring(text)
         if body.hasPrefix("\u{FEFF}") { body = body.dropFirst() }
-        for raw in body.split(omittingEmptySubsequences: true, whereSeparator: { $0 == "\n" || $0 == "\r\n" })   // as JS's split(/\r?\n/) {
+        // lines as JS's split(/\r?\n/): a lone \r is not a line break
+        for raw in body.split(omittingEmptySubsequences: true, whereSeparator: { $0 == "\n" || $0 == "\r\n" }) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty { continue }
             if line.hasPrefix("#EXTM3U") {
@@ -55,7 +56,7 @@ public enum M3U {
                 }
                 let a = cur?.a ?? [:]
                 let name = nonEmpty(cur?.name) ?? nonEmpty(a["tvg-name"]) ?? line
-                var key = Text.hash(name + "|" + line)
+                var key = TextTools.hash(name + "|" + line)
                 let n = seen[key] ?? 0
                 seen[key] = n + 1
                 if n > 0 { key += "-\(n)" }
@@ -67,12 +68,12 @@ public enum M3U {
                 item.url = line
                 if line.range(of: "/movie/", options: .caseInsensitive) != nil {
                     item.kind = .movie
-                    item.ext = nonEmpty(Text.ext(line)) ?? "mp4"
-                    item.year = Text.year(name)
+                    item.ext = nonEmpty(TextTools.ext(line)) ?? "mp4"
+                    item.year = TextTools.year(name)
                     movies.append(item)
                 } else if line.range(of: "/series/", options: .caseInsensitive) != nil {
                     item.kind = .episode
-                    item.ext = nonEmpty(Text.ext(line)) ?? "mkv"
+                    item.ext = nonEmpty(TextTools.ext(line)) ?? "mkv"
                     episodes.append(item)
                 } else {
                     channels.append(item)
@@ -100,7 +101,7 @@ public enum M3U {
             }
             let sname = nonEmpty(group(1)?.trimmingCharacters(in: .whitespacesAndNewlines)) ?? e.name
             if map[sname] == nil {
-                let h = Text.hash(sname)
+                let h = TextTools.hash(sname)
                 var s = Item(uid: "\(p.id):s\(h)", pid: p.id, id: h, kind: .series, name: sname)
                 s.num = map.count + 1
                 s.logo = e.logo

@@ -19,7 +19,7 @@ public struct Playlist: Codable, Hashable, Identifiable, Sendable {
     public var added: Double = 0        // ms since 1970, as Date.now()
     public var updated: Double = 0
 
-    public init(id: String = Text.randomId(), name: String, type: Kind) {
+    public init(id: String = TextTools.randomId(), name: String, type: Kind) {
         self.id = id
         self.name = name
         self.type = type
