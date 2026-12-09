@@ -85,7 +85,10 @@ struct RootView: View {
                 .tabItem { Label("More", systemImage: "ellipsis.circle") }.tag(AppTab.more)
         }
         .background(WindowReader { player.attach(to: $0) })
-        .task { await model.loadAll(force: false) }
+        .task {
+            await model.loadAll(force: false)
+            await model.loadGuides()
+        }
         .onReceive(player.$openRequest.compactMap { $0 }) { it in
             router.open(it, model: model)
             player.openRequest = nil

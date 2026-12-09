@@ -19,7 +19,27 @@ final class PlayerController: ObservableObject {
     private var channels: [Item] = []       // live: the list a swipe goes through
     private var lastSave = Date.distantPast
 
-    init(model: AppModel) { self.model = model }
+    private var clock: Timer?
+
+    init(model: AppModel) {
+        self.model = model
+        // a live channel's programme changes as the guide moves on
+        clock = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshTitles() }
+        }
+    }
+
+    private func refreshTitles() {
+        guard let it = current, it.kind == .live, it.catchUp == nil else { return }
+        view?.setTitles(nil, liveLine(it))
+    }
+
+    /// "now: Dagsrevyen · next: Sporten 19:30"
+    func liveLine(_ ch: Item) -> String {
+        let nn = Guide.nowNext(model?.programmes(ch))
+        if let now = nn.now { return now.title }
+        return ch.group
+    }
 
     /// once the window is there: the player's layer goes over the screens
     func attach(to window: UIWindow) {
@@ -44,7 +64,11 @@ final class PlayerController: ObservableObject {
             if !channels.isEmpty { self.channels = channels }
             current = it
             model.pushRecent(it)
-            let (title, sub) = Self.titles(it)
+            var (title, sub) = Self.titles(it)
+            if it.kind == .live && it.catchUp == nil {
+                sub = liveLine(it)
+                Task { await model.loadShortGuide(it); self.refreshTitles() }
+            }
             let pi = PlayerItem(token: token, url: url, ua: p.ua, start: model.startAt(it), title: title, sub: sub,
                                 audioLang: "", subLang: "", nextEp: queue.first.map(Self.episodeLabel) ?? "",
                                 accent: PlayerItem.color(nil), live: it.kind == .live && it.catchUp == nil)
@@ -74,6 +98,7 @@ final class PlayerController: ObservableObject {
         switch it.kind {
         case .episode: return (it.seriesName.isEmpty ? it.name : it.seriesName, it.name)
         case .movie: return (it.name, it.year)
+        case .live where it.catchUp != nil: return (it.catchUp!.title, it.name)
         default: return (it.name, it.group)
         }
     }

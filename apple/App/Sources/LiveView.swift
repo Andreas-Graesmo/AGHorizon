@@ -7,6 +7,7 @@ struct LiveView: View {
     @EnvironmentObject private var player: PlayerController
     @State private var category = ""          // "" all, "★" favorites
     @State private var query = ""
+    @State private var guideChannel: Item?
 
     private var all: [Item] { model.list(.live) }
 
@@ -29,6 +30,9 @@ struct LiveView: View {
         .searchable(text: $query, prompt: "Search channels")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
+                NavigationLink { GuideGridView(channels: shown) } label: { Image(systemName: "calendar") }
+            }
+            ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
                     Picker("Category", selection: $category) {
                         Text("All channels").tag("")
@@ -40,22 +44,40 @@ struct LiveView: View {
                 }
             }
         }
-        .refreshable { await model.load(.live, force: true) }
+        .refreshable {
+            await model.load(.live, force: true)
+            await model.loadGuides(force: true)
+        }
+        .navigationDestination(isPresented: Binding(get: { guideChannel != nil }, set: { if !$0 { guideChannel = nil } })) {
+            if let c = guideChannel { ChannelGuideView(channel: c) }
+        }
     }
 
     private func nowPlaying(_ c: Item) -> some View {
         HStack {
-            VStack(alignment: .leading) {
-                Text(c.name).font(.headline).lineLimit(1)
-                Text(c.group).font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(c.catchUp.map { "\($0.title) · \(c.name)" } ?? c.name).font(.headline).lineLimit(1)
+                TimelineView(.everyMinute) { ctx in
+                    let nn = Guide.nowNext(model.programmes(c), at: ctx.date.timeIntervalSince1970 * 1000)
+                    Text([nn.now.map { "Now: \($0.title)" }, nn.next.map { "Next: \(clock($0.start)) \($0.title)" }]
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
             }
             Spacer()
+            NavigationLink { ChannelGuideView(channel: channelOf(c)) } label: { Image(systemName: "list.bullet.rectangle") }
             Button { model.toggleFav(c) } label: {
                 Image(systemName: model.isFav(c.uid) ? "star.fill" : "star")
             }
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
+    }
+
+    /// a catch-up programme's channel
+    private func channelOf(_ c: Item) -> Item {
+        guard let uid = c.catchUp?.channelUid else { return c }
+        return model.item(uid) ?? c
     }
 
     @ViewBuilder private var list: some View {
@@ -71,11 +93,20 @@ struct LiveView: View {
             List(items, id: \.uid) { it in
                 Button { player.play(it, channels: items) } label: { ChannelRow(item: it) }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        Button { guideChannel = it } label: { Label("TV guide", systemImage: "list.bullet.rectangle") }
+                        Button { model.toggleFav(it) } label: {
+                            Label(model.isFav(it.uid) ? "Remove from favorites" : "Add to favorites", systemImage: "star")
+                        }
+                    }
                     .swipeActions {
                         Button { model.toggleFav(it) } label: {
                             Label(model.isFav(it.uid) ? "Unfavorite" : "Favorite", systemImage: "star")
                         }
                         .tint(Theme.accent)
+                    }
+                    .swipeActions(edge: .leading) {
+                        Button { guideChannel = it } label: { Label("Guide", systemImage: "list.bullet.rectangle") }
                     }
             }
             .listStyle(.plain)

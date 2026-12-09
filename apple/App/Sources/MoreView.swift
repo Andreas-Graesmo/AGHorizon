@@ -17,13 +17,24 @@ struct MoreView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(p.name)
                             StatusText(state: model.status[p.id]).font(.caption).lineLimit(2)
+                            switch model.guideState[p.id] {
+                            case .ok?: Text("TV guide: \(model.guides[p.id]?.channelCount ?? 0) channels").font(.caption).foregroundStyle(.secondary)
+                            case .loading?: Text("TV guide: loading…").font(.caption).foregroundStyle(.secondary)
+                            case .failed(let m)?: Text("TV guide: \(m)").font(.caption).foregroundStyle(.orange).lineLimit(2)
+                            case nil: EmptyView()
+                            }
                         }
                     }
                 }
                 Button { adding = true } label: { Label("Add playlist", systemImage: "plus") }
             }
             Section {
-                Button("Reload all playlists") { Task { await model.loadAll(force: true) } }
+                Button("Reload all playlists") {
+                    Task {
+                        await model.loadAll(force: true)
+                        await model.loadGuides(force: true)
+                    }
+                }
                 Button("Clear Recently viewed", role: .destructive) { model.clearRecent() }
                     .disabled(model.recent.isEmpty)
             }

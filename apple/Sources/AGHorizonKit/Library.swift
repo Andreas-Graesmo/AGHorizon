@@ -4,6 +4,17 @@ import Foundation
 /// Tests give their own answers instead.
 public protocol Fetching: Sendable {
     func data(_ url: String, ua: String) async throws -> Data
+    /// a large download (a TV guide) into a file, which the caller removes
+    func file(_ url: String, ua: String, timeout: TimeInterval) async throws -> URL
+}
+
+public extension Fetching {
+    func file(_ url: String, ua: String, timeout: TimeInterval) async throws -> URL {
+        let d = try await data(url, ua: ua)
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent("download-\(UUID().uuidString)")
+        try d.write(to: f)
+        return f
+    }
 }
 
 public struct HTTPFetcher: Fetching {
@@ -24,6 +35,26 @@ public struct HTTPFetcher: Fetching {
                             ? "The provider refused the login (HTTP \(h.statusCode))" : "The provider answered HTTP \(h.statusCode)")
         }
         return data
+    }
+
+    public func file(_ url: String, ua: String, timeout: TimeInterval) async throws -> URL {
+        guard let u = URL(string: url), let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            throw LoadError("Invalid address")
+        }
+        var r = URLRequest(url: u, timeoutInterval: timeout)
+        if !ua.isEmpty { r.setValue(ua, forHTTPHeaderField: "User-Agent") }
+        let (tmp, resp): (URL, URLResponse)
+        do { (tmp, resp) = try await URLSession.shared.download(for: r) } catch {
+            throw LoadError("Guide download failed: \(error.localizedDescription)")
+        }
+        if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
+            try? FileManager.default.removeItem(at: tmp)
+            throw LoadError("Guide download failed (HTTP \(h.statusCode))")
+        }
+        // the system removes its file when this returns: keep it under another name
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent("guide-\(UUID().uuidString)")
+        try FileManager.default.moveItem(at: tmp, to: f)
+        return f
     }
 }
 
@@ -156,6 +187,40 @@ public actor Library {
         let z = (try? await json(Xtream.api(p), p))?["server_info"]?["timezone"]?.string ?? "UTC"
         zones[p.id] = z
         return z
+    }
+
+    // MARK: the TV guide
+
+    private var guides: [String: (at: Double, guide: Guide)] = [:]     // by link; at most 6, read again after 30 min
+    private var guideLoads: [String: Task<Guide, Error>] = [:]
+
+    /// the playlist's guide link: its own, else the one the M3U names, else Xtream's xmltv.php
+    public func guideURL(_ p: Playlist) async -> String {
+        if !p.epgUrl.isEmpty { return p.epgUrl }
+        if p.type == .xtream { return Xtream.guideLink(p) }
+        return (try? await load(p))?.epgUrl ?? ""
+    }
+
+    /// The playlist's XMLTV guide, from 3 hours ago to 36 hours ahead (epg.rs). Several screens asking at once
+    /// share one download.
+    public func guide(_ p: Playlist, force: Bool = false) async throws -> Guide {
+        let url = await guideURL(p)
+        guard !url.isEmpty else { throw LoadError("This playlist has no TV guide") }
+        let now = Date().timeIntervalSince1970 * 1000
+        if !force, let g = guides[url], now - g.at < 30 * 60_000 { return g.guide }
+        if let t = guideLoads[url] { return try await t.value }
+        let fetcher = self.fetcher, ua = p.ua
+        let t = Task.detached(priority: .utility) { () throws -> Guide in
+            let f = try await fetcher.file(url, ua: ua, timeout: 180)
+            defer { try? FileManager.default.removeItem(at: f) }
+            return try XMLTVParser.parse(file: f, from: now - 3 * 3_600_000, to: now + 36 * 3_600_000)
+        }
+        guideLoads[url] = t
+        defer { guideLoads[url] = nil }
+        let g = try await t.value
+        guides[url] = (now, g)
+        if guides.count > 6, let oldest = guides.min(by: { $0.value.at < $1.value.at })?.key { guides[oldest] = nil }
+        return g
     }
 
     /// a playlist was edited or removed: what was loaded from it goes
