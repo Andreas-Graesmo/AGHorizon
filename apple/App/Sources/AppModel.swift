@@ -258,6 +258,16 @@ final class AppModel: ObservableObject {
             }
         }
         items[mode] = all
+        loaded?(mode)
+    }
+
+    /// a section's lists arrived (New episodes looks at the series)
+    var loaded: ((Mode) -> Void)?
+
+    /// each playlist's movies or series, the playlists in their order (ui.js catalogues)
+    func catalogues(_ mode: Mode) -> [[Item]] {
+        let all = list(mode)
+        return playlists.map { p in all.filter { $0.pid == p.id } }.filter { !$0.isEmpty }
     }
 
     func list(_ mode: Mode) -> [Item] { items[mode] ?? [] }

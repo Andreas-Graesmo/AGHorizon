@@ -5,9 +5,11 @@ import SwiftUI
 struct DetailView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var discover: Discover
     var item: Item
 
     @State private var detail: Library.Detail?
+    @State private var tmdb: TMDBDetail?
     @State private var error: String?
     @State private var season = 0
 
@@ -43,6 +45,12 @@ struct DetailView: View {
             }
         }
         .task(id: item.uid) { await load() }
+        .task(id: item.uid) {
+            // the cast with photos, when the provider says which title on TMDB this is
+            guard !item.tmdb.isEmpty, discover.tmdb.available else { return }
+            tmdb = try? await discover.tmdb.title(tv: item.kind == .series, id: item.tmdb)
+        }
+        .onAppear { if item.kind == .series { discover.seen(item.uid) } }
     }
 
     private func load() async {
@@ -107,7 +115,9 @@ struct DetailView: View {
         let plot = info["plot"]?.string ?? info["description"]?.string ?? item.plot
         if !plot.isEmpty { Text(plot).font(.body) }
         let cast = info["cast"]?.string ?? info["actors"]?.string ?? item.cast
-        if !cast.isEmpty {
+        if let t = tmdb, !t.cast.isEmpty {
+            CastRow(cast: t.cast)
+        } else if !cast.isEmpty {
             Text("Cast: ").font(.subheadline.bold()) + Text(cast).font(.subheadline)
         }
         if let d = info["director"]?.string, !d.isEmpty {

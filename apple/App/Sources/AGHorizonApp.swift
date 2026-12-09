@@ -8,12 +8,14 @@ struct AGHorizonApp: App {
     @StateObject private var player: PlayerController
     @StateObject private var router = Router()
     @StateObject private var sync: SyncService
+    @StateObject private var discover: Discover
 
     init() {
         let m = AppModel()
         _model = StateObject(wrappedValue: m)
         _player = StateObject(wrappedValue: PlayerController(model: m))
         _sync = StateObject(wrappedValue: SyncService(model: m))
+        _discover = StateObject(wrappedValue: Discover(model: m))
     }
 
     var body: some Scene {
@@ -23,6 +25,7 @@ struct AGHorizonApp: App {
                 .environmentObject(player)
                 .environmentObject(router)
                 .environmentObject(sync)
+                .environmentObject(discover)
                 .tint(Theme.accent)
                 .preferredColorScheme(.dark)
         }
@@ -75,6 +78,7 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var router: Router
+    @EnvironmentObject private var discover: Discover
 
     var body: some View {
         TabView(selection: $router.tab) {
@@ -95,10 +99,30 @@ struct RootView: View {
             if !asked && model.profiles.count > 1 && model.profileDefault.isEmpty { asking = true }
             asked = true
         }
-        .onChange(of: model.profileId) { _ in player.stop() }
+        .onChange(of: model.profileId) { _ in
+            player.stop()
+            discover.loadProfile()
+        }
+        .overlay(alignment: .bottom) {
+            if let n = discover.notice {
+                Text(n)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.bottom, 64).padding(.horizontal)
+                    .onTapGesture { discover.notice = nil }
+                    .task(id: n) {
+                        try? await Task.sleep(nanoseconds: 5_000_000_000)
+                        if discover.notice == n { discover.notice = nil }
+                    }
+                    .transition(.opacity)
+            }
+        }
         .task {
+            async let t: Void = discover.refreshTrending()
             await model.loadAll(force: false)
             await model.loadGuides()
+            await t
         }
         .onReceive(player.$openRequest.compactMap { $0 }) { it in
             router.open(it, model: model)
@@ -111,5 +135,10 @@ extension View {
     /// the pages any list can open
     func destinations() -> some View {
         navigationDestination(for: Item.self) { DetailView(item: $0) }
+            .navigationDestination(for: Page.self) { page in
+                switch page {
+                case .topRated: TopRatedView()
+                }
+            }
     }
 }

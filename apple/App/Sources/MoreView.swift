@@ -30,6 +30,9 @@ struct MoreView: View {
                 Button { adding = true } label: { Label("Add playlist", systemImage: "plus") }
             }
             Section {
+                NavigationLink(value: Page.topRated) { Label("Top rated", systemImage: "star") }
+            }
+            Section {
                 NavigationLink { ProfilesView() } label: {
                     HStack {
                         ProfileAvatar(profile: model.currentProfile, size: 26)

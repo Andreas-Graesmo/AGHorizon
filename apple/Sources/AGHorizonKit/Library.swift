@@ -148,9 +148,10 @@ public actor Library {
     }
 
     /// a movie's or series' details: plot, cast, and a series' seasons
-    public func detail(_ it: Item, _ p: Playlist) async throws -> Detail {
+    /// fresh: asked again, not taken from what was kept (New episodes)
+    public func detail(_ it: Item, _ p: Playlist, fresh: Bool = false) async throws -> Detail {
         if let seasons = it.seasons { return Detail(info: .null, data: .null, seasons: seasons) }
-        if let d = details[it.uid] { return d }
+        if !fresh, let d = details[it.uid] { return d }
         guard it.xtream else { return Detail(info: .null, data: .null, seasons: [:]) }
         let d: Detail
         if it.kind == .movie {
