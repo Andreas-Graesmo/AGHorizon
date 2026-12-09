@@ -32,6 +32,11 @@ struct MoreView: View {
             Section {
                 NavigationLink(value: Page.topRated) { Label("Top rated", systemImage: "star") }
             }
+            Section("Settings") {
+                NavigationLink { LanguagesView() } label: { Label("Languages and subtitles", systemImage: "captions.bubble") }
+                NavigationLink { HiddenCategoriesView() } label: { Label("Hidden categories", systemImage: "eye.slash") }
+                NavigationLink { PlayerSettingsView() } label: { Label("Player", systemImage: "play.rectangle") }
+            }
             Section {
                 NavigationLink { ProfilesView() } label: {
                     HStack {

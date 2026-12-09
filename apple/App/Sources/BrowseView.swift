@@ -8,7 +8,7 @@ struct BrowseView: View {
     @State private var category = ""
     @State private var query = ""
 
-    private var all: [Item] { model.list(mode) }
+    private var all: [Item] { model.shown(mode) }
 
     private var shown: [Item] {
         let list = all.filter { (category.isEmpty || $0.group == category) && matches($0, query) }

@@ -9,7 +9,7 @@ struct LiveView: View {
     @State private var query = ""
     @State private var guideChannel: Item?
 
-    private var all: [Item] { model.list(.live) }
+    private var all: [Item] { model.shown(.live) }
 
     private var shown: [Item] {
         all.filter { it in

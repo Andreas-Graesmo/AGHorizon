@@ -266,7 +266,7 @@ final class AppModel: ObservableObject {
 
     /// each playlist's movies or series, the playlists in their order (ui.js catalogues)
     func catalogues(_ mode: Mode) -> [[Item]] {
-        let all = list(mode)
+        let all = shown(mode)
         return playlists.map { p in all.filter { $0.pid == p.id } }.filter { !$0.isEmpty }
     }
 

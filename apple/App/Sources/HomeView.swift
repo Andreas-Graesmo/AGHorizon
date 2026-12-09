@@ -37,7 +37,7 @@ struct HomeView: View {
     }
 
     private var recentlyAdded: [Item] {
-        Array((model.list(.movie) + model.list(.series)).filter { $0.added > 0 }.sorted { $0.added > $1.added }.prefix(20))
+        Array((model.shown(.movie) + model.shown(.series)).filter { $0.added > 0 }.sorted { $0.added > $1.added }.prefix(20))
     }
 
     @ViewBuilder private var newEpisodes: some View {

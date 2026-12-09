@@ -361,6 +361,8 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
 
     private(set) var item: PlayerItem
     var onEvent: (([String: Any]) -> Void)?
+    /// more in the subtitles menu, from the app around the player (the Swift app: OpenSubtitles)
+    var moreSubtitles: (() -> [UIMenuElement])?
     /// the page's player box, in the host's coordinates, and how the page shows it
     private var placed = CGRect.zero
     private var pageMode = Mode.docked
@@ -1052,7 +1054,15 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             a.subtitle = Self.about(t)
             return a
         }
-        return [UIMenu(title: "Subtitles", options: .displayInline, children: subs)]
+        var menus = [UIMenu(title: "Subtitles", options: .displayInline, children: subs)]
+        if let more = moreSubtitles?(), !more.isEmpty { menus.append(UIMenu(title: "", options: .displayInline, children: more)) }
+        return menus
+    }
+
+    /// a subtitle file (.srt) for what is playing, turned on (OpenSubtitles, or one saved with a download)
+    func addSubtitle(_ file: URL, select: Bool = true) {
+        picked = picked || select
+        engine.player.addPlaybackSlave(file, type: .subtitle, enforce: select)
     }
 
     /// a track's format under its name in the menu: "PGS (picture) · Forced", "Text", "E-AC-3 · 6 channels"

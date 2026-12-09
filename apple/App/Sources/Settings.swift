@@ -1,0 +1,243 @@
+import AGHorizonKit
+import SwiftUI
+
+/// The settings that are the web app's too, under its keys (per profile where it keeps them per profile): languages,
+/// what was picked in the player for a title, and the categories hidden. None of them is synced.
+extension AppModel {
+    // MARK: languages
+
+    /// the sound picked when a title has several (Settings › Languages): "" for the video's own default
+    var audioLang: String {
+        get { Languages.norm(store.get("tuner.audioLang")?.string ?? "") }
+        set { store.set("tuner.audioLang", .string(newValue)); objectWillChange.send() }
+    }
+
+    /// subtitles turned on by themselves in this language: "" for off
+    var subLang: String {
+        get { Languages.norm(store.get("tuner.subLang")?.string ?? "") }
+        set { store.set("tuner.subLang", .string(newValue)); objectWillChange.send() }
+    }
+
+    /// OpenSubtitles: the languages to look for (in order) and the account's name; the password is in the keychain
+    private var subCfg: [String: JSON] { store.get("tuner.subs")?.object ?? [:] }
+    private func setSubCfg(_ k: String, _ v: String) {
+        var c = subCfg
+        c[k] = .string(v)
+        c["password"] = nil   // never here: the keychain keeps it
+        store.set("tuner.subs", .object(c))
+        objectWillChange.send()
+    }
+
+    var subSearchLangs: String {
+        get { subCfg["langs"]?.string ?? "" }
+        set { setSubCfg("langs", newValue) }
+    }
+    var subSearchList: [String] {
+        subSearchLangs.split(whereSeparator: { " ,;".contains($0) }).map { Languages.norm(String($0)) }.filter { !$0.isEmpty }
+    }
+    var osUser: String {
+        get { subCfg["username"]?.string ?? "" }
+        set { setSubCfg("username", newValue.trimmingCharacters(in: .whitespaces)) }
+    }
+    var osPassword: String {
+        get { store.secret("opensubtitles-password") ?? "" }
+        set { store.setSecret("opensubtitles-password", newValue.isEmpty ? nil : newValue); objectWillChange.send() }
+    }
+
+    /// what was picked in the player for a series, movie or channel (audio.js audKey, subtitles.js subPickKey)
+    private static func pickKey(_ it: Item) -> String { it.kind == .episode && !it.seriesUid.isEmpty ? it.seriesUid : it.uid }
+
+    func picked(_ it: Item, audio: Bool) -> String {
+        store.get(audio ? "tuner.audioPick" : "tuner.subPick")?[Self.pickKey(it)]?.string ?? ""
+    }
+
+    func remember(_ it: Item, audio: Bool, lang: String) {
+        let k = audio ? "tuner.audioPick" : "tuner.subPick"
+        var m = store.get(k)?.object ?? [:]
+        m[Self.pickKey(it)] = .string(lang == "off" ? "off" : (Languages.norm(lang).isEmpty ? lang : Languages.norm(lang)))
+        if m.count > 400 { for x in m.keys.sorted().prefix(m.count - 400) { m[x] = nil } }
+        store.set(k, .object(m))
+    }
+
+    /// the sound to pick for this title
+    func audioFor(_ it: Item) -> String {
+        let p = picked(it, audio: true)
+        return p.isEmpty ? audioLang : p
+    }
+
+    /// the subtitles to turn on for this title: films and episodes only
+    func subsFor(_ it: Item) -> String {
+        guard it.isVod else { return "" }
+        let p = picked(it, audio: false)
+        return p == "off" ? "" : p.isEmpty ? subLang : p
+    }
+
+    // MARK: hidden categories
+
+    /// "pid:mode" -> the categories hidden there: what's in them is left out everywhere
+    var hiddenCats: [String: Set<String>] {
+        (store.get("tuner.hiddenCats")?.object ?? [:]).mapValues { Set(($0.array ?? []).compactMap(\.string)) }
+    }
+
+    func setHidden(_ pid: String, _ mode: Mode, _ groups: Set<String>) {
+        var all = store.get("tuner.hiddenCats")?.object ?? [:]
+        all["\(pid):\(mode.rawValue)"] = groups.isEmpty ? nil : .array(groups.sorted().map(JSON.string))
+        store.set("tuner.hiddenCats", .object(all))
+        objectWillChange.send()
+    }
+
+    /// a section's items without the hidden categories
+    func shown(_ mode: Mode) -> [Item] {
+        let h = hiddenCats
+        let all = list(mode)
+        guard !h.isEmpty else { return all }
+        return all.filter { it in !(h["\(it.pid):\(mode.rawValue)"]?.contains(it.group) ?? false) }
+    }
+}
+
+/// More › Languages and subtitles
+struct LanguagesView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var checking = false
+    @State private var account = ""
+
+    var body: some View {
+        Form {
+            Section {
+                languagePicker("Preferred audio language", off: "The video’s own default", value: Binding(get: { model.audioLang }, set: { model.audioLang = $0 }))
+            } footer: {
+                Text("When a movie, episode or channel has several audio tracks, this language is picked. What you pick in the player is remembered for that series, movie or channel.")
+            }
+            Section {
+                languagePicker("Turn on subtitles automatically", off: "Off", value: Binding(get: { model.subLang }, set: { model.subLang = $0 }))
+            } footer: {
+                Text("When a movie or episode has subtitles in this language, they go on by themselves. What you pick in the player is remembered for that series or movie.")
+            }
+            Section {
+                TextField("Languages, e.g. no, en", text: Binding(get: { model.subSearchLangs }, set: { model.subSearchLangs = $0 }))
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                TextField("Username", text: Binding(get: { model.osUser }, set: { model.osUser = $0 }))
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username)
+                SecureField("Password", text: Binding(get: { model.osPassword }, set: { model.osPassword = $0 }))
+                    .textContentType(.password)
+                Button(checking ? "Logging in…" : "Check the account") { Task { await check() } }
+                    .disabled(checking || model.osUser.isEmpty || model.osPassword.isEmpty)
+                if !account.isEmpty { Text(account).font(.footnote).foregroundStyle(.secondary) }
+            } header: {
+                Text("OpenSubtitles")
+            } footer: {
+                Text(PlayerController.openSubtitles.available
+                     ? "Subtitles from opensubtitles.com in the player’s subtitles menu, in these languages. A free account there gives 5 downloads a day. The password stays on this device."
+                     : "OpenSubtitles isn’t available in this build of the app.")
+            }
+        }
+        .navigationTitle("Languages and subtitles")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func languagePicker(_ title: String, off: String, value: Binding<String>) -> some View {
+        Picker(title, selection: value) {
+            Text(off).tag("")
+            ForEach(Languages.choices.sorted { Languages.name($0) < Languages.name($1) }, id: \.self) { Text(Languages.name($0)).tag($0) }
+        }
+    }
+
+    private func check() async {
+        checking = true
+        defer { checking = false }
+        do {
+            let r = try await PlayerController.openSubtitles.login(user: model.osUser, pass: model.osPassword)
+            account = r.remaining.map { "Logged in · \($0) downloads left today" } ?? "Logged in"
+        } catch {
+            account = error.localizedDescription
+        }
+    }
+}
+
+/// More › Hidden categories: per playlist and section; what's in them is left out of the lists, search and Home
+struct HiddenCategoriesView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        List {
+            if model.playlists.isEmpty { Text("No playlists").foregroundStyle(.secondary) }
+            ForEach(model.playlists) { p in
+                Section(p.name) {
+                    ForEach(Mode.allCases, id: \.self) { m in
+                        let groups = categories(model.list(m).filter { $0.pid == p.id })
+                        if !groups.isEmpty {
+                            NavigationLink {
+                                CategoryToggles(pid: p.id, mode: m, groups: groups)
+                            } label: {
+                                HStack {
+                                    Text(m == .live ? "Live TV" : m == .movie ? "Movies" : "Series")
+                                    Spacer()
+                                    let n = model.hiddenCats["\(p.id):\(m.rawValue)"]?.count ?? 0
+                                    Text(n == 0 ? "All shown" : "\(n) hidden").foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Hidden categories")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct CategoryToggles: View {
+    @EnvironmentObject private var model: AppModel
+    var pid: String
+    var mode: Mode
+    var groups: [String]
+
+    var body: some View {
+        let hidden = model.hiddenCats["\(pid):\(mode.rawValue)"] ?? []
+        List {
+            Section {
+                Button("Show all") { model.setHidden(pid, mode, []) }.disabled(hidden.isEmpty)
+                Button("Hide all") { model.setHidden(pid, mode, Set(groups)) }
+            }
+            Section {
+                ForEach(groups, id: \.self) { g in
+                    Toggle(g.isEmpty ? "No category" : g, isOn: Binding(
+                        get: { !hidden.contains(g) },
+                        set: { on in
+                            var h = model.hiddenCats["\(pid):\(mode.rawValue)"] ?? []
+                            if on { h.remove(g) } else { h.insert(g) }
+                            model.setHidden(pid, mode, h)
+                        }))
+                }
+            } footer: {
+                Text("Turned off: left out of the lists, search, Home and Football.")
+            }
+        }
+        .navigationTitle(mode == .live ? "Live TV" : mode == .movie ? "Movies" : "Series")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// More › Player
+struct PlayerSettingsView: View {
+    @AppStorage("agh.softwareDecoding") private var software = false
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Decoding", selection: $software) {
+                    Text("The phone's chip").tag(false)
+                    Text("VLC's own").tag(true)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } header: {
+                Text("Decoding")
+            } footer: {
+                Text("The phone's chip is faster and easier on the battery. VLC's own decoder is a way round pictures the chip gets wrong. Also in the player's ••• menu.")
+            }
+        }
+        .navigationTitle("Player")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
