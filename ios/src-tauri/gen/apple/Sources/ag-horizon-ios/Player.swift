@@ -174,7 +174,7 @@ final class VideoDrawable: NSObject, VLCDrawable, VLCPictureInPictureDrawable, V
 
     // Picture in Picture's own buttons
     func play() { onMain { self.engine?.play() } }
-    func pause() { onMain { self.engine?.pause() } }
+    func pause() { onMain { self.engine?.pausedByPip = Date(); self.engine?.note("PiP asked to pause"); self.engine?.pause() } }
     private func onMain(_ f: @escaping () -> Void) { if Thread.isMainThread { f() } else { DispatchQueue.main.async(execute: f) } }
     func seek(by offset: Int64, completion: (() -> Void)!) {
         DispatchQueue.main.async {
@@ -182,7 +182,13 @@ final class VideoDrawable: NSObject, VLCDrawable, VLCPictureInPictureDrawable, V
             completion?()
         }
     }
-    func mediaLength() -> Int64 { Int64((engine?.duration ?? 0) * 1000) }
+    /// live TV: a minute past where it is, as a length; with none, Picture in Picture takes it for endless live and
+    /// shows a stop button instead of pause (the engine renews it while Picture in Picture is on)
+    func mediaLength() -> Int64 {
+        guard let engine else { return 0 }
+        if engine.live { return Int64(engine.position * 1000) + 60_000 }
+        return Int64(engine.duration * 1000)
+    }
     func mediaTime() -> Int64 { Int64((engine?.position ?? 0) * 1000) }
     func isMediaSeekable() -> Bool { !(engine?.live ?? true) && (engine?.player.isSeekable ?? false) }
     func isMediaPlaying() -> Bool { engine?.playing ?? false }
@@ -193,6 +199,9 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
     let drawable = VideoDrawable()
     private(set) var pip: VLCPictureInPictureWindowControlling?
     private(set) var inPip = false
+    /// when Picture in Picture's own button last paused: going back to the app pauses too, and that is undone
+    var pausedByPip = Date.distantPast
+    private var pipClock: Timer?
     var onPip: ((_ available: Bool, _ active: Bool) -> Void)?
     var onState: (() -> Void)?
     /// Playing or paused as last asked, then as VLC says: VLC's own isPlaying follows a moment later, and Picture in
@@ -379,6 +388,21 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
                 }
                 self.note(started ? "PiP: started" : "PiP: ended")
                 self.inPip = started
+                self.pipClock?.invalidate()
+                self.pipClock = nil
+                if started, self.live {
+                    // live TV's length moves on with it (mediaLength), so pause stays a pause button
+                    self.pipClock = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+                        self?.pip?.invalidatePlaybackState()
+                    }
+                }
+                // back to the app (not closed: then the app is still in the background) right after Picture in
+                // Picture paused: that pause came with going back, so play on
+                if !started, UIApplication.shared.applicationState != .background,
+                   Date().timeIntervalSince(self.pausedByPip) < 2, !self.playing {
+                    self.note("PiP: back in the app, playing on")
+                    self.play()
+                }
                 self.onPip?(true, started)
             }
         }
@@ -457,6 +481,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     private var fullScreen: FullScreenController?
     private var wasPortrait = true
     private var fullByTurning = false
+    private weak var keyBefore: UIWindow?
     private var sizeConstraints: [NSLayoutConstraint] = []
 
     init(item: PlayerItem) {
@@ -789,6 +814,12 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         for v in [backButton, forwardButton, slider, timeLabel, leftLabel] as [UIView] { v.isHidden = mini || item.live }
         liveBadge.isHidden = mini || !item.live
         miniBar.isHidden = !mini
+        // small in the corner: rounded and lifted off the page, like Picture in Picture's window
+        layer.cornerRadius = mini ? 12 : 0
+        layer.cornerCurve = .continuous
+        layer.masksToBounds = mini
+        layer.borderWidth = mini ? 1 : 0
+        layer.borderColor = UIColor.white.withAlphaComponent(0.12).cgColor
         nextButton.isHidden = nextButton.isHidden || mini
         spinner.style = mini ? .medium : .large
     }
@@ -824,6 +855,11 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         frame = vc.view.bounds
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         isHidden = false
+        // in a window of its own (the Swift app): that window decides how the phone may turn while full screen
+        if let w = top.view.window, !w.isKeyWindow {
+            keyBefore = w.windowScene?.keyWindow
+            w.makeKey()
+        }
         top.present(vc, animated: false)
         if let scene = top.view.window?.windowScene {
             wasPortrait = scene.interfaceOrientation.isPortrait
@@ -850,6 +886,8 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         vc.dismiss(animated: false) {
             if back { scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in } }
         }
+        keyBefore?.makeKey()
+        keyBefore = nil
         showControls()
     }
 

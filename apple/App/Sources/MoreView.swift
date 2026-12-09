@@ -218,20 +218,21 @@ struct SearchView: View {
             Rail(title: "Channels", count: found.live.count) {
                 ForEach(found.live, id: \.uid) { it in
                     Button { player.play(it, channels: found.live) } label: { LiveCell(item: it) }.buttonStyle(.plain).frame(width: 116)
+                        .cardMenu(it.uid, channels: found.live)
                 }
             }
         }
         if !found.series.isEmpty {
             Rail(title: "Series", count: found.series.count) {
                 ForEach(found.series, id: \.uid) { it in
-                    NavigationLink(value: it) { PosterCell(item: it) }.buttonStyle(.plain).frame(width: 134)
+                    NavigationLink(value: it) { PosterCell(item: it) }.buttonStyle(.plain).frame(width: 134).cardMenu(it.uid)
                 }
             }
         }
         if !found.movies.isEmpty {
             Rail(title: "Movies", count: found.movies.count) {
                 ForEach(found.movies, id: \.uid) { it in
-                    NavigationLink(value: it) { PosterCell(item: it) }.buttonStyle(.plain).frame(width: 134)
+                    NavigationLink(value: it) { PosterCell(item: it) }.buttonStyle(.plain).frame(width: 134).cardMenu(it.uid)
                 }
             }
         }
@@ -270,6 +271,7 @@ func dayClock(_ ms: Double) -> String {
 /// Favorites and Recently viewed: channels as cards in a column, series and movies as posters
 struct SnapSections: View {
     var snaps: [JSON]
+    var history = false
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3)
 
     var body: some View {
@@ -280,7 +282,7 @@ struct SnapSections: View {
             if !live.isEmpty {
                 RailHead(title: "Live TV", count: live.count).padding(.horizontal, -24).padding(.top, 18).padding(.bottom, 12)
                 VStack(spacing: 8) {
-                    ForEach(Array(live.enumerated()), id: \.offset) { _, s in SnapCell(snap: s) }
+                    ForEach(Array(live.enumerated()), id: \.offset) { _, s in SnapCell(snap: s, history: history) }
                 }
             }
             if !series.isEmpty { grid("Series", series) }
@@ -293,7 +295,7 @@ struct SnapSections: View {
         VStack(alignment: .leading, spacing: 0) {
             RailHead(title: title, count: list.count).padding(.horizontal, -24).padding(.top, 22).padding(.bottom, 12)
             LazyVGrid(columns: columns, spacing: 16) {
-                ForEach(Array(list.enumerated()), id: \.offset) { _, s in SnapCell(snap: s) }
+                ForEach(Array(list.enumerated()), id: \.offset) { _, s in SnapCell(snap: s, history: history) }
             }
         }
     }
@@ -341,7 +343,7 @@ struct RecentPage: View {
                 if model.recent.isEmpty {
                     EmptyNote(title: "Nothing here yet", text: "What you watch shows up here, newest first.", icon: "clock")
                 } else {
-                    SnapSections(snaps: model.recent)
+                    SnapSections(snaps: model.recent, history: true)
                 }
             }
             .padding(.bottom, 40)

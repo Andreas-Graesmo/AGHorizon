@@ -485,23 +485,13 @@ struct PlaylistSwitcher: View {
     private var current: Playlist? { model.playlists.first { $0.id == active } ?? (model.playlists.count == 1 ? model.playlists[0] : nil) }
 
     var body: some View {
-        Menu {
-            if model.playlists.count > 1 {
-                Button { active = "" } label: { pick("All playlists", on: active.isEmpty || current == nil) }
-            }
-            ForEach(model.playlists) { p in
-                Button { active = p.id } label: { pick(p.name, on: current?.id == p.id && !active.isEmpty || model.playlists.count == 1) }
-            }
-            Divider()
-            Button { router.go(.playlists) } label: { Label("Manage playlists", systemImage: "list.bullet") }
+        Button {
+            withAnimation(.easeOut(duration: 0.15)) { router.switcherOpen = true }
         } label: {
             label
         }
-    }
-
-    private func pick(_ name: String, on: Bool) -> some View {
-        if on { return AnyView(Label(name, systemImage: "checkmark")) }
-        return AnyView(Text(name))
+        .buttonStyle(.plain)
+        .accessibilityLabel("Switch playlist")
     }
 
     private var label: some View {

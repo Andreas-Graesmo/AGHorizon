@@ -96,7 +96,7 @@ struct LiveView: View {
                         Button { player.play(it, channels: items) } label: { LiveCell(item: it) }
                             .buttonStyle(.plain)
                             .contextMenu {
-                                Button { player.play(it, channels: items) } label: { Label("Play", systemImage: "play") }
+                                Button { player.play(it, channels: items) } label: { Label("Watch", systemImage: "play.fill") }
                                 Button { guideChannel = it } label: { Label("TV guide", systemImage: "list.bullet.rectangle") }
                                 Button { model.toggleFav(it) } label: {
                                     Label(model.isFav(it.uid) ? "Remove from favorites" : "Add to favorites",

@@ -255,7 +255,7 @@ struct TopRatedView: View {
                     genreChips
                     LazyVGrid(columns: columns, spacing: 16) {
                         ForEach(Array(hits.enumerated()), id: \.element.it.uid) { i, h in
-                            NavigationLink(value: h.it) { card(h, rank: i + 1) }.buttonStyle(.plain)
+                            NavigationLink(value: h.it) { card(h, rank: i + 1) }.buttonStyle(.plain).cardMenu(h.it.uid)
                         }
                     }
                     footer

@@ -76,9 +76,9 @@ struct HomeView: View {
         newEpisodes
         ForEach(recentOrder, id: \.self) { k in
             switch k {
-            case "live": snapRail("Recently watched live TV", recent("live"), sub: nil)
-            case "series": snapRail("Recently watched series", recent("series"), sub: nil)
-            default: snapRail("Recently watched movies", recent("movie"), sub: nil)
+            case "live": snapRail("Recently watched live TV", recent("live"), sub: nil, history: true)
+            case "series": snapRail("Recently watched series", recent("series"), sub: nil, history: true)
+            default: snapRail("Recently watched movies", recent("movie"), sub: nil, history: true)
             }
         }
         if discover.trending.count >= 5 {
@@ -173,16 +173,17 @@ struct HomeView: View {
             Rail(title: title, count: items.count) {
                 ForEach(items.prefix(20), id: \.uid) { it in
                     NavigationLink(value: it) { PosterCell(item: it) }.buttonStyle(.plain).frame(width: 134)
+                        .cardMenu(it.uid)
                 }
             }
         }
     }
 
-    @ViewBuilder private func snapRail(_ title: String, _ snaps: [JSON], sub: ((JSON) -> String)?) -> some View {
+    @ViewBuilder private func snapRail(_ title: String, _ snaps: [JSON], sub: ((JSON) -> String)?, history: Bool = false) -> some View {
         if !snaps.isEmpty {
             Rail(title: title, count: snaps.count) {
                 ForEach(Array(snaps.prefix(20).enumerated()), id: \.offset) { _, s in
-                    SnapCell(snap: s, sub: sub?(s) ?? "")
+                    SnapCell(snap: s, sub: sub?(s) ?? "", history: history)
                         .frame(width: (s["kind"]?.string ?? "live") == "live" ? 238 : 134)
                 }
             }
@@ -351,6 +352,8 @@ struct SnapCell: View {
     @EnvironmentObject private var router: Router
     var snap: JSON
     var sub = ""
+    /// a Recently watched row or Recently viewed: its menu can take it out
+    var history = false
 
     private var uid: String { snap["uid"]?.string ?? "" }
     private var kind: String { snap["kind"]?.string ?? "live" }
@@ -374,14 +377,7 @@ struct SnapCell: View {
             }
         }
         .buttonStyle(.plain)
-        .contextMenu {
-            if model.isFav(uid), let it = model.item(uid) {
-                Button { model.toggleFav(it) } label: { Label("Remove from favorites", systemImage: "heart.slash") }
-            }
-            if model.recent.contains(where: { $0["uid"]?.string == uid }) {
-                Button { model.removeRecent(uid) } label: { Label("Remove from Recently viewed", systemImage: "clock.badge.xmark") }
-            }
-        }
+        .cardMenu(uid, history: history)
     }
 
     private func open() {

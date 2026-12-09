@@ -98,12 +98,7 @@ struct BrowseView: View {
                     LazyVGrid(columns: columns, spacing: 16) {
                         ForEach(items, id: \.uid) { it in
                             NavigationLink(value: it) { PosterCell(item: it) }.buttonStyle(.plain)
-                                .contextMenu {
-                                    Button { model.toggleFav(it) } label: {
-                                        Label(model.isFav(it.uid) ? "Remove from favorites" : "Add to favorites",
-                                              systemImage: model.isFav(it.uid) ? "heart.slash" : "heart")
-                                    }
-                                }
+                                .cardMenu(it.uid)
                         }
                     }
                     .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 28)

@@ -59,6 +59,8 @@ final class Router: ObservableObject {
     @Published var settingsPane = SettingsPane.playback
     /// the More sheet is up
     @Published var moreOpen = false
+    /// the playlist switcher (My playlists) is up
+    @Published var switcherOpen = false
 
     /// a tab bar button: More opens its sheet (the bar stays on the page you are on); the tab you are on goes back to
     /// its first page
@@ -126,6 +128,7 @@ struct RootView: View {
                 ForEach(AppTab.allCases, id: \.self) { t in
                     if visited.contains(t) {
                         tab(t)
+                            .environment(\.activeTab, router.tab == t)
                             .opacity(router.tab == t ? 1 : 0)
                             .allowsHitTesting(router.tab == t)
                             .accessibilityHidden(router.tab != t)
@@ -136,6 +139,11 @@ struct RootView: View {
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .onReceive(router.$tab) { visited.insert($0) }
+        .onChange(of: router.moreOpen) { player.covered = $0 || router.switcherOpen }
+        .onChange(of: router.switcherOpen) { player.covered = $0 || router.moreOpen }
+        .overlay {
+            if router.switcherOpen { SwitcherPopup().transition(.opacity) }
+        }
         .background(WindowReader { player.attach(to: $0) })
         .sheet(isPresented: $asking) { WhoIsWatching() }
         .onAppear {
