@@ -4,17 +4,23 @@ import SwiftUI
 
 @main
 struct AGHorizonApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model: AppModel
     @StateObject private var player: PlayerController
     @StateObject private var router = Router()
     @StateObject private var sync: SyncService
     @StateObject private var discover: Discover
     @StateObject private var reminders: Reminders
+    @StateObject private var downloads: Downloads
 
     init() {
         let m = AppModel()
         _model = StateObject(wrappedValue: m)
-        _player = StateObject(wrappedValue: PlayerController(model: m))
+        let d = Downloads()
+        let pc = PlayerController(model: m)
+        pc.downloads = d
+        _player = StateObject(wrappedValue: pc)
+        _downloads = StateObject(wrappedValue: d)
         _sync = StateObject(wrappedValue: SyncService(model: m))
         _discover = StateObject(wrappedValue: Discover(model: m))
         _reminders = StateObject(wrappedValue: Reminders(model: m))
@@ -29,6 +35,7 @@ struct AGHorizonApp: App {
                 .environmentObject(sync)
                 .environmentObject(discover)
                 .environmentObject(reminders)
+                .environmentObject(downloads)
                 .tint(Theme.accent)
                 .preferredColorScheme(.dark)
         }

@@ -6,7 +6,13 @@ struct DetailView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var discover: Discover
+    @EnvironmentObject private var downloads: Downloads
     var item: Item
+
+    private func downloadSeason(_ eps: [Item]) {
+        guard let p = model.playlist(item.pid) else { return }
+        for e in eps { downloads.add(e, playlist: p, series: item) }
+    }
 
     @State private var detail: Library.Detail?
     @State private var tmdb: TMDBDetail?
@@ -38,6 +44,9 @@ struct DetailView: View {
         .navigationTitle(item.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if item.kind == .movie { DownloadButton(item: item) }
+            }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button { model.toggleFav(item) } label: {
                     Image(systemName: model.isFav(item.uid) ? "star.fill" : "star")
@@ -145,6 +154,12 @@ struct DetailView: View {
                     EpisodeRow(episode: ep)
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    if Downloads.canDownload(ep) {
+                        Button { downloadSeason(list.filter { $0.uid == ep.uid }) } label: { Label("Download episode", systemImage: "arrow.down.circle") }
+                        Button { downloadSeason(list) } label: { Label("Download the season", systemImage: "square.and.arrow.down.on.square") }
+                    }
+                }
             }
         } else if detail != nil {
             Text("No episodes").foregroundStyle(.secondary)
@@ -174,6 +189,7 @@ struct EpisodeRow: View {
                 if !episode.plot.isEmpty { Text(episode.plot).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
             }
             Spacer(minLength: 0)
+            DownloadMark(uid: episode.uid)
             if model.progress(episode.uid)?.watched == true {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent)
             }
