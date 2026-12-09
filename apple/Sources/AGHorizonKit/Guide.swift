@@ -329,7 +329,7 @@ enum Bytes {
     static func string<C: Collection>(_ b: C) -> String where C.Element == UInt8 { String(decoding: b, as: UTF8.self) }
 
     /// name="value" or name='value' in a tag's attributes, the name on a word boundary; no line breaks in the value
-    static func attribute(_ b: Slice<Slice<UnsafeBufferPointer<UInt8>>>, _ name: String) -> String? {
+    static func attribute(_ b: Slice<UnsafeBufferPointer<UInt8>>, _ name: String) -> String? {
         let n = Array(name.utf8)
         var i = b.startIndex
         while let s = index(of: n, in: b, from: i) {
@@ -352,7 +352,7 @@ enum Bytes {
     }
 
     /// the text inside the first <name …>…</name> in a body
-    static func element(_ b: Slice<Slice<UnsafeBufferPointer<UInt8>>>, _ open: [UInt8], _ close: [UInt8]) -> String? {
+    static func element(_ b: Slice<UnsafeBufferPointer<UInt8>>, _ open: [UInt8], _ close: [UInt8]) -> String? {
         var i = b.startIndex
         while let s = index(of: open, in: b, from: i) {
             i = s + 1
