@@ -109,6 +109,10 @@ final class Look: ObservableObject {
         accentInk = Color(hex: a.ink)
         Theme.setUpUIKit()
         version += 1
+        // the status bar: dark text on the light palettes (the player's window, on top, decides it)
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for w in scene.windows { w.rootViewController?.setNeedsStatusBarAppearanceUpdate() }
+        }
     }
 
     /// a time of day as Settings › Appearance has it: 15:00 or 3:00 PM
