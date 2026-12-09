@@ -10,6 +10,7 @@ func clock(_ ms: Double) -> String {
 struct ChannelGuideView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var reminders: Reminders
     @Environment(\.dismiss) private var dismiss
     var channel: Item
 
@@ -52,7 +53,10 @@ struct ChannelGuideView: View {
         let live = p.start <= now && now < p.end
         let past = p.end <= now
         let archived = Xtream.canCatchUp(channel, p, now: now)
+        let coming = p.start > now
+        let reminded = reminders.has(Reminders.key(channel.uid, p.start))
         Button {
+            if coming { reminders.toggle(reminders.programme(channel, p)); return }
             Task {
                 if live {
                     player.play(channel, channels: model.list(.live))
@@ -74,10 +78,11 @@ struct ChannelGuideView: View {
                 }
                 Spacer(minLength: 0)
                 if archived { Image(systemName: "arrow.counterclockwise.circle").foregroundStyle(Theme.accent) }
+                if coming { Image(systemName: reminded ? "bell.fill" : "bell").foregroundStyle(reminded ? Theme.accent : Color.secondary) }
             }
         }
         .buttonStyle(.plain)
-        .disabled(!live && !archived)
+        .disabled(!live && !archived && !coming)
     }
 }
 
@@ -86,6 +91,7 @@ struct ChannelGuideView: View {
 struct GuideGridView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var reminders: Reminders
     @Environment(\.dismiss) private var dismiss
     var channels: [Item]
 
@@ -161,7 +167,10 @@ struct GuideGridView: View {
     private func block(_ ch: Item, _ p: Programme, now: Double) -> some View {
         let live = p.start <= now && now < p.end
         let archived = Xtream.canCatchUp(ch, p, now: now)
+        let coming = p.start > now
+        let reminded = reminders.has(Reminders.key(ch.uid, p.start))
         return Button {
+            if coming { reminders.toggle(reminders.programme(ch, p)); return }
             Task {
                 if live {
                     player.play(ch, channels: channels)
@@ -171,7 +180,10 @@ struct GuideGridView: View {
             }
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(p.title).font(.caption.weight(live ? .semibold : .regular)).lineLimit(1)
+                HStack(spacing: 3) {
+                    if reminded { Image(systemName: "bell.fill").font(.caption2).foregroundStyle(Theme.accent) }
+                    Text(p.title).font(.caption.weight(live ? .semibold : .regular)).lineLimit(1)
+                }
                 Text("\(clock(p.start))–\(clock(p.end))").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
             .padding(.horizontal, 6)
@@ -179,6 +191,6 @@ struct GuideGridView: View {
             .background(RoundedRectangle(cornerRadius: 6).fill(live ? Theme.accent.opacity(0.25) : Color.white.opacity(p.end <= now ? 0.04 : 0.09)))
         }
         .buttonStyle(.plain)
-        .disabled(!live && !archived)
+        .disabled(!live && !archived && !coming)
     }
 }

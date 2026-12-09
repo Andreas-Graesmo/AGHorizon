@@ -9,6 +9,7 @@ struct AGHorizonApp: App {
     @StateObject private var router = Router()
     @StateObject private var sync: SyncService
     @StateObject private var discover: Discover
+    @StateObject private var reminders: Reminders
 
     init() {
         let m = AppModel()
@@ -16,6 +17,7 @@ struct AGHorizonApp: App {
         _player = StateObject(wrappedValue: PlayerController(model: m))
         _sync = StateObject(wrappedValue: SyncService(model: m))
         _discover = StateObject(wrappedValue: Discover(model: m))
+        _reminders = StateObject(wrappedValue: Reminders(model: m))
     }
 
     var body: some Scene {
@@ -26,6 +28,7 @@ struct AGHorizonApp: App {
                 .environmentObject(router)
                 .environmentObject(sync)
                 .environmentObject(discover)
+                .environmentObject(reminders)
                 .tint(Theme.accent)
                 .preferredColorScheme(.dark)
         }
@@ -79,6 +82,7 @@ struct RootView: View {
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var router: Router
     @EnvironmentObject private var discover: Discover
+    @EnvironmentObject private var reminders: Reminders
 
     var body: some View {
         TabView(selection: $router.tab) {
@@ -102,6 +106,15 @@ struct RootView: View {
         .onChange(of: model.profileId) { _ in
             player.stop()
             discover.loadProfile()
+            reminders.load()
+        }
+        .onReceive(reminders.$notice.compactMap { $0 }) { n in
+            discover.notice = n
+            reminders.notice = nil
+        }
+        .onAppear {
+            let (player, model) = (player, model)
+            reminders.watch = { it in player.play(it, channels: model.shown(.live)) }
         }
         .overlay(alignment: .bottom) {
             if let n = discover.notice {
