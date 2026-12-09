@@ -32,10 +32,168 @@ final class AppModel: ObservableObject {
         self.store = store
         library = Library(fileText: { p in try? String(contentsOf: AppModel.fileURL(p.id), encoding: .utf8) })
         playlists = store.playlists
+        favs = []
+        favdata = [:]
+        recent = []
+        progress = [:]
+        // this device starts as a set profile, when it has one (Settings › Profiles › Start as)
+        if let d = store.get("tuner.profileDefault")?.string, !d.isEmpty, profilesList().contains(where: { $0.id == d }) {
+            store.switchProfile(d)
+        }
+        profiles = profilesList()
+        loadProfileState()
+    }
+
+    /// what one profile has: read again when switching
+    private func loadProfileState() {
         favs = (store.get("tuner.favs")?.array ?? []).compactMap(\.string)
         favdata = store.get("tuner.favdata")?.object ?? [:]
         recent = store.get("tuner.recent")?.array ?? []
         progress = store.get("tuner.progress")?.object ?? [:]
+    }
+
+    /// something sync carries changed here (sync.js SYNC_WATCH)
+    var changed: ((String) -> Void)?
+    private var applying = false
+
+    private func persist(_ k: String, _ v: JSON) {
+        store.set(k, v)
+        if !applying { changed?(k) }
+    }
+
+    // MARK: profiles (profiles.js)
+
+    struct Profile: Identifiable, Hashable {
+        var id: String
+        var name: String
+        var ts: Double
+    }
+
+    @Published private(set) var profiles: [Profile] = []
+    var profileId: String { store.profile }
+    var currentProfile: Profile { profiles.first { $0.id == profileId } ?? profiles[0] }
+
+    private func profilesList() -> [Profile] {
+        var list = (store.get("tuner.profiles")?.array ?? []).compactMap { j -> Profile? in
+            guard let id = j["id"]?.string, id.range(of: "^[a-z0-9]{1,16}$", options: .regularExpression) != nil,
+                  let name = j["name"]?.string, !name.isEmpty else { return nil }
+            return Profile(id: id, name: name, ts: j["ts"]?.number ?? 1)
+        }
+        if !list.contains(where: { $0.id == "main" }) { list.insert(Profile(id: "main", name: "Main", ts: 1), at: 0) }
+        return list
+    }
+
+    private func saveProfiles(_ list: [Profile]) {
+        profiles = list
+        persist("tuner.profiles", .array(list.map { ["id": .string($0.id), "name": .string($0.name), "ts": .number($0.ts)] }))
+    }
+
+    func switchProfile(_ id: String) {
+        guard id != profileId, profiles.contains(where: { $0.id == id }) else { return }
+        store.switchProfile(id)
+        loadProfileState()
+        objectWillChange.send()
+        changed?("profile")
+    }
+
+    func addProfile(_ name: String) {
+        let n = String(name.trimmingCharacters(in: .whitespaces).prefix(30))
+        guard !n.isEmpty else { return }
+        saveProfiles(profiles + [Profile(id: TextTools.randomId(), name: n, ts: Self.now)])
+    }
+
+    func renameProfile(_ id: String, _ name: String) {
+        let n = String(name.trimmingCharacters(in: .whitespaces).prefix(30))
+        guard !n.isEmpty else { return }
+        saveProfiles(profiles.map { $0.id == id ? Profile(id: id, name: n, ts: Self.now) : $0 })
+    }
+
+    func deleteProfile(_ id: String) {
+        guard id != "main" else { return }
+        if id == profileId { switchProfile("main") }
+        var gone = (store.get("tuner.profilesGone")?.array ?? []).filter { $0["id"]?.string != id }
+        gone.append(["id": .string(id), "ts": .number(Self.now)])
+        store.set("tuner.profilesGone", .array(gone))
+        store.forgetProfile(id)
+        if store.get("tuner.profileDefault")?.string == id { store.set("tuner.profileDefault", "") }
+        saveProfiles(profiles.filter { $0.id != id })
+    }
+
+    var profileDefault: String {
+        get { store.get("tuner.profileDefault")?.string ?? "" }
+        set { store.set("tuner.profileDefault", .string(newValue)); objectWillChange.send() }
+    }
+
+    /// the list of profiles as sync records ("u|*|<id>")
+    func profileRecords() -> [String: SyncRecord] {
+        var recs: [String: SyncRecord] = [:]
+        for p in profiles where p.id != "main" || p.ts > 1 { recs["u|*|\(p.id)"] = SyncRecord(v: ["name": .string(p.name)], ts: p.ts) }
+        for g in store.get("tuner.profilesGone")?.array ?? [] {
+            if let id = g["id"]?.string { recs["u|*|\(id)"] = SyncRecord(deletedAt: g["ts"]?.number ?? 0) }
+        }
+        return recs
+    }
+
+    /// profiles added, renamed or removed on another device
+    func applyProfiles(_ db: SyncDB) {
+        var here = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0) })
+        var order = profiles.map(\.id)
+        var changedAny = false
+        for (k, r) in db.recs where k.hasPrefix("u|*|") {
+            let id = String(k.dropFirst(4))
+            guard id.range(of: "^[a-z0-9]{1,16}$", options: .regularExpression) != nil else { continue }
+            let mine = here[id]
+            if r.deleted {
+                if id != "main", let mine, mine.ts <= r.ts {
+                    here[id] = nil
+                    order.removeAll { $0 == id }
+                    store.forgetProfile(id)
+                    changedAny = true
+                }
+            } else if mine == nil || mine!.ts < r.ts {
+                if mine == nil { order.append(id) }
+                here[id] = Profile(id: id, name: String((r.v?["name"]?.string ?? "Profile").prefix(30)), ts: r.ts)
+                changedAny = true
+            }
+        }
+        guard changedAny else { return }
+        applying = true
+        saveProfiles(order.compactMap { here[$0] })
+        applying = false
+        if here[profileId] == nil { switchProfile("main") }
+    }
+
+    // MARK: sync's view of this profile
+
+    /// Recently viewed, where you stopped, favorites and the Football page's teams, as sync wants them
+    func syncLocal() -> SyncLocal {
+        var l = SyncLocal()
+        l.progress = progress
+        l.recent = recent
+        l.favs = favs
+        l.favdata = favdata
+        let at = store.get("tuner.fbTeamsAt")?.object ?? [:]
+        l.fbTeams = (store.get("tuner.fbTeams")?.array ?? []).compactMap(\.string).map { ["id": .string($0), "ts": at[$0] ?? 1] }
+        return l
+    }
+
+    /// what sync merged: put it in place, without counting it as a change here
+    func applySync(_ next: SyncLocal) {
+        applying = true
+        defer { applying = false }
+        let teams = next.fbTeams.compactMap { $0["id"]?.string }
+        if JSON.array(teams.map(JSON.string)) != store.get("tuner.fbTeams") ?? .array([]) {
+            persist("tuner.fbTeams", .array(teams.map(JSON.string)))
+            persist("tuner.fbTeamsAt", .object(Dictionary(next.fbTeams.compactMap { t in t["id"]?.string.map { ($0, t["ts"] ?? 1) } }, uniquingKeysWith: { $1 })))
+        }
+        if next.progress != progress { progress = next.progress; persist("tuner.progress", .object(progress)) }
+        if next.recent != recent { recent = next.recent; persist("tuner.recent", .array(recent)) }
+        if next.favs != favs || next.favdata != favdata {
+            favs = next.favs
+            favdata = next.favdata
+            persist("tuner.favs", .array(favs.map(JSON.string)))
+            persist("tuner.favdata", .object(favdata))
+        }
     }
 
     static var now: Double { (Date().timeIntervalSince1970 * 1000).rounded() }
@@ -63,6 +221,7 @@ final class AppModel: ObservableObject {
             playlists.append(p)
         }
         store.playlists = playlists
+        changed?("tuner.playlists")
         Task {
             await library.forget(p.id)
             await loadAll(force: false)
@@ -169,20 +328,40 @@ final class AppModel: ObservableObject {
             s["ts"] = .number(Self.now)
             favdata[it.uid] = .object(s)
         }
-        store.set("tuner.favs", .array(favs.map(JSON.string)))
-        store.set("tuner.favdata", .object(favdata))
+        persist("tuner.favs", .array(favs.map(JSON.string)))
+        persist("tuner.favdata", .object(favdata))
     }
 
     func pushRecent(_ it: Item) {
         var s = Self.snap(it)
         s["ts"] = .number(Self.now)
         recent = Array(([JSON.object(s)] + recent.filter { $0["uid"]?.string != it.uid }).prefix(60))
-        store.set("tuner.recent", .array(recent))
+        persist("tuner.recent", .array(recent))
     }
 
     func clearRecent() {
         recent = []
-        store.set("tuner.recent", .array([]))
+        persist("tuner.recent", .array([]))
+        changed?("cleared")
+    }
+
+    /// one thing out of Recently viewed; for a show, all of it (ui.js), and sync is told so its older episodes go too
+    func removeRecent(_ uid: String) {
+        guard let r = recent.first(where: { $0["uid"]?.string == uid }) else { return }
+        let kind = r["kind"]?.string ?? ""
+        let show = kind == "episode" || kind == "series" ? Self.showKey(r) : nil
+        recent = recent.filter { show != nil ? Self.showKey($0) != show : $0["uid"]?.string != uid }
+        persist("tuner.recent", .array(recent))
+        if let show {
+            var gone = store.get("tuner.recentGone")?.array ?? []
+            gone.append(["uid": .string(show), "ts": .number(Self.now)])
+            persist("tuner.recentGone", .array(Array(gone.suffix(50))))
+        }
+    }
+
+    static func showKey(_ r: JSON) -> String {
+        let s = r["seriesUid"]?.string ?? ""
+        return s.isEmpty ? r["uid"]?.string ?? "" : s
     }
 
     struct Progress {
@@ -218,7 +397,7 @@ final class AppModel: ObservableObject {
             let old = progress.keys.sorted { (progress[$0]?["ts"]?.number ?? 0) < (progress[$1]?["ts"]?.number ?? 0) }
             for k in old.prefix(progress.count - 500) { progress[k] = nil }
         }
-        store.set("tuner.progress", .object(progress))
+        persist("tuner.progress", .object(progress))
     }
 
     /// films and episodes started but not finished, newest first

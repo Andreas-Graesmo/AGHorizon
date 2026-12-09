@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// Playlists, and the rest that doesn't have a tab
 struct MoreView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var sync: SyncService
     @State private var adding = false
 
     var body: some View {
@@ -27,6 +28,23 @@ struct MoreView: View {
                     }
                 }
                 Button { adding = true } label: { Label("Add playlist", systemImage: "plus") }
+            }
+            Section {
+                NavigationLink { ProfilesView() } label: {
+                    HStack {
+                        ProfileAvatar(profile: model.currentProfile, size: 26)
+                        Text("Profiles")
+                        Spacer()
+                        Text(model.currentProfile.name).foregroundStyle(.secondary)
+                    }
+                }
+                NavigationLink { SyncView() } label: {
+                    HStack {
+                        Label("Sync", systemImage: "arrow.triangle.2.circlepath")
+                        Spacer()
+                        Text(sync.on ? "On" : "Off").foregroundStyle(.secondary)
+                    }
+                }
             }
             Section {
                 Button("Reload all playlists") {

@@ -112,6 +112,19 @@ public final class Store: @unchecked Sendable {
         scheduleSave()
     }
 
+    /// a secret in the keychain (the sync code)
+    public func secret(_ name: String) -> String? { secrets.get(name) }
+    public func setSecret(_ name: String, _ value: String?) { secrets.set(name, value) }
+
+    /// a removed profile's things go (profiles.js profileForget)
+    public func forgetProfile(_ id: String) {
+        guard id != "main" else { return }
+        lock.lock()
+        for k in Self.profileKeys { values["\(k)@\(id)"] = nil }
+        lock.unlock()
+        scheduleSave()
+    }
+
     public func switchProfile(_ id: String) {
         profile = id
         set("tuner.profile", .string(id))
