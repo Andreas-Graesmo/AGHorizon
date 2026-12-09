@@ -47,7 +47,7 @@ struct AGHorizonApp: App {
     }
 }
 
-enum AppTab: Hashable { case home, live, movies, series, more }
+enum AppTab: Hashable, CaseIterable { case home, live, movies, series, more }
 
 /// which tab is showing, and the pages opened in each
 @MainActor
@@ -59,6 +59,18 @@ final class Router: ObservableObject {
     @Published var settingsPane = SettingsPane.playback
     /// the More sheet is up
     @Published var moreOpen = false
+
+    /// a tab bar button: More opens its sheet (the bar stays on the page you are on); the tab you are on goes back to
+    /// its first page
+    func pick(_ t: AppTab) {
+        if t == .more {
+            withAnimation(.easeOut(duration: 0.18)) { moreOpen.toggle() }
+            return
+        }
+        if t == tab { paths[t] = NavigationPath() }
+        tab = t
+        moreOpen = false
+    }
 
     /// one of the pages behind More (or search, or a settings pane), in the More tab
     func go(_ p: MorePage, pane: SettingsPane? = nil) {
@@ -98,6 +110,7 @@ final class Router: ObservableObject {
 }
 
 struct RootView: View {
+    @State private var visited: Set<AppTab> = [.home]
     @State private var asking = false
     @State private var asked = false
     @EnvironmentObject private var model: AppModel
@@ -107,22 +120,22 @@ struct RootView: View {
     @EnvironmentObject private var reminders: Reminders
 
     var body: some View {
-        TabView(selection: Binding(get: { router.tab }, set: { t in
-            // More opens its sheet; the tab bar stays on the page you are on
-            if t == .more {
-                withAnimation(.easeOut(duration: 0.18)) { router.moreOpen.toggle() }
-            } else {
-                if t == router.tab { router.paths[t] = NavigationPath() }
-                router.tab = t
-                router.moreOpen = false
+        VStack(spacing: 0) {
+            // the tabs you have been to stay, so each keeps its place
+            ZStack {
+                ForEach(AppTab.allCases, id: \.self) { t in
+                    if visited.contains(t) {
+                        tab(t)
+                            .opacity(router.tab == t ? 1 : 0)
+                            .allowsHitTesting(router.tab == t)
+                            .accessibilityHidden(router.tab != t)
+                    }
+                }
             }
-        })) {
-            tab(.home, "Dashboard", "square.grid.2x2.fill") { HomeView() }
-            tab(.live, "Live TV", "antenna.radiowaves.left.and.right") { LiveView() }
-            tab(.series, "Series", "tv") { BrowseView(mode: .series) }
-            tab(.movies, "Movies", "film") { BrowseView(mode: .movie) }
-            tab(.more, "More", "ellipsis") { MoreRoot() }
+            AGTabBar()
         }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .onReceive(router.$tab) { visited.insert($0) }
         .background(WindowReader { player.attach(to: $0) })
         .sheet(isPresented: $asking) { WhoIsWatching() }
         .onAppear {
@@ -181,13 +194,19 @@ struct RootView: View {
 
 extension RootView {
     /// a tab: its pages in a navigation stack, the More sheet over them
-    func tab<V: View>(_ t: AppTab, _ title: String, _ icon: String, @ViewBuilder _ root: () -> V) -> some View {
-        NavigationStack(path: router.path(t)) { root().destinations() }
-            .overlay {
-                if router.moreOpen { MoreSheet() }
+    @ViewBuilder func tab(_ t: AppTab) -> some View {
+        NavigationStack(path: router.path(t)) {
+            switch t {
+            case .home: HomeView().destinations()
+            case .live: LiveView().destinations()
+            case .series: BrowseView(mode: .series).destinations()
+            case .movies: BrowseView(mode: .movie).destinations()
+            case .more: MoreRoot().destinations()
             }
-            .tabItem { Label(title, systemImage: icon) }
-            .tag(t)
+        }
+        .overlay {
+            if router.moreOpen { MoreSheet() }
+        }
     }
 }
 

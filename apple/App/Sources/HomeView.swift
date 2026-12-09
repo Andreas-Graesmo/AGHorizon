@@ -144,7 +144,14 @@ struct HomeView: View {
     }
 
     private var recentlyAdded: [Item] {
-        Array(model.shown(.movie).filter { $0.added > 0 }.sorted { $0.added > $1.added }.prefix(20))
+        // the newest first; the playlist's order among those added at the same time
+        let list: [Item] = model.shown(.movie)
+        let order = Dictionary(list.enumerated().map { ($0.element.uid, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        let sorted = list.sorted { a, b in
+            if a.added != b.added { return a.added > b.added }
+            return (order[a.uid] ?? 0) < (order[b.uid] ?? 0)
+        }
+        return Array(sorted.prefix(20))
     }
 
     @ViewBuilder private var newEpisodes: some View {

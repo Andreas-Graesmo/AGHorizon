@@ -110,6 +110,7 @@ jobs:
             xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/$s.png" >/dev/null 2>&1
             sips -s format jpeg -s formatOptions 55 -Z 900 "$RUNNER_TEMP/shots/$s.png" --out "$RUNNER_TEMP/shots/$s.jpg" >/dev/null
             base64 -i "$RUNNER_TEMP/shots/$s.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOT $s /"
+            echo
           done
       - uses: actions/upload-artifact@v4
         if: always()

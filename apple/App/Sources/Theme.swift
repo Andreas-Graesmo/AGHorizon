@@ -192,10 +192,10 @@ struct GridHead<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(title).font(.ag(14.5, .strong)).foregroundStyle(Theme.text).lineLimit(1)
+            Text(title).font(.ag(14.5, .strong)).foregroundStyle(Theme.text).lineLimit(1).layoutPriority(1)
             Text(count).font(.ag(12)).foregroundStyle(Theme.muted).lineLimit(1)
             Spacer(minLength: 4)
-            trailing
+            trailing.fixedSize()
         }
         .padding(.horizontal, 16)
         .frame(height: 46)
@@ -216,8 +216,7 @@ struct HeadMenuLabel: View {
             if chevron { Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)) }
         }
         .foregroundStyle(Theme.text)
-        .padding(.horizontal, 10).frame(height: 30)
-        .background(Theme.panel2.opacity(0.7), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 8).frame(height: 30)
     }
 }
 
@@ -281,25 +280,81 @@ extension View {
     }
 
     /// the top bar of the web app on a phone: the playlist switcher, search and the profile
-    func agChrome(_ title: String = "") -> some View {
-        modifier(Chrome(title: title))
+    func agChrome(back: Bool = false) -> some View {
+        modifier(Chrome(back: back))
     }
 }
 
+/// the web app's top bar (#topbar, 42 high, the colour of the chrome) instead of the system's navigation bar, which
+/// iOS 26 draws in glass: back (on a title's page), the playlist switcher, search and the profile
 struct Chrome: ViewModifier {
-    var title: String
+    var back: Bool
+    @Environment(\.dismiss) private var dismiss
 
     func body(content: Content) -> some View {
         content
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) { PlaylistSwitcher() }
-                ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    SearchButton()
-                    ProfileMenu()
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack(spacing: 2) {
+                    if back {
+                        Button { dismiss() } label: {
+                            Image(systemName: "arrow.left").font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(Theme.text).frame(width: 32, height: 30)
+                        }
+                        .accessibilityLabel("Back")
+                    }
+                    PlaylistSwitcher()
+                    Spacer(minLength: 8)
+                    SearchButton().frame(width: 32, height: 30)
+                    ProfileMenu().frame(width: 34, height: 30)
                 }
+                .padding(.leading, back ? 4 : 10).padding(.trailing, 6)
+                .frame(height: 42)
+                .background(Theme.nav.ignoresSafeArea(edges: .top))
             }
+            .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+/// with the navigation bar hidden, a swipe from the edge still goes back
+extension UINavigationController: UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+
+    public func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        viewControllers.count > 1
+    }
+}
+
+/// #nav on a phone: the tab bar (Dashboard, Live TV, Series, Movies, More), flat in the chrome's colour
+struct AGTabBar: View {
+    @EnvironmentObject private var router: Router
+
+    static let tabs: [(tab: AppTab, title: String, icon: String)] = [
+        (.home, "Dashboard", "square.grid.2x2.fill"), (.live, "Live TV", "antenna.radiowaves.left.and.right"),
+        (.series, "Series", "tv"), (.movies, "Movies", "film"), (.more, "More", "ellipsis"),
+    ]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Self.tabs, id: \.title) { t in
+                let on = router.tab == t.tab
+                Button { router.pick(t.tab) } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: t.icon).font(.system(size: 19, weight: .regular)).frame(height: 22)
+                        Text(t.title).font(.ag(10.5, .semibold)).kerning(0.1).lineLimit(1)
+                    }
+                    .foregroundStyle(on ? Theme.accent : Theme.muted)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .background(Theme.nav.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 }
 
@@ -538,7 +593,7 @@ struct CardImage: View {
                     AsyncImage(url: u) { phase in
                         if let image = phase.image {
                             if live {
-                                image.resizable().aspectRatio(contentMode: .fit).padding(14)
+                                image.resizable().aspectRatio(contentMode: .fit).padding(.horizontal, 14).padding(.vertical, 7)
                             } else {
                                 image.resizable().aspectRatio(contentMode: .fill)
                             }
