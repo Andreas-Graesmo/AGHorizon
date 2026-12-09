@@ -7,11 +7,13 @@ struct AGHorizonApp: App {
     @StateObject private var model: AppModel
     @StateObject private var player: PlayerController
     @StateObject private var router = Router()
+    @StateObject private var sync: SyncService
 
     init() {
         let m = AppModel()
         _model = StateObject(wrappedValue: m)
         _player = StateObject(wrappedValue: PlayerController(model: m))
+        _sync = StateObject(wrappedValue: SyncService(model: m))
     }
 
     var body: some Scene {
@@ -20,6 +22,7 @@ struct AGHorizonApp: App {
                 .environmentObject(model)
                 .environmentObject(player)
                 .environmentObject(router)
+                .environmentObject(sync)
                 .tint(Theme.accent)
                 .preferredColorScheme(.dark)
         }
@@ -67,6 +70,8 @@ final class Router: ObservableObject {
 }
 
 struct RootView: View {
+    @State private var asking = false
+    @State private var asked = false
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var router: Router
@@ -85,6 +90,12 @@ struct RootView: View {
                 .tabItem { Label("More", systemImage: "ellipsis.circle") }.tag(AppTab.more)
         }
         .background(WindowReader { player.attach(to: $0) })
+        .sheet(isPresented: $asking) { WhoIsWatching() }
+        .onAppear {
+            if !asked && model.profiles.count > 1 && model.profileDefault.isEmpty { asking = true }
+            asked = true
+        }
+        .onChange(of: model.profileId) { _ in player.stop() }
         .task {
             await model.loadAll(force: false)
             await model.loadGuides()
