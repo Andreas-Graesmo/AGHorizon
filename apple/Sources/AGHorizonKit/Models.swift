@@ -11,7 +11,7 @@ public struct Playlist: Codable, Hashable, Identifiable, Sendable {
     public var server: String = ""
     public var username: String = ""
     public var password: String = ""
-    public var format: String = "m3u8"   // Xtream live streams: "m3u8" or "ts"
+    public var format: String = "m3u8"   // Xtream live streams: "m3u8" (Automatic: MPEG-TS first in the app), "ts" or "hls"
     public var url: String = ""
     public var fileName: String = ""
     public var epgUrl: String = ""

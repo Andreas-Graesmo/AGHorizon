@@ -78,7 +78,7 @@ public enum Xtream {
         }
         let names = categoryNames(categories)
         let base = normServer(p.server), enc = URLText.component
-        let fmt = p.format.isEmpty ? "m3u8" : p.format
+        let fmt = p.format == "ts" ? "ts" : "m3u8"   // "m3u8" is Automatic (the player tries MPEG-TS first), "hls" HLS only
         var out: [Item] = []
         out.reserveCapacity(list.count)
         for (i, s) in list.enumerated() {

@@ -17,4 +17,23 @@ final class RelayTests: XCTestCase {
         let (_, r2) = try await URLSession.shared.data(from: u)
         XCTAssertEqual((r2 as? HTTPURLResponse)?.statusCode, 502)
     }
+
+    /// an MPEG-TS link the provider refuses: the player is sent on to the HLS one
+    func testRelaySendsOnToTheFallback() async throws {
+        let relayed = await LiveRelay.shared.url(for: "http://127.0.0.1:9/live/u/p/1.ts", ua: "VLC",
+                                                 fallback: "http://127.0.0.1:9/live/u/p/1.m3u8")
+        let u = try XCTUnwrap(relayed)
+        let session = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
+        let (_, r) = try await session.data(from: u)
+        let h = try XCTUnwrap(r as? HTTPURLResponse)
+        XCTAssertEqual(h.statusCode, 302)
+        XCTAssertEqual(h.value(forHTTPHeaderField: "Location"), "http://127.0.0.1:9/live/u/p/1.m3u8")
+    }
+}
+
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
 }

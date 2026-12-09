@@ -306,7 +306,9 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         live = item.live
         current = item
         CleanAperture.visible = .zero
-        note("open: " + (item.live ? "live" : "film") + (Self.softwareDecoding ? ", VLC's decoder" : ""))
+        let how = item.url.host == "127.0.0.1" ? "live, through the app"
+            : item.url.path.lowercased().hasSuffix(".m3u8") ? "live, HLS" : "live"
+        note("open: " + (item.live ? how : "film") + (Self.softwareDecoding ? ", VLC's decoder" : ""))
         player.media = media
         for f in item.subFiles { player.addPlaybackSlave(f.url, type: .subtitle, enforce: f.on) }
         applySubtitleLook()
@@ -360,16 +362,30 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
 
     fileprivate func pipReady(_ c: VLCPictureInPictureWindowControlling?) {
         let again = pip != nil && c != nil && pip !== c
+        // VLC made a new picture (a new video track: HLS does that after a pause) while Picture in Picture was
+        // showing the old one, which then stays grey: move it over to the new one
+        let move = again && inPip
         pip = c
         let videos = player.videoTracks.map { "\($0.trackId)\($0.isSelected ? "*" : "")" }.joined(separator: " ")
         note(c == nil ? "PiP: not available" : again ? "PiP: ready again, a new one (video \(videos))" : "PiP: ready (video \(videos))")
+        let mine = c.map { ObjectIdentifier($0 as AnyObject) }
         c?.stateChangeEventHandler = { [weak self] started in
             DispatchQueue.main.async {
                 guard let self else { return }
+                // an old picture's Picture in Picture ending after the new one took over
+                if !started, self.pip.map({ ObjectIdentifier($0 as AnyObject) }) != mine {
+                    self.note("PiP: the old one ended")
+                    return
+                }
                 self.note(started ? "PiP: started" : "PiP: ended")
                 self.inPip = started
                 self.onPip?(true, started)
             }
+        }
+        if move, let c {
+            note("PiP: moving to the new picture")
+            c.startPictureInPicture()
+            return
         }
         onPip?(c != nil, false)
     }
