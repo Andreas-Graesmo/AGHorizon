@@ -3,8 +3,10 @@ import XCTest
 
 final class RelayTests: XCTestCase {
     func testRelayAnswersLocally() async throws {
-        XCTAssertNil(await LiveRelay.shared.url(for: "rtmp://x/y", ua: ""))
-        let u = try XCTUnwrap(await LiveRelay.shared.url(for: "http://127.0.0.1:9/nothing.ts", ua: "VLC"))
+        let none = await LiveRelay.shared.url(for: "rtmp://x/y", ua: "")
+        XCTAssertNil(none)
+        let relayed = await LiveRelay.shared.url(for: "http://127.0.0.1:9/nothing.ts", ua: "VLC")
+        let u = try XCTUnwrap(relayed)
         XCTAssertEqual(u.host, "127.0.0.1")
         // an unknown link: not found
         var bad = URLComponents(url: u, resolvingAgainstBaseURL: false)!
