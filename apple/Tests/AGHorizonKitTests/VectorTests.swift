@@ -45,6 +45,23 @@ final class VectorTests: XCTestCase {
         XCTAssertEqual(try keys.open(again, aad: aad), v["plain"])
     }
 
+    /// sync_get's rows as the cloud sends them: PostgreSQL's base64 has a line break every 76 characters
+    func testCloudRowsWithWrappedBase64() throws {
+        let keys = SyncKeys(secret: [UInt8](hex: v["secretHex"]!.string!))
+        let sealed = try keys.seal(v["plain"]!, aad: "\(keys.vaultId)|dev123")
+        let flat = sealed.base64EncodedString()
+        let wrapped = stride(from: 0, to: flat.count, by: 76).map { i -> String in
+            let a = flat.index(flat.startIndex, offsetBy: i)
+            return String(flat[a..<(flat.index(a, offsetBy: 76, limitedBy: flat.endIndex) ?? flat.endIndex)])
+        }.joined(separator: "\n")
+        XCTAssertTrue(wrapped.contains("\n"))
+        let rows = CloudSync.rows(.array([.object(["device_id": .string("dev123"), "updated_at": .string("2026-12-09T10:00:00+00:00"),
+                                                   "blob": .string(wrapped)])]))
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.blob, sealed)
+        XCTAssertEqual(try keys.open(rows[0].blob, aad: "\(keys.vaultId)|dev123"), v["plain"])
+    }
+
     func testGzip() throws {
         let text = Data(String(repeating: "AG Horizon æøå ", count: 500).utf8)
         let z = try Gzip.compress(text)

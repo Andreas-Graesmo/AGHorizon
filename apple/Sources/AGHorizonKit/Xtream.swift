@@ -187,7 +187,7 @@ public enum Xtream {
     /// get_short_epg -> the next programmes (titles and descriptions come in base64)
     public static func shortGuide(_ j: JSON) -> [Programme] {
         func b64(_ s: String?) -> String {
-            guard let s, let d = Data(base64Encoded: s), let t = String(data: d, encoding: .utf8) else { return s ?? "" }
+            guard let s, let d = Data(base64Encoded: s, options: .ignoreUnknownCharacters), let t = String(data: d, encoding: .utf8) else { return s ?? "" }
             return t
         }
         return (j["epg_listings"]?.array ?? []).compactMap { e in
