@@ -434,11 +434,14 @@ public enum Football {
                     for n in names {
                         let q = n.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? n
                         let j = try await get("searchteams.php?t=\(q)")
-                        let all = (j["teams"]?.array ?? []).filter { $0["strSport"]?.string == "Soccer" && $0["strGender"]?.string != "Female" }
+                        let found: [JSON] = j["teams"]?.array ?? []
+                        let all = found.filter { (t: JSON) -> Bool in t["strSport"]?.string == "Soccer" && t["strGender"]?.string != "Female" }
                         let lk = n.lowercased()
-                        let same = all.first { t in
-                            ([t["strTeam"]?.string ?? ""] + (t["strTeamAlternate"]?.string ?? "").split(separator: ",").map(String.init))
-                                .contains { $0.trimmingCharacters(in: .whitespaces).lowercased() == lk }
+                        let same = all.first { (t: JSON) -> Bool in
+                            var names: [String] = [t["strTeam"]?.string ?? ""]
+                            let alt: String = t["strTeamAlternate"]?.string ?? ""
+                            names += alt.split(separator: ",").map { String($0) }
+                            return names.contains { $0.trimmingCharacters(in: .whitespaces).lowercased() == lk }
                         }
                         if let t = same ?? all.first, let id = t["idTeam"]?.string { ids[team.id] = id; break }
                     }
@@ -464,95 +467,101 @@ public enum Football {
 
     // MARK: the teams
 
-    public static let teams: [Team] = [
-        .init("arsenal", "Arsenal", "England", ["arsenal fc", "the gunners"], ["arsenal"], ["ARS", "AFC"], []),
-        .init("aston-villa", "Aston Villa", "England", ["aston villa", "avfc"], ["villa"], ["AVL"], []),
-        .init("bournemouth", "Bournemouth", "England", ["bournemouth", "afc bournemouth", "the cherries"], [], ["BOU"], []),
-        .init("brentford", "Brentford", "England", ["brentford"], [], ["BRE"], []),
-        .init("brighton", "Brighton & Hove Albion", "England", ["brighton and hove albion", "brighton hove albion", "brighton", "bhafc"], ["seagulls"], ["BHA", "BRI"], []),
-        .init("burnley", "Burnley", "England", ["burnley"], [], ["BUR"], []),
-        .init("chelsea", "Chelsea", "England", ["chelsea fc", "cfc"], ["chelsea"], ["CHE"], []),
-        .init("crystal-palace", "Crystal Palace", "England", ["crystal palace", "cpfc"], ["palace"], ["CRY"], []),
-        .init("everton", "Everton", "England", ["everton", "efc", "the toffees"], [], ["EVE"], []),
-        .init("fulham", "Fulham", "England", ["fulham", "ffc"], [], ["FUL"], []),
-        .init("ipswich", "Ipswich Town", "England", ["ipswich town", "ipswich", "itfc"], [], ["IPS"], []),
-        .init("leeds", "Leeds United", "England", ["leeds united", "leeds utd", "lufc"], ["leeds"], ["LEE"], []),
-        .init("leicester", "Leicester City", "England", ["leicester city", "leicester", "lcfc", "the foxes"], [], ["LEI"], []),
-        .init("liverpool", "Liverpool", "England", ["liverpool fc", "lfctv", "lfc"], ["liverpool", "the reds"], ["LIV"], []),
-        .init("man-city", "Manchester City", "England", ["manchester city", "man city", "mcfc", "man c"], ["citizens"], ["MCI"], ["manchester united", "man united", "man utd"]),
-        .init("man-utd", "Manchester United", "England", ["manchester united", "manchester utd", "man united", "man utd", "man u", "mufc", "mutv"], ["manu", "red devils"], ["MUN"], ["manchester city", "man city", "leeds united", "west ham united", "newcastle united", "sheffield united"]),
-        .init("newcastle", "Newcastle United", "England", ["newcastle united", "newcastle utd", "newcastle", "nufc", "the magpies"], [], ["NEW"], []),
-        .init("nottingham-forest", "Nottingham Forest", "England", ["nottingham forest", "nottm forest", "notts forest", "nffc"], ["forest"], ["NFO"], []),
-        .init("southampton", "Southampton", "England", ["southampton", "saints fc"], ["saints"], ["SOU"], []),
-        .init("sunderland", "Sunderland", "England", ["sunderland", "safc", "black cats"], [], ["SUN"], []),
-        .init("tottenham", "Tottenham Hotspur", "England", ["tottenham hotspur", "tottenham", "thfc"], ["spurs"], ["TOT"], ["san antonio spurs", "sa spurs"]),
-        .init("west-ham", "West Ham United", "England", ["west ham united", "west ham", "whufc", "the hammers"], ["hammers"], ["WHU"], []),
-        .init("wolves", "Wolverhampton Wanderers", "England", ["wolverhampton wanderers", "wolverhampton", "wwfc"], ["wolves"], ["WOL"], []),
-        .init("aalesund", "Aalesund", "Norway", ["aalesund", "aafk", "aalesunds fk"], ["alesund"], [], []),
-        .init("bodo-glimt", "Bodø/Glimt", "Norway", ["bodo glimt", "fk bodo glimt", "glimt"], ["bodo"], [], []),
-        .init("brann", "Brann", "Norway", ["sk brann"], ["brann"], [], []),
-        .init("bryne", "Bryne", "Norway", ["bryne fk"], ["bryne"], [], []),
-        .init("fredrikstad", "Fredrikstad", "Norway", ["fredrikstad fk", "fredrikstad", "fffk"], [], ["FFF"], []),
-        .init("hamkam", "HamKam", "Norway", ["hamkam", "ham kam", "hamarkameratene"], [], [], []),
-        .init("haugesund", "Haugesund", "Norway", ["fk haugesund", "haugesund"], [], ["FKH"], []),
-        .init("kfum", "KFUM Oslo", "Norway", ["kfum oslo", "kfum"], [], [], []),
-        .init("kristiansund", "Kristiansund", "Norway", ["kristiansund bk", "kristiansund", "kbk"], [], [], []),
-        .init("lillestrom", "Lillestrøm", "Norway", ["lillestrom", "lsk"], [], [], []),
-        .init("molde", "Molde", "Norway", ["molde fk", "mfk"], ["molde"], [], []),
-        .init("odd", "Odd", "Norway", ["odds bk", "odd bk", "odd ballklubb"], ["odd"], [], []),
-        .init("rosenborg", "Rosenborg", "Norway", ["rosenborg", "rbk"], [], [], []),
-        .init("sandefjord", "Sandefjord", "Norway", ["sandefjord fotball", "sandefjord"], [], ["SIF"], []),
-        .init("sarpsborg", "Sarpsborg 08", "Norway", ["sarpsborg 08", "sarpsborg"], [], ["S08"], []),
-        .init("start", "Start", "Norway", ["ik start"], ["start"], [], []),
-        .init("stromsgodset", "Strømsgodset", "Norway", ["stromsgodset", "godset", "sif"], [], [], []),
-        .init("tromso", "Tromsø", "Norway", ["tromso il", "til"], ["tromso"], [], []),
-        .init("valerenga", "Vålerenga", "Norway", ["valerenga", "vif"], [], [], []),
-        .init("viking", "Viking", "Norway", ["viking fk"], ["viking"], [], []),
-        .init("athletic", "Athletic Club", "Spain", ["athletic club", "athletic bilbao"], ["bilbao"], ["ATH"], []),
-        .init("atletico", "Atlético Madrid", "Spain", ["atletico madrid", "atletico de madrid", "atleti"], ["atletico"], ["ATM"], []),
-        .init("barcelona", "Barcelona", "Spain", ["fc barcelona", "barcelona", "barca"], [], ["FCB", "BAR"], []),
-        .init("real-betis", "Real Betis", "Spain", ["real betis", "betis"], [], ["BET"], []),
-        .init("real-madrid", "Real Madrid", "Spain", ["real madrid", "real madrid cf"], [], ["RMA"], ["atletico madrid", "atletico de madrid"]),
-        .init("real-sociedad", "Real Sociedad", "Spain", ["real sociedad", "la real"], ["sociedad"], ["RSO"], []),
-        .init("sevilla", "Sevilla", "Spain", ["sevilla fc", "sevilla"], [], ["SEV"], []),
-        .init("valencia", "Valencia", "Spain", ["valencia cf"], ["valencia"], ["VAL"], []),
-        .init("villarreal", "Villarreal", "Spain", ["villarreal"], [], ["VIL"], []),
-        .init("atalanta", "Atalanta", "Italy", ["atalanta"], [], ["ATA"], []),
-        .init("inter", "Inter", "Italy", ["inter milan", "internazionale", "fc internazionale"], ["inter"], ["INT"], []),
-        .init("juventus", "Juventus", "Italy", ["juventus", "juve"], [], ["JUV"], []),
-        .init("lazio", "Lazio", "Italy", ["ss lazio", "lazio"], [], ["LAZ"], []),
-        .init("milan", "AC Milan", "Italy", ["ac milan"], ["milan"], ["ACM", "MIL"], ["inter milan"]),
-        .init("napoli", "Napoli", "Italy", ["ssc napoli", "napoli"], [], ["NAP"], []),
-        .init("roma", "Roma", "Italy", ["as roma"], ["roma"], ["ROM"], []),
-        .init("bayern", "Bayern Munich", "Germany", ["bayern munich", "bayern munchen", "fc bayern", "bayern"], [], ["FCB", "BAY"], []),
-        .init("dortmund", "Borussia Dortmund", "Germany", ["borussia dortmund", "dortmund", "bvb"], [], ["DOR"], []),
-        .init("frankfurt", "Eintracht Frankfurt", "Germany", ["eintracht frankfurt"], ["frankfurt"], ["SGE"], []),
-        .init("gladbach", "Borussia M'gladbach", "Germany", ["borussia monchengladbach", "monchengladbach", "gladbach"], [], ["BMG"], []),
-        .init("leipzig", "RB Leipzig", "Germany", ["rb leipzig", "rasenballsport leipzig"], ["leipzig"], ["RBL"], []),
-        .init("leverkusen", "Bayer Leverkusen", "Germany", ["bayer leverkusen", "leverkusen", "bayer 04"], [], ["B04", "LEV"], []),
-        .init("stuttgart", "VfB Stuttgart", "Germany", ["vfb stuttgart"], ["stuttgart"], ["VFB"], []),
-        .init("lille", "Lille", "France", ["losc lille", "losc"], ["lille"], [], []),
-        .init("lyon", "Lyon", "France", ["olympique lyonnais", "olympique lyon", "lyon"], [], ["OL"], []),
-        .init("marseille", "Marseille", "France", ["olympique de marseille", "olympique marseille", "marseille"], [], ["OM"], []),
-        .init("monaco", "Monaco", "France", ["as monaco"], ["monaco"], [], []),
-        .init("nice", "Nice", "France", ["ogc nice"], ["nice"], [], []),
-        .init("psg", "Paris Saint-Germain", "France", ["paris saint germain", "paris sg", "psg"], [], [], []),
-        .init("nt-norway", "Norway", "National teams", ["norges landslag", "norway national team"], ["norway", "norge"], ["NOR"], []),
-        .init("nt-england", "England", "National teams", ["three lions"], ["england"], ["ENG"], []),
-        .init("nt-scotland", "Scotland", "National teams", [], ["scotland"], ["SCO"], []),
-        .init("nt-wales", "Wales", "National teams", [], ["wales"], ["WAL"], []),
-        .init("nt-sweden", "Sweden", "National teams", [], ["sweden", "sverige"], ["SWE"], []),
-        .init("nt-denmark", "Denmark", "National teams", [], ["denmark", "danmark"], ["DEN"], []),
-        .init("nt-germany", "Germany", "National teams", [], ["germany", "tyskland"], ["GER"], []),
-        .init("nt-france", "France", "National teams", [], ["france", "frankrike"], ["FRA"], []),
-        .init("nt-spain", "Spain", "National teams", [], ["spain", "spania"], ["ESP"], []),
-        .init("nt-italy", "Italy", "National teams", [], ["italy", "italia"], ["ITA"], []),
-        .init("nt-netherlands", "Netherlands", "National teams", [], ["netherlands", "nederland", "holland"], ["NED"], []),
-        .init("nt-portugal", "Portugal", "National teams", [], ["portugal"], ["POR"], []),
-        .init("nt-belgium", "Belgium", "National teams", [], ["belgium", "belgia"], ["BEL"], []),
-        .init("nt-croatia", "Croatia", "National teams", [], ["croatia", "kroatia"], ["CRO"], []),
-        .init("nt-brazil", "Brazil", "National teams", [], ["brazil", "brasil"], ["BRA"], []),
-        .init("nt-argentina", "Argentina", "National teams", [], ["argentina"], ["ARG"], []),
-        .init("nt-usa", "USA", "National teams", ["usmnt"], ["united states"], ["USA"], []),
-    ]
+    public static let teams: [Team] = {
+        // one statement a team: an array literal this long is too much for the type checker
+        var l: [Team] = []
+        func t(_ id: String, _ name: String, _ league: String, _ names: [String], _ weak: [String], _ codes: [String], _ not: [String]) {
+            l.append(Team(id, name, league, names, weak, codes, not))
+        }
+        t("arsenal", "Arsenal", "England", ["arsenal fc", "the gunners"], ["arsenal"], ["ARS", "AFC"], [])
+        t("aston-villa", "Aston Villa", "England", ["aston villa", "avfc"], ["villa"], ["AVL"], [])
+        t("bournemouth", "Bournemouth", "England", ["bournemouth", "afc bournemouth", "the cherries"], [], ["BOU"], [])
+        t("brentford", "Brentford", "England", ["brentford"], [], ["BRE"], [])
+        t("brighton", "Brighton & Hove Albion", "England", ["brighton and hove albion", "brighton hove albion", "brighton", "bhafc"], ["seagulls"], ["BHA", "BRI"], [])
+        t("burnley", "Burnley", "England", ["burnley"], [], ["BUR"], [])
+        t("chelsea", "Chelsea", "England", ["chelsea fc", "cfc"], ["chelsea"], ["CHE"], [])
+        t("crystal-palace", "Crystal Palace", "England", ["crystal palace", "cpfc"], ["palace"], ["CRY"], [])
+        t("everton", "Everton", "England", ["everton", "efc", "the toffees"], [], ["EVE"], [])
+        t("fulham", "Fulham", "England", ["fulham", "ffc"], [], ["FUL"], [])
+        t("ipswich", "Ipswich Town", "England", ["ipswich town", "ipswich", "itfc"], [], ["IPS"], [])
+        t("leeds", "Leeds United", "England", ["leeds united", "leeds utd", "lufc"], ["leeds"], ["LEE"], [])
+        t("leicester", "Leicester City", "England", ["leicester city", "leicester", "lcfc", "the foxes"], [], ["LEI"], [])
+        t("liverpool", "Liverpool", "England", ["liverpool fc", "lfctv", "lfc"], ["liverpool", "the reds"], ["LIV"], [])
+        t("man-city", "Manchester City", "England", ["manchester city", "man city", "mcfc", "man c"], ["citizens"], ["MCI"], ["manchester united", "man united", "man utd"])
+        t("man-utd", "Manchester United", "England", ["manchester united", "manchester utd", "man united", "man utd", "man u", "mufc", "mutv"], ["manu", "red devils"], ["MUN"], ["manchester city", "man city", "leeds united", "west ham united", "newcastle united", "sheffield united"])
+        t("newcastle", "Newcastle United", "England", ["newcastle united", "newcastle utd", "newcastle", "nufc", "the magpies"], [], ["NEW"], [])
+        t("nottingham-forest", "Nottingham Forest", "England", ["nottingham forest", "nottm forest", "notts forest", "nffc"], ["forest"], ["NFO"], [])
+        t("southampton", "Southampton", "England", ["southampton", "saints fc"], ["saints"], ["SOU"], [])
+        t("sunderland", "Sunderland", "England", ["sunderland", "safc", "black cats"], [], ["SUN"], [])
+        t("tottenham", "Tottenham Hotspur", "England", ["tottenham hotspur", "tottenham", "thfc"], ["spurs"], ["TOT"], ["san antonio spurs", "sa spurs"])
+        t("west-ham", "West Ham United", "England", ["west ham united", "west ham", "whufc", "the hammers"], ["hammers"], ["WHU"], [])
+        t("wolves", "Wolverhampton Wanderers", "England", ["wolverhampton wanderers", "wolverhampton", "wwfc"], ["wolves"], ["WOL"], [])
+        t("aalesund", "Aalesund", "Norway", ["aalesund", "aafk", "aalesunds fk"], ["alesund"], [], [])
+        t("bodo-glimt", "Bodø/Glimt", "Norway", ["bodo glimt", "fk bodo glimt", "glimt"], ["bodo"], [], [])
+        t("brann", "Brann", "Norway", ["sk brann"], ["brann"], [], [])
+        t("bryne", "Bryne", "Norway", ["bryne fk"], ["bryne"], [], [])
+        t("fredrikstad", "Fredrikstad", "Norway", ["fredrikstad fk", "fredrikstad", "fffk"], [], ["FFF"], [])
+        t("hamkam", "HamKam", "Norway", ["hamkam", "ham kam", "hamarkameratene"], [], [], [])
+        t("haugesund", "Haugesund", "Norway", ["fk haugesund", "haugesund"], [], ["FKH"], [])
+        t("kfum", "KFUM Oslo", "Norway", ["kfum oslo", "kfum"], [], [], [])
+        t("kristiansund", "Kristiansund", "Norway", ["kristiansund bk", "kristiansund", "kbk"], [], [], [])
+        t("lillestrom", "Lillestrøm", "Norway", ["lillestrom", "lsk"], [], [], [])
+        t("molde", "Molde", "Norway", ["molde fk", "mfk"], ["molde"], [], [])
+        t("odd", "Odd", "Norway", ["odds bk", "odd bk", "odd ballklubb"], ["odd"], [], [])
+        t("rosenborg", "Rosenborg", "Norway", ["rosenborg", "rbk"], [], [], [])
+        t("sandefjord", "Sandefjord", "Norway", ["sandefjord fotball", "sandefjord"], [], ["SIF"], [])
+        t("sarpsborg", "Sarpsborg 08", "Norway", ["sarpsborg 08", "sarpsborg"], [], ["S08"], [])
+        t("start", "Start", "Norway", ["ik start"], ["start"], [], [])
+        t("stromsgodset", "Strømsgodset", "Norway", ["stromsgodset", "godset", "sif"], [], [], [])
+        t("tromso", "Tromsø", "Norway", ["tromso il", "til"], ["tromso"], [], [])
+        t("valerenga", "Vålerenga", "Norway", ["valerenga", "vif"], [], [], [])
+        t("viking", "Viking", "Norway", ["viking fk"], ["viking"], [], [])
+        t("athletic", "Athletic Club", "Spain", ["athletic club", "athletic bilbao"], ["bilbao"], ["ATH"], [])
+        t("atletico", "Atlético Madrid", "Spain", ["atletico madrid", "atletico de madrid", "atleti"], ["atletico"], ["ATM"], [])
+        t("barcelona", "Barcelona", "Spain", ["fc barcelona", "barcelona", "barca"], [], ["FCB", "BAR"], [])
+        t("real-betis", "Real Betis", "Spain", ["real betis", "betis"], [], ["BET"], [])
+        t("real-madrid", "Real Madrid", "Spain", ["real madrid", "real madrid cf"], [], ["RMA"], ["atletico madrid", "atletico de madrid"])
+        t("real-sociedad", "Real Sociedad", "Spain", ["real sociedad", "la real"], ["sociedad"], ["RSO"], [])
+        t("sevilla", "Sevilla", "Spain", ["sevilla fc", "sevilla"], [], ["SEV"], [])
+        t("valencia", "Valencia", "Spain", ["valencia cf"], ["valencia"], ["VAL"], [])
+        t("villarreal", "Villarreal", "Spain", ["villarreal"], [], ["VIL"], [])
+        t("atalanta", "Atalanta", "Italy", ["atalanta"], [], ["ATA"], [])
+        t("inter", "Inter", "Italy", ["inter milan", "internazionale", "fc internazionale"], ["inter"], ["INT"], [])
+        t("juventus", "Juventus", "Italy", ["juventus", "juve"], [], ["JUV"], [])
+        t("lazio", "Lazio", "Italy", ["ss lazio", "lazio"], [], ["LAZ"], [])
+        t("milan", "AC Milan", "Italy", ["ac milan"], ["milan"], ["ACM", "MIL"], ["inter milan"])
+        t("napoli", "Napoli", "Italy", ["ssc napoli", "napoli"], [], ["NAP"], [])
+        t("roma", "Roma", "Italy", ["as roma"], ["roma"], ["ROM"], [])
+        t("bayern", "Bayern Munich", "Germany", ["bayern munich", "bayern munchen", "fc bayern", "bayern"], [], ["FCB", "BAY"], [])
+        t("dortmund", "Borussia Dortmund", "Germany", ["borussia dortmund", "dortmund", "bvb"], [], ["DOR"], [])
+        t("frankfurt", "Eintracht Frankfurt", "Germany", ["eintracht frankfurt"], ["frankfurt"], ["SGE"], [])
+        t("gladbach", "Borussia M'gladbach", "Germany", ["borussia monchengladbach", "monchengladbach", "gladbach"], [], ["BMG"], [])
+        t("leipzig", "RB Leipzig", "Germany", ["rb leipzig", "rasenballsport leipzig"], ["leipzig"], ["RBL"], [])
+        t("leverkusen", "Bayer Leverkusen", "Germany", ["bayer leverkusen", "leverkusen", "bayer 04"], [], ["B04", "LEV"], [])
+        t("stuttgart", "VfB Stuttgart", "Germany", ["vfb stuttgart"], ["stuttgart"], ["VFB"], [])
+        t("lille", "Lille", "France", ["losc lille", "losc"], ["lille"], [], [])
+        t("lyon", "Lyon", "France", ["olympique lyonnais", "olympique lyon", "lyon"], [], ["OL"], [])
+        t("marseille", "Marseille", "France", ["olympique de marseille", "olympique marseille", "marseille"], [], ["OM"], [])
+        t("monaco", "Monaco", "France", ["as monaco"], ["monaco"], [], [])
+        t("nice", "Nice", "France", ["ogc nice"], ["nice"], [], [])
+        t("psg", "Paris Saint-Germain", "France", ["paris saint germain", "paris sg", "psg"], [], [], [])
+        t("nt-norway", "Norway", "National teams", ["norges landslag", "norway national team"], ["norway", "norge"], ["NOR"], [])
+        t("nt-england", "England", "National teams", ["three lions"], ["england"], ["ENG"], [])
+        t("nt-scotland", "Scotland", "National teams", [], ["scotland"], ["SCO"], [])
+        t("nt-wales", "Wales", "National teams", [], ["wales"], ["WAL"], [])
+        t("nt-sweden", "Sweden", "National teams", [], ["sweden", "sverige"], ["SWE"], [])
+        t("nt-denmark", "Denmark", "National teams", [], ["denmark", "danmark"], ["DEN"], [])
+        t("nt-germany", "Germany", "National teams", [], ["germany", "tyskland"], ["GER"], [])
+        t("nt-france", "France", "National teams", [], ["france", "frankrike"], ["FRA"], [])
+        t("nt-spain", "Spain", "National teams", [], ["spain", "spania"], ["ESP"], [])
+        t("nt-italy", "Italy", "National teams", [], ["italy", "italia"], ["ITA"], [])
+        t("nt-netherlands", "Netherlands", "National teams", [], ["netherlands", "nederland", "holland"], ["NED"], [])
+        t("nt-portugal", "Portugal", "National teams", [], ["portugal"], ["POR"], [])
+        t("nt-belgium", "Belgium", "National teams", [], ["belgium", "belgia"], ["BEL"], [])
+        t("nt-croatia", "Croatia", "National teams", [], ["croatia", "kroatia"], ["CRO"], [])
+        t("nt-brazil", "Brazil", "National teams", [], ["brazil", "brasil"], ["BRA"], [])
+        t("nt-argentina", "Argentina", "National teams", [], ["argentina"], ["ARG"], [])
+        t("nt-usa", "USA", "National teams", ["usmnt"], ["united states"], ["USA"], [])
+        return l
+    }()
 }
