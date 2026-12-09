@@ -1,12 +1,14 @@
 # The Swift app (apple/): its core (AGHorizonKit) tested on a Mac, against values made by the web app's own code, so
-# playlists, ids and sync stay the same on every device.
+# playlists, ids and sync stay the same on every device; and the app built, started on a simulated iPhone, and built
+# for real iPhones as an unsigned .ipa (to install with Sideloadly, as the Tauri app).
 name: Apple (Swift)
 
 on:
   workflow_dispatch:
   push:
     branches: [ios, test]
-    paths: ['apple/**', 'public/js/core.js', 'public/js/sync-core.js', '.github/workflows/apple.yml']
+    paths: ['apple/**', 'public/js/core.js', 'public/js/sync-core.js', 'ios/src-tauri/gen/apple/Sources/ag-horizon-ios/Player.swift',
+            'ios/scripts/vlckit.sh', '.github/workflows/apple.yml']
   pull_request:
     paths: ['apple/**', '.github/workflows/apple.yml']
 
@@ -37,3 +39,82 @@ jobs:
       - name: swift test
         working-directory: apple
         run: swift test 2>&1 | tail -200; exit ${PIPESTATUS[0]}
+
+  app:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Xcode 26
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"
+          else echo "::warning::no Xcode 26 on this runner: the player's controls are built without Liquid Glass"; fi
+          xcodebuild -version
+      - run: brew install xcodegen
+      # VLC's player, as the Tauri app gets it (ios/scripts/vlckit.sh)
+      - uses: actions/cache@v4
+        with:
+          path: ios/src-tauri/gen/apple/VLCKit
+          key: mobilevlckit-${{ hashFiles('ios/scripts/vlckit.sh') }}
+      - name: VLC's player (VLCKit)
+        run: |
+          for i in 1 2 3; do bash ios/scripts/vlckit.sh && break; sleep 15; done
+          rm -rf apple/App/VLCKit && cp -R ios/src-tauri/gen/apple/VLCKit apple/App/VLCKit
+          ls apple/App/VLCKit/VLCKit.xcframework
+      - name: The Xcode project (XcodeGen)
+        working-directory: apple/App
+        run: xcodegen generate
+      - name: Build for the simulator
+        working-directory: apple/App
+        run: |
+          xcodebuild -project AGHorizon.xcodeproj -scheme AGHorizon -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" CODE_SIGNING_ALLOWED=NO build \
+            | grep -E 'error:|warning: unre|BUILD (SUCCEEDED|FAILED)' ; [ "${PIPESTATUS[0]}" = 0 ]
+      - name: Start it on a simulated iPhone
+        timeout-minutes: 15
+        run: |
+          app=$(find "$RUNNER_TEMP/sim/Build/Products" -maxdepth 2 -name '*.app' | head -1)
+          udid=$(xcrun simctl list devices available -j | node -e '
+            const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
+            const ios = Object.keys(d).filter(r => /iOS/.test(r)).sort().reverse();
+            for (const r of ios) { const p = d[r].find(x => /^iPhone/.test(x.name)); if (p) { console.log(p.udid); break; } }')
+          [ -n "$udid" ] || { echo "::error::no iPhone simulator"; exit 1; }
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          codesign --force --deep --sign - "$app"
+          xcrun simctl install "$udid" "$app"
+          xcrun simctl launch "$udid" app.aghorizon.swift
+          sleep 20
+          xcrun simctl spawn "$udid" launchctl list | grep -q app.aghorizon.swift || { echo "::error::the app is not running"; exit 1; }
+          xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/swift-app.png"
+          echo "the app started and is running"
+      - name: Why it didn't start
+        if: failure()
+        run: for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -2); do echo "=== $f"; head -c 6000 "$f"; echo; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swift-app-screenshot
+          path: ${{ runner.temp }}/swift-app.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Build for iPhone (unsigned)
+        working-directory: apple/App
+        run: |
+          xcodebuild -project AGHorizon.xcodeproj -scheme AGHorizon -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" CODE_SIGNING_ALLOWED=NO build \
+            | grep -E 'error:|BUILD (SUCCEEDED|FAILED)' ; [ "${PIPESTATUS[0]}" = 0 ]
+          app="$RUNNER_TEMP/dev/Build/Products/Release-iphoneos/AG Horizon.app"
+          lipo -archs "$app/AG Horizon"
+          rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          rm -rf "$RUNNER_TEMP/ipa/Payload/AG Horizon.app/_CodeSignature"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry AG-Horizon-swift-unsigned.ipa Payload)
+          du -h "$RUNNER_TEMP/ipa/AG-Horizon-swift-unsigned.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AG-Horizon-swift-unsigned.ipa
+          path: ${{ runner.temp }}/ipa/AG-Horizon-swift-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
