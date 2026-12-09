@@ -32,6 +32,7 @@ struct MoreView: View {
             Section {
                 NavigationLink(value: Page.topRated) { Label("Top rated", systemImage: "star") }
                 NavigationLink { RemindersView() } label: { Label("Reminders", systemImage: "bell") }
+                NavigationLink { DownloadsView() } label: { Label("Downloads", systemImage: "arrow.down.circle") }
             }
             Section("Settings") {
                 NavigationLink { LanguagesView() } label: { Label("Languages and subtitles", systemImage: "captions.bubble") }

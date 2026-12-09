@@ -11,6 +11,7 @@ final class PlayerController: ObservableObject {
     @Published var openRequest: Item?
 
     weak var model: AppModel?
+    weak var downloads: Downloads?
     private var view: PlayerView?
     private var token = 0
     private let overlay = PassthroughView()
@@ -60,10 +61,13 @@ final class PlayerController: ObservableObject {
 
     /// queue: for an episode, the ones after it; channels: for a live channel, the list it was picked from
     func play(_ item: Item, queue: [Item] = [], channels: [Item] = []) {
-        guard let model, let p = model.playlist(item.pid) else { return }
+        guard let model else { return }
+        let local = downloads?.localURL(item.uid)
+        // a download plays without its playlist (offline, or after the playlist changed)
+        guard let p = model.playlist(item.pid) ?? (local != nil ? Playlist(id: item.pid, name: "", type: .m3u) : nil) else { return }
         Task {
-            let it = item.isVod ? await model.library.bestURL(item) : item
-            guard var url = URL(string: it.url) else { return }
+            let it = item.isVod && local == nil ? await model.library.bestURL(item) : item
+            guard var url = local ?? URL(string: it.url) else { return }
             // live TV through the app's relay, which keeps reading while the player is paused (HLS needs none:
             // each piece is its own request)
             if it.kind == .live && it.catchUp == nil && url.scheme?.hasPrefix("http") == true
