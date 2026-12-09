@@ -239,13 +239,11 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
     }
 
     // video tracks coming and going: a new one means a new picture output, and a new Picture in Picture
-    @objc(mediaPlayerTrackAdded:withType:)
-    func trackAdded(_ id: String, type: VLCMedia.TrackType) {
+    func mediaPlayerTrackAdded(_ id: String, with type: VLCMedia.TrackType) {
         guard type == .video else { return }
         DispatchQueue.main.async { self.note("VLC: video track \(id) added") }
     }
-    @objc(mediaPlayerTrackRemoved:withType:)
-    func trackRemoved(_ id: String, type: VLCMedia.TrackType) {
+    func mediaPlayerTrackRemoved(_ id: String, with type: VLCMedia.TrackType) {
         guard type == .video else { return }
         DispatchQueue.main.async { self.note("VLC: video track \(id) removed") }
     }
