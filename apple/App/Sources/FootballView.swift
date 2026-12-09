@@ -3,17 +3,67 @@ import SwiftUI
 
 /// Football (football.js): your teams' matches in the TV guide and among the channels – what is on now, what is
 /// coming, and apart the replays and shows – with their real fixtures from TheSportsDB, and all live football now.
+/// The guide and the channel names made ready to search for football (built again when they change), and each
+/// team's fixtures: for the Football page and Home's "Live football"
+@MainActor
+final class FootballIndex: ObservableObject {
+    @Published private(set) var index: Football.Index?
+    @Published private(set) var fx: [String: [Football.Fixture]] = [:]
+    private var key = ""
+    private let source = Football.Fixtures()
+
+    static func key(_ model: AppModel) -> String {
+        "\(model.shown(.live).count)|\(model.guides.values.map(\.channelCount).reduce(0, +))|\(model.short.count)"
+    }
+
+    func refresh(_ model: AppModel) async {
+        let k = Self.key(model)
+        guard key != k else { return }
+        key = k
+        let chans = model.shown(.live)
+        let progs = chans.map { model.programmes($0) }
+        let now = AppModel.now
+        index = await Task.detached(priority: .userInitiated) { () -> Football.Index in
+            var ix = Football.Index()
+            for (c, p) in zip(chans, progs) { ix.add(c, p, now: now) }
+            return ix
+        }.value
+    }
+
+    func loadFixtures(_ t: Football.Team) async {
+        if let l = await source.fixtures(t) { fx[t.id] = l }
+    }
+
+    /// these teams' matches on now, one row each (with its team): the match itself, not a replay or a show
+    func liveRows(_ teams: [Football.Team]) -> [(row: Football.Row, team: Football.Team)] {
+        guard let index else { return [] }
+        let now = AppModel.now
+        var out: [(row: Football.Row, team: Football.Team)] = []
+        for t in teams {
+            let r = Football.search({ Football.matches(t, $0) }, index, now: now)
+            let live = Football.splitTeam(Football.group(r.now), t, fixtures: fx[t.id] ?? [], now: now).main
+                .filter { $0.p.start <= now && $0.p.end > now && $0.isLiveMatch }
+            for m in live {
+                let uids = Set(m.chs.map(\.uid))
+                let shown = out.contains { (o: (row: Football.Row, team: Football.Team)) -> Bool in
+                    o.row.p == m.p || o.row.chs.contains { uids.contains($0.uid) }
+                }
+                if !shown { out.append((m, t)) }
+            }
+        }
+        return out
+    }
+}
+
 struct FootballView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var reminders: Reminders
+    @EnvironmentObject private var football: FootballIndex
 
-    static let fixtures = Football.Fixtures()
-
-    @State private var index: Football.Index?
-    @State private var indexKey = ""
     @State private var shown = ""                 // a team's id, or "*" for all live now
-    @State private var fx: [String: [Football.Fixture]] = [:]
+    private var index: Football.Index? { football.index }
+    private var fx: [String: [Football.Fixture]] { football.fx }
     @State private var choosing = false
     @State private var showReplays = false
 
@@ -60,30 +110,11 @@ struct FootballView: View {
             }
         }
         .onChange(of: shown) { model.store.set("tuner.fbTeam", .string($0)) }
-        .task(id: guideKey) { await build() }
+        .task(id: FootballIndex.key(model)) { await football.refresh(model) }
         .task(id: shown) {
             guard let t = Football.team(shown), fx[t.id] == nil else { return }
-            if let l = await Self.fixtures.fixtures(t) { fx[t.id] = l }
+            await football.loadFixtures(t)
         }
-    }
-
-    /// the index is made again when the channels or the guides change
-    private var guideKey: String {
-        "\(model.shown(.live).count)|\(model.guides.values.map(\.channelCount).reduce(0, +))|\(model.short.count)"
-    }
-
-    private func build() async {
-        guard indexKey != guideKey else { return }
-        let chans = model.shown(.live)
-        let progs = chans.map { model.programmes($0) }
-        let now = AppModel.now
-        let ix = await Task.detached(priority: .userInitiated) { () -> Football.Index in
-            var ix = Football.Index()
-            for (c, p) in zip(chans, progs) { ix.add(c, p, now: now) }
-            return ix
-        }.value
-        index = ix
-        indexKey = guideKey
     }
 
     @ViewBuilder private func fixtureLine(_ t: Football.Team) -> some View {
@@ -205,10 +236,36 @@ struct TeamPicker: View {
                     ForEach(Football.findTeams(query)) { toggle($0) }
                 }
             }
+            .safeAreaInset(edge: .bottom) { homeChoice }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a team")
             .navigationTitle("Your teams")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    /// whose matches Home's "Live football" shows while they are on
+    @ViewBuilder private var homeChoice: some View {
+        let teams = model.footballTeams.compactMap(Football.team)
+        if !teams.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Live football on Home").font(.footnote.weight(.semibold))
+                Picker("", selection: Binding(get: { model.store.get("tuner.fbDash")?.string ?? "main" },
+                                              set: { model.store.set("tuner.fbDash", .string($0)); model.objectWillChange.send() })) {
+                    Text("Main team").tag("main")
+                    Text("All your teams").tag("all")
+                }
+                .pickerStyle(.segmented)
+                if (model.store.get("tuner.fbDash")?.string ?? "main") == "main" {
+                    Picker("Main team", selection: Binding(get: { model.footballMain?.id ?? "" },
+                                                           set: { model.store.set("tuner.fbMain", .string($0)); model.objectWillChange.send() })) {
+                        ForEach(teams) { Text($0.name).tag($0.id) }
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
+            .padding()
+            .background(.bar)
         }
     }
 
@@ -221,5 +278,75 @@ struct TeamPicker: View {
             }
         }
         .foregroundStyle(Color.primary)
+    }
+}
+
+extension AppModel {
+    /// the team the Football page opens on, and Home's "Live football" follows (unless all teams)
+    var footballMain: Football.Team? {
+        let teams = footballTeams.compactMap(Football.team)
+        return teams.first { $0.id == store.get("tuner.fbMain")?.string } ?? teams.first
+    }
+
+    /// whose live matches Home shows
+    var footballHomeTeams: [Football.Team] {
+        (store.get("tuner.fbDash")?.string ?? "main") == "all" ? footballTeams.compactMap(Football.team) : [footballMain].compactMap { $0 }
+    }
+}
+
+/// Home's "Live football": a card per match on now, with a button per channel showing it
+struct LiveFootballRow: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var football: FootballIndex
+
+    var body: some View {
+        let teams = model.footballHomeTeams
+        let rows = football.liveRows(teams)
+        Group {
+            if !rows.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Live football").font(.title3.bold()).padding(.horizontal)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 12) {
+                            ForEach(Array(rows.enumerated()), id: \.offset) { _, m in card(m.row, m.team) }
+                        }
+                        .padding(.horizontal)
+                    }
+                }
+            }
+        }
+        .task(id: FootballIndex.key(model)) {
+            guard !teams.isEmpty else { return }
+            await football.refresh(model)
+        }
+        .task(id: teams.map(\.id).joined(separator: ",")) {
+            for t in teams where football.fx[t.id] == nil { await football.loadFixtures(t) }
+        }
+    }
+
+    private func card(_ r: Football.Row, _ team: Football.Team) -> some View {
+        let now = AppModel.now
+        let title = r.fx.map { "\($0.home) – \($0.away)" } ?? r.p.title
+        let mins = Int((now - (r.fx?.at ?? r.p.start)) / 60_000)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Circle().fill(Color.red).frame(width: 7, height: 7)
+                Text(mins > 0 ? "Live · \(mins)′" : "Live").font(.caption.weight(.semibold)).foregroundStyle(.red)
+            }
+            Text(title).font(.subheadline.weight(.semibold)).lineLimit(2)
+            Text(r.fx?.league ?? team.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            ProgressLine(fraction: (now - r.p.start) / max(1, r.p.end - r.p.start))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(r.chs, id: \.uid) { ch in
+                        Button(ch.name) { player.play(ch, channels: r.chs) }.font(.caption).buttonStyle(.bordered)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 250, alignment: .leading)
+        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
     }
 }

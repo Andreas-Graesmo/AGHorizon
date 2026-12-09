@@ -29,6 +29,8 @@ final class PlayerController: ObservableObject {
 
     init(model: AppModel) {
         self.model = model
+        model.applyLook()
+        model.lookChanged = { [weak self] in self?.view?.applySubtitleLook() }
         // a live channel's programme changes as the guide moves on
         clock = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshTitles() }
@@ -85,9 +87,17 @@ final class PlayerController: ObservableObject {
                 sub = liveLine(it)
                 Task { await model.loadShortGuide(it); self.refreshTitles() }
             }
-            let pi = PlayerItem(token: token, url: url, ua: p.ua, start: model.startAt(it), title: title, sub: sub,
+            var pi = PlayerItem(token: token, url: url, ua: p.ua, start: model.startAt(it), title: title, sub: sub,
                                 audioLang: model.audioFor(it), subLang: model.subsFor(it), nextEp: queue.first.map(Self.episodeLabel) ?? "",
                                 accent: PlayerItem.color(nil), live: it.kind == .live && it.catchUp == nil)
+            if local != nil, let saved = downloads?.savedSubtitles(item.uid), !saved.isEmpty {
+                // a download's subtitles, saved next to it: added here (VLC's own search would add them a second time),
+                // the one in the language wanted turned on
+                let want = model.subsFor(it)
+                let on = saved.first { $0.lang == want }?.url
+                pi.options = [":sub-autodetect-file=0"]
+                pi.subFiles = saved.map { ($0.url, $0.url == on) }
+            }
             if let v = view {
                 v.load(pi)
             } else {

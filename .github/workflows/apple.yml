@@ -62,6 +62,8 @@ jobs:
           for i in 1 2 3; do bash ios/scripts/vlckit.sh && break; sleep 15; done
           rm -rf apple/App/VLCKit && cp -R ios/src-tauri/gen/apple/VLCKit apple/App/VLCKit
           ls apple/App/VLCKit/VLCKit.xcframework
+          # what this VLCKit offers for the subtitles' look (Player.swift asks for these at run time)
+          grep -rhoE "(currentSubTitleFontScale|setTextRenderer[A-Za-z]+)" apple/App/VLCKit/VLCKit.xcframework/ios-arm64/*/Headers/VLCMediaPlayer.h | sort -u || echo "no subtitle look calls in VLCKit"
       - name: The Xcode project (XcodeGen)
         working-directory: apple/App
         run: xcodegen generate

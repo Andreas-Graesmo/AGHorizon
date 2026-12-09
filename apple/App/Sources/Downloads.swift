@@ -53,6 +53,8 @@ final class Downloads: NSObject, ObservableObject {
     }
 
     @Published private(set) var entries: [Entry] = []
+    /// for the subtitles saved with a download: the languages and the OpenSubtitles account
+    weak var model: AppModel?
     @Published private(set) var free: Int64 = 0
 
     private static var folder: URL { DownloadPaths.folder }
@@ -112,6 +114,39 @@ final class Downloads: NSObject, ObservableObject {
         guard let e = entry(uid), e.state == .done else { return nil }
         let u = Self.folder.appendingPathComponent(e.file)
         return FileManager.default.fileExists(atPath: u.path) ? u : nil
+    }
+
+    /// the subtitles saved next to a download: "Show - S01E02.no.srt" -> (file, "no")
+    func savedSubtitles(_ uid: String) -> [(url: URL, lang: String)] {
+        guard let e = entry(uid), e.state == .done else { return [] }
+        let video = Self.folder.appendingPathComponent(e.file)
+        let base = video.deletingPathExtension().lastPathComponent
+        let files = (try? FileManager.default.contentsOfDirectory(at: video.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension.lowercased() == "srt" && $0.lastPathComponent.hasPrefix(base + ".") }
+            .map { f in (f, f.deletingPathExtension().pathExtension.lowercased()) }
+            .sorted { $0.lang < $1.lang }
+    }
+
+    /// Subtitles from OpenSubtitles saved next to a finished download, in each language wanted that isn't there yet
+    /// (subtitles.js): they play offline too, and Plex / Kodi find them.
+    func fetchSubtitles(_ id: String) async {
+        guard let model, let e = entries.first(where: { $0.id == id }), e.state == .done,
+              PlayerController.openSubtitles.available, !model.osUser.isEmpty, !model.osPassword.isEmpty else { return }
+        let have = Set(savedSubtitles(e.uid).map(\.lang))
+        let owner = e.kind == .episode ? model.item(e.seriesUid) : model.item(e.uid)
+        let video = Self.folder.appendingPathComponent(e.file)
+        for lang in model.subSearchList.prefix(3) where !have.contains(lang) {
+            var found: [OpenSubtitles.Result] = []
+            for q in OpenSubtitles.queries(e.item, tmdb: owner?.tmdb ?? "", languages: [lang]) {
+                found = (try? await PlayerController.openSubtitles.search(q)) ?? []
+                if !found.isEmpty { break }
+            }
+            guard let best = OpenSubtitles.rank(found, languages: [lang]).first,
+                  let r = try? await PlayerController.openSubtitles.download(best.fileId, user: model.osUser, pass: model.osPassword) else { continue }
+            let file = video.deletingPathExtension().appendingPathExtension("\(lang).srt")
+            try? r.srt.write(to: file)
+            if r.remaining == 0 { break }   // no downloads left today
+        }
     }
 
     static func canDownload(_ it: Item) -> Bool {
@@ -184,6 +219,7 @@ final class Downloads: NSObject, ObservableObject {
     func remove(_ id: String) {
         guard let e = entries.first(where: { $0.id == id }) else { return }
         session.getAllTasks { tasks in for t in tasks where t.taskDescription == id { t.cancel() } }
+        for s in savedSubtitles(e.uid) { try? FileManager.default.removeItem(at: s.url) }
         try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(e.file))
         // the empty folders go too
         var dir = Self.folder.appendingPathComponent(e.file).deletingLastPathComponent()
@@ -257,6 +293,7 @@ final class Downloads: NSObject, ObservableObject {
                 entries[i].size = size
                 entries[i].received = size
                 savePoster(entries[i])
+                Task { await fetchSubtitles(id) }
             } catch {
                 entries[i].state = .failed
                 entries[i].error = "Couldn’t save the file: \(error.localizedDescription)"
@@ -396,6 +433,7 @@ struct DownloadsView: View {
                     Button("Delete", role: .destructive) { downloads.remove(e.id) }
                     if e.state == .downloading || e.state == .queued { Button("Pause") { downloads.pause(e.id) } }
                     if e.state == .paused || e.state == .failed { Button("Resume") { downloads.resume(e.id) }.tint(Theme.accent) }
+                    if e.state == .done { Button("Subtitles") { Task { await downloads.fetchSubtitles(e.id) } }.tint(.blue) }
                 }
             }
             if !downloads.entries.isEmpty {

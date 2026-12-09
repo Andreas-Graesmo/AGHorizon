@@ -72,6 +72,40 @@ extension AppModel {
         return p == "off" ? "" : p.isEmpty ? subLang : p
     }
 
+    // MARK: how subtitles look (tuner.subLook, as the web app keeps it)
+
+    static let subSizes: [(key: String, label: String, scale: Float)] = [("s", "Small", 0.75), ("m", "Medium", 1), ("l", "Large", 1.3), ("xl", "Extra large", 1.6)]
+    static let subColors: [(hex: String, label: String)] = [("#ffffff", "White"), ("#ffe14d", "Yellow"), ("#6fe3ff", "Cyan"), ("#7dff8a", "Green")]
+
+    var subLook: [String: JSON] { store.get("tuner.subLook")?.object ?? [:] }
+    var subSize: String {
+        get { subLook["size"]?.string ?? "m" }
+        set { setLook("size", newValue) }
+    }
+    var subColor: String {
+        get { subLook["color"]?.string ?? "#ffffff" }
+        set { setLook("color", newValue) }
+    }
+    var subBold: Bool {
+        get { subLook["bold"] == .bool(true) }
+        set { var l = subLook; l["bold"] = .bool(newValue); store.set("tuner.subLook", .object(l)); applyLook() }
+    }
+    private func setLook(_ k: String, _ v: String) {
+        var l = subLook
+        l[k] = .string(v)
+        store.set("tuner.subLook", .object(l))
+        applyLook()
+    }
+
+    /// the player follows the settings: at once for what plays, and for what plays next
+    func applyLook() {
+        PlayerEngine.subtitleScale = Self.subSizes.first { $0.key == subSize }?.scale ?? 1
+        PlayerEngine.subtitleColor = Int(subColor.dropFirst(), radix: 16) ?? 0xFFFFFF
+        PlayerEngine.subtitleBold = subBold
+        objectWillChange.send()
+        lookChanged?()
+    }
+
     // MARK: hidden categories
 
     /// "pid:mode" -> the categories hidden there: what's in them is left out everywhere
@@ -112,6 +146,21 @@ struct LanguagesView: View {
                 languagePicker("Turn on subtitles automatically", off: "Off", value: Binding(get: { model.subLang }, set: { model.subLang = $0 }))
             } footer: {
                 Text("When a movie or episode has subtitles in this language, they go on by themselves. What you pick in the player is remembered for that series or movie.")
+            }
+            Section {
+                Picker("Size", selection: Binding(get: { model.subSize }, set: { model.subSize = $0 })) {
+                    ForEach(AppModel.subSizes, id: \.key) { Text($0.label).tag($0.key) }
+                }
+                Picker("Colour", selection: Binding(get: { model.subColor }, set: { model.subColor = $0 })) {
+                    ForEach(AppModel.subColors, id: \.hex) { c in
+                        Label { Text(c.label) } icon: { Image(systemName: "circle.fill").foregroundStyle(Color(hex: c.hex)) }.tag(c.hex)
+                    }
+                }
+                Toggle("Bold letters", isOn: Binding(get: { model.subBold }, set: { model.subBold = $0 }))
+            } header: {
+                Text("How subtitles look")
+            } footer: {
+                Text("For the subtitles in the video, OpenSubtitles’ and those saved with a download.")
             }
             Section {
                 TextField("Languages, e.g. no, en", text: Binding(get: { model.subSearchLangs }, set: { model.subSearchLangs = $0 }))
@@ -239,5 +288,13 @@ struct PlayerSettingsView: View {
         }
         .navigationTitle("Player")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+extension Color {
+    /// "#ff7a59"
+    init(hex: String) {
+        let v = Int(hex.dropFirst(), radix: 16) ?? 0xFFFFFF
+        self.init(red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255)
     }
 }
