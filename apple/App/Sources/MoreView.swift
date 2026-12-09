@@ -457,19 +457,17 @@ struct AboutPane: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        Form {
-            Section {
-                LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
-                Text("AG Horizon, written in Swift.").foregroundStyle(Theme.muted)
+        ScrollView {
+            SetCard {
+                SetRow(title: "AG Horizon " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""),
+                       sub: "Live TV, movies and series from your own playlists.", first: true)
+                SetRow(title: "Recently viewed", sub: "What you watched, newest first. Your progress and favorites stay.") {
+                    Button("Clear Recently viewed") { model.clearRecent() }
+                        .buttonStyle(.agGhost).disabled(model.recent.isEmpty)
+                }
             }
-            .listRowBackground(Theme.panel)
-            Section {
-                Button("Clear Recently viewed", role: .destructive) { model.clearRecent() }
-                    .disabled(model.recent.isEmpty)
-            }
-            .listRowBackground(Theme.panel)
+            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 30)
         }
-        .agForm()
     }
 }
 

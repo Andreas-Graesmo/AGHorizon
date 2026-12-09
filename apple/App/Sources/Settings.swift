@@ -136,55 +136,59 @@ struct LanguagesView: View {
     @State private var account = ""
 
     var body: some View {
-        Form {
-            Section {
-                languagePicker("Preferred audio language", off: "The video’s own default", value: Binding(get: { model.audioLang }, set: { model.audioLang = $0 }))
-            } footer: {
-                Text("When a movie, episode or channel has several audio tracks, this language is picked. What you pick in the player is remembered for that series, movie or channel.")
-            }
-            .listRowBackground(Theme.panel)
-            Section {
-                languagePicker("Turn on subtitles automatically", off: "Off", value: Binding(get: { model.subLang }, set: { model.subLang = $0 }))
-            } footer: {
-                Text("When a movie or episode has subtitles in this language, they go on by themselves. What you pick in the player is remembered for that series or movie.")
-            }
-            .listRowBackground(Theme.panel)
-            Section {
-                Picker("Size", selection: Binding(get: { model.subSize }, set: { model.subSize = $0 })) {
-                    ForEach(AppModel.subSizes, id: \.key) { Text($0.label).tag($0.key) }
+        ScrollView {
+            VStack(spacing: 16) {
+                SetCard {
+                    SetRow(title: "Preferred audio language",
+                           sub: "When a movie, episode or channel has several audio tracks, this language is picked. What you pick in the player is remembered for that series, movie or channel.",
+                           first: true) {
+                        languagePicker(off: "The video’s own default", value: Binding(get: { model.audioLang }, set: { model.audioLang = $0 }))
+                    }
+                    SetRow(title: "Turn on subtitles automatically",
+                           sub: "When a movie or episode has subtitles in this language, they go on by themselves. What you pick in the player is remembered for that series or movie.") {
+                        languagePicker(off: "Off", value: Binding(get: { model.subLang }, set: { model.subLang = $0 }))
+                    }
+                    SetRow(title: "Subtitle size",
+                           sub: "For the subtitles in the video, OpenSubtitles’ and those saved with a download. Colour and background stay VLC’s own: this VLC has no setting for them.") {
+                        Seg(options: AppModel.subSizes.map { ($0.key, $0.label) },
+                            value: Binding(get: { model.subSize }, set: { model.subSize = $0 }))
+                    }
                 }
-            } header: {
-                Text("How subtitles look")
-            } footer: {
-                Text("For the subtitles in the video, OpenSubtitles’ and those saved with a download. Colour and background stay VLC’s own: this VLC has no setting for them.")
+                SetCard {
+                    SetRow(title: "OpenSubtitles",
+                           sub: PlayerController.openSubtitles.available
+                               ? "Subtitles from opensubtitles.com in the player’s subtitles menu, in these languages. A free account there gives 5 downloads a day. The password stays on this device."
+                               : "OpenSubtitles isn’t available in this build of the app.",
+                           first: true) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            TextField("Languages, e.g. no, en", text: Binding(get: { model.subSearchLangs }, set: { model.subSearchLangs = $0 }))
+                                .textInputAutocapitalization(.never).autocorrectionDisabled().font(.ag(16)).agInput()
+                            TextField("Username", text: Binding(get: { model.osUser }, set: { model.osUser = $0 }))
+                                .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username).font(.ag(16)).agInput()
+                            SecureField("Password", text: Binding(get: { model.osPassword }, set: { model.osPassword = $0 }))
+                                .textContentType(.password).font(.ag(16)).agInput()
+                            HStack(spacing: 10) {
+                                Button(checking ? "Logging in…" : "Check the account") { Task { await check() } }
+                                    .buttonStyle(.agGhost)
+                                    .disabled(checking || model.osUser.isEmpty || model.osPassword.isEmpty)
+                                if !account.isEmpty { Text(account).font(.ag(13)).foregroundStyle(Theme.muted) }
+                            }
+                            .padding(.top, 2)
+                        }
+                    }
+                }
             }
-            .listRowBackground(Theme.panel)
-            Section {
-                TextField("Languages, e.g. no, en", text: Binding(get: { model.subSearchLangs }, set: { model.subSearchLangs = $0 }))
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField("Username", text: Binding(get: { model.osUser }, set: { model.osUser = $0 }))
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username)
-                SecureField("Password", text: Binding(get: { model.osPassword }, set: { model.osPassword = $0 }))
-                    .textContentType(.password)
-                Button(checking ? "Logging in…" : "Check the account") { Task { await check() } }
-                    .disabled(checking || model.osUser.isEmpty || model.osPassword.isEmpty)
-                if !account.isEmpty { Text(account).font(.ag(13)).foregroundStyle(Theme.muted) }
-            } header: {
-                Text("OpenSubtitles")
-            } footer: {
-                Text(PlayerController.openSubtitles.available
-                     ? "Subtitles from opensubtitles.com in the player’s subtitles menu, in these languages. A free account there gives 5 downloads a day. The password stays on this device."
-                     : "OpenSubtitles isn’t available in this build of the app.")
-            }
-            .listRowBackground(Theme.panel)
+            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 30)
         }
-        .agForm()
+        .scrollDismissesKeyboard(.interactively)
     }
 
-    private func languagePicker(_ title: String, off: String, value: Binding<String>) -> some View {
-        Picker(title, selection: value) {
-            Text(off).tag("")
-            ForEach(Languages.choices.sorted { Languages.name($0) < Languages.name($1) }, id: \.self) { Text(Languages.name($0)).tag($0) }
+    private func languagePicker(off: String, value: Binding<String>) -> some View {
+        SelectBox(value: value.wrappedValue.isEmpty ? off : Languages.name(value.wrappedValue)) {
+            Picker("", selection: value) {
+                Text(off).tag("")
+                ForEach(Languages.choices.sorted { Languages.name($0) < Languages.name($1) }, id: \.self) { Text(Languages.name($0)).tag($0) }
+            }
         }
     }
 
@@ -272,22 +276,16 @@ struct PlayerSettingsView: View {
     @AppStorage("agh.softwareDecoding") private var software = false
 
     var body: some View {
-        Form {
-            Section {
-                Picker("Decoding", selection: $software) {
-                    Text("The phone's chip").tag(false)
-                    Text("VLC's own").tag(true)
+        ScrollView {
+            SetCard {
+                SetRow(title: "Decoding",
+                       sub: "The phone's chip is faster and easier on the battery. VLC's own decoder is a way round pictures the chip gets wrong. Also in the player's ••• menu.",
+                       first: true) {
+                    Seg(options: [(false, "The phone's chip"), (true, "VLC's own")], value: $software)
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } header: {
-                Text("Decoding")
-            } footer: {
-                Text("The phone's chip is faster and easier on the battery. VLC's own decoder is a way round pictures the chip gets wrong. Also in the player's ••• menu.")
             }
-            .listRowBackground(Theme.panel)
+            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 30)
         }
-        .agForm()
     }
 }
 

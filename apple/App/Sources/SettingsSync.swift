@@ -19,19 +19,16 @@ struct SyncView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                Text("Keeps Recently viewed, where you stopped and your favorites the same on every device you use. It’s encrypted on this device with your sync code before it leaves, so nobody else can read it, not even AG Horizon. Playlists and logins aren’t synced: add the same playlist on each device.")
-                    .font(.ag(13)).foregroundStyle(Theme.muted)
+        ScrollView {
+            SetCard {
+                SetRow(title: "Sync between your devices",
+                       sub: "Keeps Recently viewed, where you stopped and your favorites the same on every device you use. It’s encrypted on this device with your sync code before it leaves, so nobody else can read it, not even AG Horizon. Playlists and logins aren’t synced: add the same playlist on each device.",
+                       first: true)
+                if sync.on { onRows } else { offRows }
             }
-            .listRowBackground(Theme.panel)
-            if sync.on { onSections } else { offSections }
-            if !sync.message.isEmpty {
-                Section { Text(sync.message).foregroundStyle(Theme.red) }
-                .listRowBackground(Theme.panel)
-            }
+            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 30)
         }
-        .agForm()
+        .scrollDismissesKeyboard(.interactively)
         .disabled(working)
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { r in
             if case .success(let u) = r { sync.setFolder(u) }
@@ -57,6 +54,12 @@ struct SyncView: View {
         }
     }
 
+    @ViewBuilder private var message: some View {
+        if !sync.message.isEmpty {
+            Text(sync.message).font(.ag(13)).foregroundStyle(Theme.red).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private func run(_ f: @escaping () async -> Void) {
         working = true
         Task {
@@ -65,91 +68,119 @@ struct SyncView: View {
         }
     }
 
-    @ViewBuilder private var offSections: some View {
-        Section("Where to keep it") {
-            Picker("Where", selection: $mode) {
-                Text("AG Horizon cloud").tag("cloud")
-                Text("A synced folder").tag("folder")
-            }
-            .pickerStyle(.segmented)
-            Text(mode == "cloud" ? "On AG Horizon’s sync server, encrypted. Works wherever you are."
-                 : "In a folder iCloud Drive, Dropbox or another service already syncs. Pick the same folder on each device.")
-                .font(.ag(13)).foregroundStyle(Theme.muted)
-            if mode == "folder" {
-                Button(sync.folderName.isEmpty ? "Choose folder…" : "Folder: \(sync.folderName)") { choosingFolder = true }
+    @ViewBuilder private var offRows: some View {
+        SetRow(title: "Where to keep it",
+               sub: mode == "cloud" ? "On AG Horizon’s sync server, encrypted. Works wherever you are."
+                   : "In a folder your cloud storage already syncs, like iCloud Drive or Dropbox. Encrypted, and no AG Horizon server involved.") {
+            Seg(options: [("cloud", "AG Horizon cloud"), ("folder", "A synced folder")], value: $mode)
+        }
+        if mode == "folder" {
+            SetRow(title: "Folder", sub: sync.folderName.isEmpty ? "None chosen yet. Pick the same synced folder on each device." : sync.folderName) {
+                Button(sync.folderName.isEmpty ? "Choose folder…" : "Change") { choosingFolder = true }.buttonStyle(.agGhost)
             }
         }
-        .listRowBackground(Theme.panel)
         let ready = mode == "cloud" || !sync.folderName.isEmpty
-        Section {
-            if joining {
-                TextField("XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXX", text: $typed)
-                    .textInputAutocapitalization(.characters).autocorrectionDisabled().font(.body.monospaced())
-                Button("Connect") { run { if await sync.join(typed, mode: mode) { joining = false } } }
-                Button("Cancel", role: .cancel) { joining = false }
-            } else {
-                Button("Create a sync code") { run { await sync.create(mode: mode); showCode = true } }.disabled(!ready)
-                Button("I have a code") { joining = true }.disabled(!ready)
+        if joining {
+            SetRow(title: "Enter the sync code", sub: "From Settings › Sync on the device where sync is on.") {
+                VStack(alignment: .leading, spacing: 10) {
+                    TextField("XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXX", text: $typed)
+                        .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                        .font(.system(size: 16, design: .monospaced)).agInput()
+                    message
+                    HStack(spacing: 10) {
+                        Button("Connect") { run { if await sync.join(typed, mode: mode) { joining = false } } }
+                            .buttonStyle(.agAccent).disabled(typed.isEmpty)
+                        Button("Cancel") { joining = false; sync.message = "" }.buttonStyle(.agGhost)
+                    }
+                }
             }
-        } header: {
-            Text("Turn on sync")
-        } footer: {
-            Text("Create a code on the first device, then enter it on the others.")
+        } else {
+            SetRow(title: "Turn on sync", sub: "Create a code on the first device, then enter it on the others.") {
+                VStack(alignment: .leading, spacing: 10) {
+                    message
+                    HStack(spacing: 10) {
+                        Button("Create a sync code") { run { await sync.create(mode: mode); showCode = true } }
+                            .buttonStyle(.agAccent).disabled(!ready)
+                        Button("I have a code") { joining = true; sync.message = "" }.buttonStyle(.agGhost).disabled(!ready)
+                    }
+                }
+            }
         }
-        .listRowBackground(Theme.panel)
     }
 
-    @ViewBuilder private var onSections: some View {
-        Section {
-            if let l = sync.cfg.last {
-                if l.ok {
-                    Text("Last synced \(Date(timeIntervalSince1970: l.at / 1000).formatted(.relative(presentation: .named))) · \(sync.cfg.mode == "folder" ? "A synced folder" : "AG Horizon cloud")")
-                } else {
-                    Text("Couldn’t sync: \(l.error ?? "")").foregroundStyle(Theme.red)
+    private func ago(_ ms: Double) -> String {
+        Date(timeIntervalSince1970: ms / 1000).formatted(.relative(presentation: .named))
+    }
+
+    @ViewBuilder private var onRows: some View {
+        let last = sync.cfg.last
+        let where_ = sync.cfg.mode == "folder" ? "A synced folder" : "AG Horizon cloud"
+        SetRow(title: last?.ok == false ? "Sync has a problem" : "Sync is on",
+               sub: last.map { $0.ok ? "Last synced \(ago($0.at)) · \(where_)" : "" } ?? "Starting…") {
+            VStack(alignment: .leading, spacing: 10) {
+                if let last, !last.ok {
+                    Text("Couldn’t sync \(ago(last.at)): \(last.error ?? "")").font(.ag(13)).foregroundStyle(Theme.red)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-            } else {
-                Text("Starting…")
+                message
+                Button(sync.busy ? "Syncing…" : "Sync now") { Task { await sync.cycle(full: true) } }
+                    .buttonStyle(.agGhost).disabled(sync.busy)
             }
-            Button(sync.busy ? "Syncing…" : "Sync now") { Task { await sync.cycle(full: true) } }.disabled(sync.busy)
-        } header: { Text(sync.cfg.last?.ok == false ? "Sync has a problem" : "Sync is on") }
-        .listRowBackground(Theme.panel)
-        Section {
-            Text(showCode ? sync.code : String(sync.code.prefix(4)) + String(sync.code.dropFirst(4).map { $0 == "-" ? "-" : "•" }))
-                .font(.body.monospaced()).textSelection(.enabled)
-            Button(showCode ? "Hide" : "Show") { showCode.toggle() }
-            Button("Copy") { UIPasteboard.general.string = sync.code }
-        } header: { Text("Sync code") } footer: {
-            Text("Enter it on your other devices: Sync › I have a code. Anyone with this code can read what you sync, so keep it like a password.")
         }
-        .listRowBackground(Theme.panel)
-        Section("Devices") {
-            let devs = sync.cfg.devices.sorted { a, b in
-                if (a.key == sync.cfg.device) != (b.key == sync.cfg.device) { return a.key == sync.cfg.device }
-                return (SyncTime.ms(a.value.at) ?? 0) > (SyncTime.ms(b.value.at) ?? 0)
-            }
-            ForEach(devs, id: \.key) { id, d in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(d.name) + Text(id == sync.cfg.device ? "  · This device" : "").foregroundColor(.secondary)
-                        Text(d.bad != nil ? "Its data can’t be read with this code"
-                             : "Synced \(Date(timeIntervalSince1970: (SyncTime.ms(d.at) ?? 0) / 1000).formatted(.relative(presentation: .named)))")
-                            .font(.ag(12)).foregroundStyle(Theme.muted)
-                    }
-                    Spacer()
-                    if id != sync.cfg.device {
-                        Button(role: .destructive) { run { await sync.removeDevice(id) } } label: { Image(systemName: "xmark.circle") }
-                            .buttonStyle(.borderless)
-                    }
+        SetRow(title: "Sync code",
+               sub: "Enter it on your other devices: Settings › Sync › I have a code. Anyone with this code can read what you sync, so keep it like a password.") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(showCode ? sync.code : String(sync.code.prefix(4)) + String(sync.code.dropFirst(4).map { $0 == "-" ? "-" : "•" }))
+                    .font(.system(size: 15, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.text)
+                    .textSelection(.enabled).agInput()
+                HStack(spacing: 10) {
+                    Button(showCode ? "Hide" : "Show") { showCode.toggle() }.buttonStyle(.agGhost)
+                    Button("Copy") { UIPasteboard.general.string = sync.code }.buttonStyle(.agGhost)
                 }
             }
         }
-        .listRowBackground(Theme.panel)
-        Section {
-            Button("New code") { confirm = .newCode }
-            Button("Turn off") { confirm = .off }
-            Button("Delete synced data", role: .destructive) { confirm = .delete }
-        } header: { Text("Stop or start over") } footer: { Text("A new code shuts out every device that only knows the old one.") }
-        .listRowBackground(Theme.panel)
+        let devs = sync.cfg.devices.sorted { a, b in
+            if (a.key == sync.cfg.device) != (b.key == sync.cfg.device) { return a.key == sync.cfg.device }
+            return (SyncTime.ms(a.value.at) ?? 0) > (SyncTime.ms(b.value.at) ?? 0)
+        }
+        SetRow(title: "Devices", sub: devs.count == 1 ? "Only this one so far." : "\(devs.count) devices use this code.") {
+            VStack(spacing: 8) {
+                ForEach(devs, id: \.key) { id, d in
+                    HStack(spacing: 12) {
+                        Image(systemName: "display").font(.system(size: 15)).foregroundStyle(Theme.muted)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(d.name).font(.ag(15, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                                if id == sync.cfg.device {
+                                    Text("This device").font(.ag(11, .semibold)).foregroundStyle(Theme.muted)
+                                        .padding(.horizontal, 7).padding(.vertical, 2)
+                                        .background(Theme.panel3, in: SwiftUI.Capsule())
+                                }
+                            }
+                            Text(d.bad != nil ? "Its data can’t be read with this code" : "Synced \(ago(SyncTime.ms(d.at) ?? 0))")
+                                .font(.ag(12)).foregroundStyle(Theme.muted)
+                        }
+                        Spacer(minLength: 0)
+                        if id != sync.cfg.device {
+                            Button { run { await sync.removeDevice(id) } } label: {
+                                Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.red)
+                                    .frame(width: 33, height: 33)
+                            }
+                            .accessibilityLabel("Remove \(d.name)")
+                        }
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+            }
+        }
+        SetRow(title: "Stop or start over", sub: "A new code shuts out every device that only knows the old one.") {
+            FlowLayout(spacing: 8) {
+                Button("New code") { confirm = .newCode }.buttonStyle(.agGhost)
+                Button("Turn off") { confirm = .off }.buttonStyle(.agGhost)
+                Button { confirm = .delete } label: { Text("Delete synced data").foregroundStyle(Theme.red) }.buttonStyle(.agGhost)
+            }
+        }
     }
 }
 

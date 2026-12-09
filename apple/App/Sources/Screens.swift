@@ -4,7 +4,7 @@ import Foundation
 
 /// For the CI's screenshots (Debug builds only): AGH_DEMO, a playlist link to add when there is none, and AGH_SCREEN,
 /// the screen to show once it has loaded – home, live, series, movies, more, series-page, movie-page, guide, search,
-/// playlists, settings, favorites.
+/// playlists, settings, sync, languages, favorites.
 @MainActor
 enum Screens {
     static func setUp(_ model: AppModel) {
@@ -33,6 +33,8 @@ enum Screens {
         case "search": router.go(.search)
         case "playlists": router.go(.playlists)
         case "settings": router.go(.settings)
+        case "sync": router.go(.settings, pane: .sync)
+        case "languages": router.go(.settings, pane: .languages)
         case "favorites": router.go(.favorites)
         default: router.tab = .home
         }
