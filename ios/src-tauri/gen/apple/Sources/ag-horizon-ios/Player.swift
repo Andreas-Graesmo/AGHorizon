@@ -150,6 +150,7 @@ final class VideoDrawable: NSObject, VLCDrawable, VLCPictureInPictureDrawable, V
             v.frame = host.bounds
             v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             host.addSubview(v)
+            self?.engine?.note("VLC: a picture view (\(host.subviews.count) in all)")
         }
         if Thread.isMainThread { add() } else { DispatchQueue.main.async(execute: add) }
     }
@@ -235,6 +236,18 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
             if (progress < 1) != self.buffering { self.note(progress < 1 ? "VLC: buffering" : "VLC: buffered") }
             self.buffering = progress < 1
         }
+    }
+
+    // video tracks coming and going: a new one means a new picture output, and a new Picture in Picture
+    @objc(mediaPlayerTrackAdded:withType:)
+    func trackAdded(_ id: String, type: VLCMedia.TrackType) {
+        guard type == .video else { return }
+        DispatchQueue.main.async { self.note("VLC: video track \(id) added") }
+    }
+    @objc(mediaPlayerTrackRemoved:withType:)
+    func trackRemoved(_ id: String, type: VLCMedia.TrackType) {
+        guard type == .video else { return }
+        DispatchQueue.main.async { self.note("VLC: video track \(id) removed") }
     }
 
     /// What happened, newest last: More › What happened shows it, to tell what went wrong where nothing else does
@@ -324,8 +337,10 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
     }
 
     fileprivate func pipReady(_ c: VLCPictureInPictureWindowControlling?) {
+        let again = pip != nil && c != nil && pip !== c
         pip = c
-        note(c == nil ? "PiP: not available" : "PiP: ready")
+        let videos = player.videoTracks.map { "\($0.trackId)\($0.isSelected ? "*" : "")" }.joined(separator: " ")
+        note(c == nil ? "PiP: not available" : again ? "PiP: ready again, a new one (video \(videos))" : "PiP: ready (video \(videos))")
         c?.stateChangeEventHandler = { [weak self] started in
             DispatchQueue.main.async {
                 guard let self else { return }
