@@ -151,16 +151,10 @@ struct LanguagesView: View {
                 Picker("Size", selection: Binding(get: { model.subSize }, set: { model.subSize = $0 })) {
                     ForEach(AppModel.subSizes, id: \.key) { Text($0.label).tag($0.key) }
                 }
-                Picker("Colour", selection: Binding(get: { model.subColor }, set: { model.subColor = $0 })) {
-                    ForEach(AppModel.subColors, id: \.hex) { c in
-                        Label { Text(c.label) } icon: { Image(systemName: "circle.fill").foregroundStyle(Color(hex: c.hex)) }.tag(c.hex)
-                    }
-                }
-                Toggle("Bold letters", isOn: Binding(get: { model.subBold }, set: { model.subBold = $0 }))
             } header: {
                 Text("How subtitles look")
             } footer: {
-                Text("For the subtitles in the video, OpenSubtitles’ and those saved with a download.")
+                Text("For the subtitles in the video, OpenSubtitles’ and those saved with a download. Colour and background stay VLC’s own: this VLC has no setting for them.")
             }
             Section {
                 TextField("Languages, e.g. no, en", text: Binding(get: { model.subSearchLangs }, set: { model.subSearchLangs = $0 }))
