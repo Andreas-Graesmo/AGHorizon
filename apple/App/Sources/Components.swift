@@ -10,7 +10,7 @@ struct Artwork: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08))
+            RoundedRectangle(cornerRadius: 8).fill(Theme.tile)
             if let u = URL(string: url), !url.isEmpty {
                 AsyncImage(url: u) { phase in
                     if let image = phase.image {
@@ -29,8 +29,8 @@ struct Artwork: View {
 
     private var placeholder: some View {
         SwiftUI.Text(TextTools.initials(name))
-            .font(.system(size: 18, weight: .semibold))
-            .foregroundStyle(.secondary)
+            .font(.ag(18, .heavy))
+            .foregroundStyle(Theme.muted)
     }
 }
 
@@ -41,7 +41,7 @@ struct ProgressLine: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Rectangle().fill(Color.white.opacity(0.25))
+                Rectangle().fill(Theme.panel3)
                 Rectangle().fill(Theme.accent).frame(width: g.size.width * max(0, min(1, fraction)))
             }
         }
@@ -50,33 +50,59 @@ struct ProgressLine: View {
     }
 }
 
-/// a poster with its title, for the movie and series grids
+/// a poster with its title, for the movie and series grids (.poster-card)
 struct PosterCell: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var discover: Discover
     var item: Item
+    var sub = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ZStack(alignment: .bottom) {
-                Artwork(url: item.logo, name: item.name)
-                if let p = model.progress(item.uid), p.fraction > 0.01 {
-                    ProgressLine(fraction: p.fraction).padding(6)
+        VStack(spacing: 0) {
+            CardImage(url: item.logo, name: item.name, progress: model.progress(item.uid).map { $0.watched ? 0 : $0.fraction } ?? 0)
+                .overlay(alignment: .topTrailing) {
+                    let n = discover.newCount(item.uid)
+                    if n > 0 {
+                        Text(n == 1 ? "NEW" : "\(n) NEW").font(.ag(10, .heavy)).kerning(0.4)
+                            .padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 6))
+                            .foregroundStyle(Theme.accentInk)
+                            .padding(6)
+                    }
                 }
-            }
-            .overlay(alignment: .topTrailing) {
-                let n = discover.newCount(item.uid)
-                if n > 0 {
-                    Text(n == 1 ? "NEW" : "\(n) NEW").font(.caption2.bold())
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 4))
-                        .foregroundStyle(Color.black)
-                        .padding(4)
-                }
-            }
-            Text(item.name).font(.caption).lineLimit(2).foregroundStyle(.primary)
-            if !item.year.isEmpty { Text(item.year).font(.caption2).foregroundStyle(.secondary) }
+            CardTitle(title: item.name, sub: sub)
         }
+        .contentShape(Rectangle())
+    }
+}
+
+/// .live-card: a channel's logo on a tile, its name, and what is on
+struct LiveCell: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var player: PlayerController
+    var item: Item
+
+    var body: some View {
+        VStack(spacing: 0) {
+            CardImage(url: item.logo, name: item.name, live: true)
+                .overlay {
+                    if player.current?.uid == item.uid {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.accent, lineWidth: 2)
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if model.isFav(item.uid) {
+                        Image(systemName: "heart").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                            .padding(5).background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 7)).padding(5)
+                    }
+                }
+            TimelineView(.everyMinute) { ctx in
+                let t = ctx.date.timeIntervalSince1970 * 1000
+                let now = Guide.nowNext(model.programmes(item), at: t).now
+                CardTitle(title: item.name, sub: now?.title ?? item.group, lines: 1)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -91,21 +117,21 @@ struct ChannelRow: View {
             Artwork(url: item.logo, name: item.name, ratio: 1, fit: true).frame(width: 44)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name).lineLimit(1)
-                    .foregroundStyle(player.current?.uid == item.uid ? Theme.accent : Color.primary)
+                    .foregroundStyle(player.current?.uid == item.uid ? Theme.accent : Theme.text)
                 TimelineView(.everyMinute) { ctx in
                     let t = ctx.date.timeIntervalSince1970 * 1000
                     if let now = Guide.nowNext(model.programmes(item), at: t).now {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(now.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(now.title).font(.ag(12)).foregroundStyle(Theme.muted).lineLimit(1)
                             ProgressLine(fraction: (t - now.start) / max(1, now.end - now.start)).frame(maxWidth: 120)
                         }
                     } else {
-                        Text(item.group).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(item.group).font(.ag(12)).foregroundStyle(Theme.muted).lineLimit(1)
                     }
                 }
             }
             Spacer()
-            if model.isFav(item.uid) { Image(systemName: "star.fill").font(.caption).foregroundStyle(Theme.accent) }
+            if model.isFav(item.uid) { Image(systemName: "heart.fill").font(.ag(12)).foregroundStyle(Theme.accent) }
         }
         .contentShape(Rectangle())
     }
@@ -117,28 +143,28 @@ struct StatusText: View {
 
     var body: some View {
         switch state {
-        case .loading?: Text("Loading…").foregroundStyle(.secondary)
-        case .ok?: Text("Loaded").foregroundStyle(.green)
-        case .failed(let m)?: Text(m).foregroundStyle(.red)
-        case nil: Text("Not loaded").foregroundStyle(.secondary)
+        case .loading?: Text("Loading…").foregroundStyle(Theme.muted)
+        case .ok?: Text("Loaded").foregroundStyle(Theme.green)
+        case .failed(let m)?: Text(m).foregroundStyle(Theme.red)
+        case nil: Text("Not loaded").foregroundStyle(Theme.muted)
         }
     }
 }
 
-/// what a list shows when it has nothing
+/// what a list shows when it has nothing (.empty-state): a big icon in the accent, a title and a line
 struct EmptyNote: View {
     var title: String
     var text: String
     var icon: String
 
     var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: icon).font(.system(size: 40)).foregroundStyle(.secondary)
-            Text(title).font(.headline)
-            Text(text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        VStack(spacing: 0) {
+            Image(systemName: icon).font(.system(size: 34, weight: .regular)).foregroundStyle(Theme.accent).padding(.bottom, 14)
+            Text(title).font(.ag(18, .strong)).foregroundStyle(Theme.text).padding(.bottom, 6).multilineTextAlignment(.center)
+            Text(text).font(.ag(15)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).frame(maxWidth: 420)
         }
-        .padding(30)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 20).padding(.vertical, 60)
+        .frame(maxWidth: .infinity)
     }
 }
 

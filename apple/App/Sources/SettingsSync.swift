@@ -22,14 +22,16 @@ struct SyncView: View {
         Form {
             Section {
                 Text("Keeps Recently viewed, where you stopped and your favorites the same on every device you use. It’s encrypted on this device with your sync code before it leaves, so nobody else can read it, not even AG Horizon. Playlists and logins aren’t synced: add the same playlist on each device.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.ag(13)).foregroundStyle(Theme.muted)
             }
+            .listRowBackground(Theme.panel)
             if sync.on { onSections } else { offSections }
             if !sync.message.isEmpty {
-                Section { Text(sync.message).foregroundStyle(.red) }
+                Section { Text(sync.message).foregroundStyle(Theme.red) }
+                .listRowBackground(Theme.panel)
             }
         }
-        .navigationTitle("Sync")
+        .agForm()
         .disabled(working)
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { r in
             if case .success(let u) = r { sync.setFolder(u) }
@@ -72,11 +74,12 @@ struct SyncView: View {
             .pickerStyle(.segmented)
             Text(mode == "cloud" ? "On AG Horizon’s sync server, encrypted. Works wherever you are."
                  : "In a folder iCloud Drive, Dropbox or another service already syncs. Pick the same folder on each device.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.ag(13)).foregroundStyle(Theme.muted)
             if mode == "folder" {
                 Button(sync.folderName.isEmpty ? "Choose folder…" : "Folder: \(sync.folderName)") { choosingFolder = true }
             }
         }
+        .listRowBackground(Theme.panel)
         let ready = mode == "cloud" || !sync.folderName.isEmpty
         Section {
             if joining {
@@ -93,6 +96,7 @@ struct SyncView: View {
         } footer: {
             Text("Create a code on the first device, then enter it on the others.")
         }
+        .listRowBackground(Theme.panel)
     }
 
     @ViewBuilder private var onSections: some View {
@@ -101,13 +105,14 @@ struct SyncView: View {
                 if l.ok {
                     Text("Last synced \(Date(timeIntervalSince1970: l.at / 1000).formatted(.relative(presentation: .named))) · \(sync.cfg.mode == "folder" ? "A synced folder" : "AG Horizon cloud")")
                 } else {
-                    Text("Couldn’t sync: \(l.error ?? "")").foregroundStyle(.red)
+                    Text("Couldn’t sync: \(l.error ?? "")").foregroundStyle(Theme.red)
                 }
             } else {
                 Text("Starting…")
             }
             Button(sync.busy ? "Syncing…" : "Sync now") { Task { await sync.cycle(full: true) } }.disabled(sync.busy)
         } header: { Text(sync.cfg.last?.ok == false ? "Sync has a problem" : "Sync is on") }
+        .listRowBackground(Theme.panel)
         Section {
             Text(showCode ? sync.code : String(sync.code.prefix(4)) + String(sync.code.dropFirst(4).map { $0 == "-" ? "-" : "•" }))
                 .font(.body.monospaced()).textSelection(.enabled)
@@ -116,6 +121,7 @@ struct SyncView: View {
         } header: { Text("Sync code") } footer: {
             Text("Enter it on your other devices: Sync › I have a code. Anyone with this code can read what you sync, so keep it like a password.")
         }
+        .listRowBackground(Theme.panel)
         Section("Devices") {
             let devs = sync.cfg.devices.sorted { a, b in
                 if (a.key == sync.cfg.device) != (b.key == sync.cfg.device) { return a.key == sync.cfg.device }
@@ -127,7 +133,7 @@ struct SyncView: View {
                         Text(d.name) + Text(id == sync.cfg.device ? "  · This device" : "").foregroundColor(.secondary)
                         Text(d.bad != nil ? "Its data can’t be read with this code"
                              : "Synced \(Date(timeIntervalSince1970: (SyncTime.ms(d.at) ?? 0) / 1000).formatted(.relative(presentation: .named)))")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.ag(12)).foregroundStyle(Theme.muted)
                     }
                     Spacer()
                     if id != sync.cfg.device {
@@ -137,11 +143,13 @@ struct SyncView: View {
                 }
             }
         }
+        .listRowBackground(Theme.panel)
         Section {
             Button("New code") { confirm = .newCode }
             Button("Turn off") { confirm = .off }
             Button("Delete synced data", role: .destructive) { confirm = .delete }
         } header: { Text("Stop or start over") } footer: { Text("A new code shuts out every device that only knows the old one.") }
+        .listRowBackground(Theme.panel)
     }
 }
 
@@ -159,7 +167,7 @@ struct ProfilesView: View {
                         ProfileAvatar(profile: p)
                         TextField("Name", text: Binding(get: { p.name }, set: { model.renameProfile(p.id, $0) }))
                         if p.id == model.profileId {
-                            Text("This one").font(.caption).foregroundStyle(.secondary)
+                            Text("This one").font(.ag(12)).foregroundStyle(Theme.muted)
                         } else {
                             Button("Switch to") { model.switchProfile(p.id) }.buttonStyle(.borderless)
                         }
@@ -176,14 +184,16 @@ struct ProfilesView: View {
             } footer: {
                 Text("Each profile has its own history, favorites, Continue watching, reminders, teams and languages. Playlists and settings are shared. With sync on, profiles and what is in them sync too.")
             }
+            .listRowBackground(Theme.panel)
             Section {
                 Picker("Start as", selection: Binding(get: { model.profileDefault }, set: { model.profileDefault = $0 })) {
                     Text("Ask who’s watching").tag("")
                     ForEach(model.profiles) { Text($0.name).tag($0.id) }
                 }
             } footer: { Text("On this device only.") }
+            .listRowBackground(Theme.panel)
         }
-        .navigationTitle("Profiles")
+        .agForm()
         .alert(item: $deleting) { p in
             Alert(title: Text("Delete \(p.name)?"), message: Text("Its history, favorites and reminders go too, on every device it syncs with."),
                   primaryButton: .destructive(Text("Delete")) { model.deleteProfile(p.id) }, secondaryButton: .cancel())
@@ -205,7 +215,7 @@ struct ProfileAvatar: View {
         let i = max(0, model.profiles.firstIndex(of: profile) ?? 0)
         ZStack {
             Circle().fill(Self.colors[i % Self.colors.count])
-            Text(String(TextTools.initials(profile.name).prefix(1))).font(.system(size: size * 0.45, weight: .bold)).foregroundStyle(.white)
+            Text(String(TextTools.initials(profile.name).prefix(1))).font(.ag(size * 0.45, .bold)).foregroundStyle(.white)
         }
         .frame(width: size, height: size)
     }
@@ -218,7 +228,7 @@ struct WhoIsWatching: View {
 
     var body: some View {
         VStack(spacing: 28) {
-            Text("Who’s watching?").font(.largeTitle.bold())
+            Text("Who’s watching?").font(.ag(30, .bold))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 20)], spacing: 20) {
                 ForEach(model.profiles) { p in
                     Button {
@@ -227,14 +237,14 @@ struct WhoIsWatching: View {
                     } label: {
                         VStack(spacing: 8) {
                             ProfileAvatar(profile: p, size: 84)
-                            Text(p.name).font(.headline)
+                            Text(p.name).font(.ag(16, .semibold))
                         }
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal)
-            Text("Always start as one of them on this device: More › Profiles.").font(.footnote).foregroundStyle(.secondary)
+            Text("Always start as one of them on this device: More › Profiles.").font(.ag(13)).foregroundStyle(Theme.muted)
         }
         .padding()
     }

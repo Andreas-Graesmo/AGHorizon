@@ -7,6 +7,8 @@ import VLCKit
 /// picture plays sound: tap a picture to hear it. Each picture uses a provider connection of its own. Kept under
 /// tuner.mv as the web app keeps it ({ layout, focus, slots: channel snapshots }).
 struct MultiviewView: View {
+    /// the More tab's page: the web app's top bar, the title in the page
+    var root = false
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var player: PlayerController
 
@@ -52,7 +54,7 @@ struct MultiviewView: View {
             }
         }
         .ignoresSafeArea(edges: .bottom)
-        .navigationTitle("Multi view")
+        .agTitle("Multi view", root: root)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -103,13 +105,13 @@ struct MultiviewView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { focus = i; save() }
                 HStack(spacing: 6) {
-                    Image(systemName: focus == i ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.caption2)
-                    Text(ch.name).font(.caption2.weight(.semibold)).lineLimit(1)
+                    Image(systemName: focus == i ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.ag(11))
+                    Text(ch.name).font(.ag(11, .semibold)).lineLimit(1)
                     Spacer(minLength: 0)
                     Menu {
                         Button("Change channel") { picking = i }
                         Button("Remove", role: .destructive) { slots[i] = nil; save() }
-                    } label: { Image(systemName: "ellipsis.circle.fill").font(.callout) }
+                    } label: { Image(systemName: "ellipsis.circle.fill").font(.ag(14.5)) }
                 }
                 .padding(6)
                 .background(LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom))
@@ -121,7 +123,7 @@ struct MultiviewView: View {
                 Color.white.opacity(0.06)
                 VStack(spacing: 6) {
                     ProgressView()
-                    Text(s["name"]?.string ?? "").font(.caption).foregroundStyle(.secondary)
+                    Text(s["name"]?.string ?? "").font(.ag(12)).foregroundStyle(Theme.muted)
                 }
             }
             .onTapGesture { picking = i }
@@ -129,7 +131,7 @@ struct MultiviewView: View {
             Button { picking = i } label: {
                 ZStack {
                     Color.white.opacity(0.06)
-                    Label("Add a channel", systemImage: "plus").font(.footnote)
+                    Label("Add a channel", systemImage: "plus").font(.ag(13))
                 }
             }
             .buttonStyle(.plain)
@@ -206,14 +208,17 @@ struct ChannelPicker: View {
                         HStack(spacing: 10) {
                             Artwork(url: ch.logo, name: ch.name, ratio: 1, fit: true).frame(width: 36)
                             VStack(alignment: .leading) {
-                                Text(ch.name).font(.subheadline)
-                                if !ch.group.isEmpty { Text(ch.group).font(.caption).foregroundStyle(.secondary) }
+                                Text(ch.name).font(.ag(14))
+                                if !ch.group.isEmpty { Text(ch.group).font(.ag(12)).foregroundStyle(Theme.muted) }
                             }
                         }
                     }
                     .buttonStyle(.plain)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(Theme.line)
                 }
             }
+            .agForm()
             .listStyle(.plain)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search channels")
             .navigationTitle("Add a channel")

@@ -16,6 +16,9 @@ targets:
       - path: Sources
       # the player, shared with the Tauri app until this one replaces it
       - path: ../../ios/src-tauri/gen/apple/Sources/ag-horizon-ios/Player.swift
+      # DM Sans, the web app's font (SIL Open Font License, Fonts/OFL.txt): one file per weight the app uses
+      - path: Fonts
+        buildPhase: resources
     info:
       path: Info.plist
       properties:
@@ -24,6 +27,15 @@ targets:
         CFBundleVersion: "1"
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
+        UIAppFonts:
+          - DMSansAG-Regular.ttf
+          - DMSansAG-Medium.ttf
+          - DMSansAG-SemiBold.ttf
+          - DMSansAG-Strong.ttf
+          - DMSansAG-Bold.ttf
+          - DMSansAG-ExtraBold.ttf
+          - DMSansAG-DisplayStrong.ttf
+          - DMSansAG-DisplayBold.ttf
         UIRequiredDeviceCapabilities: [arm64]
         # playlists, logos, posters and streams are often plain http
         NSAppTransportSecurity:

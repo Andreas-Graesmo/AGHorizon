@@ -1,115 +1,353 @@
 import AGHorizonKit
 import SwiftUI
 
-/// The start: continue watching, favorites and what you watched lately
+/// The dashboard (ui.js renderDashboard): a picture at the top that changes every 8 seconds, then rows of cards –
+/// your favorites, live football, what you are watching, new episodes, what you watched, and Trending this week
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var discover: Discover
+    @EnvironmentObject private var router: Router
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 0) {
                 if model.playlists.isEmpty {
-                    EmptyNote(title: "Welcome to AG Horizon", text: "Add your IPTV playlist under More to get started.",
-                              icon: "sparkles.tv")
+                    welcome
+                } else {
+                    let hero = heroItems
+                    if hero.isEmpty {
+                        Color.clear.frame(height: 26)
+                    } else {
+                        HeroCarousel(slides: hero).padding(.bottom, -18)
+                    }
+                    rows
                 }
-                LiveFootballRow()
-                row("Continue watching", model.continueWatching, wide: true)
-                newEpisodes
-                if discover.trending.count >= 5 {
-                    itemRow("Trending this week", discover.trending.map(\.it))
-                } else if discover.trendDone {
-                    // too few found, or no TMDB: the newest instead
-                    itemRow("Recently added", recentlyAdded)
-                }
-                row("Favorites", model.favs.compactMap { model.favdata[$0] }.reversed(), wide: false)
-                row("Recently viewed", model.recent, wide: false)
             }
-            .padding(.vertical)
+            .padding(.bottom, 30)
         }
-        .navigationTitle("AG Horizon")
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                NavigationLink(value: Page.topRated) { Image(systemName: "star.circle") }
-                    .accessibilityLabel("Top rated")
-            }
-        }
+        .agPage()
+        .agChrome()
         .refreshable { await model.loadAll(force: true) }
     }
 
+    private var welcome: some View {
+        VStack(spacing: 18) {
+            EmptyNote(title: "Welcome to AG Horizon",
+                      text: "Add an Xtream Codes login or an M3U playlist to start watching live TV, movies and series.",
+                      icon: "sparkles.tv")
+            Button { router.go(.playlists) } label: { Label("Add playlist", systemImage: "plus") }.buttonStyle(.agAccent)
+            Text("Using AG Horizon on another device? Set up sync under Settings to bring your history, progress and favorites here. Playlists and logins aren’t synced: add the same playlist here too.")
+                .font(.ag(13)).foregroundStyle(Theme.muted).multilineTextAlignment(.center).padding(.horizontal, 30)
+        }
+        .padding(.top, 40)
+    }
+
+    // MARK: the picture at the top
+
+    /// Trending with a wide picture; else the newest movies and series; else what you watched; else your favorites
+    private var heroItems: [HeroCarousel.Slide] {
+        let hot = discover.trending.filter { !$0.t.backdrop.isEmpty }.prefix(5)
+            .map { HeroCarousel.Slide(it: $0.it, tag: "Trending", t: $0.t) }
+        if !hot.isEmpty { return hot }
+        let newest = (model.shown(.movie) + model.shown(.series)).filter { $0.logo.hasPrefix("http") }
+            .sorted { $0.added > $1.added }.prefix(5).map { HeroCarousel.Slide(it: $0, tag: "Recently added", t: nil) }
+        if !newest.isEmpty { return newest }
+        let rec = model.recent.compactMap { model.item($0["uid"]?.string ?? "") }.filter { $0.kind != .live && $0.logo.hasPrefix("http") }
+            .prefix(5).map { HeroCarousel.Slide(it: $0, tag: "Recently watched", t: nil) }
+        if !rec.isEmpty { return rec }
+        return model.favs.compactMap { model.item($0) }.filter { $0.kind != .live && $0.logo.hasPrefix("http") }
+            .prefix(5).map { HeroCarousel.Slide(it: $0, tag: "Favorite", t: nil) }
+    }
+
+    // MARK: rows
+
+    private func mine(_ list: [JSON]) -> [JSON] { list.filter { model.playlist($0["pid"]?.string ?? "") != nil } }
+
+    /// the rows in the web app's automatic order: favorites, football, what you are watching, new episodes, then what
+    /// you watched (the kind you watched last first), Trending last
+    @ViewBuilder private var rows: some View {
+        let favs = mine(model.favs.reversed().compactMap { model.favdata[$0] })
+        let favLive = favs.filter { $0["kind"]?.string == "live" }
+        let favVod = favs.filter { ["series", "movie"].contains($0["kind"]?.string ?? "") }
+        snapRail("Live now on your favorites", favLive, sub: nil)
+        snapRail("Your favorite series and movies", favVod, sub: nil)
+        LiveFootballRow()
+        snapRail("Continue watching", continuing, sub: continueSub)
+        newEpisodes
+        ForEach(recentOrder, id: \.self) { k in
+            switch k {
+            case "live": snapRail("Recently watched live TV", recent("live"), sub: nil)
+            case "series": snapRail("Recently watched series", recent("series"), sub: nil)
+            default: snapRail("Recently watched movies", recent("movie"), sub: nil)
+            }
+        }
+        if discover.trending.count >= 5 {
+            itemRail("Trending this week", discover.trending.map(\.it))
+        } else if discover.trendDone || !discover.tmdb.available {
+            itemRail("Recently added", recentlyAdded)
+        }
+        if favs.isEmpty && model.recent.isEmpty && discover.trending.count < 5 && recentlyAdded.isEmpty {
+            Text("Nothing watched yet – pick something under Live TV, Series or Movies. Your favorite channels and what you watch appear here.")
+                .font(.ag(14)).foregroundStyle(Theme.muted)
+                .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 24).padding(.top, 26)
+        }
+    }
+
+    /// started and not finished: one card per show, the last watched first
+    private var continuing: [JSON] {
+        var seen = Set<String>()
+        return mine(model.recent).filter { r in
+            let k = r["kind"]?.string ?? ""
+            guard k == "movie" || k == "episode", let uid = r["uid"]?.string, let p = model.progress(uid) else { return false }
+            guard !p.watched, p.d > 0, p.t >= 30, p.t / p.d <= 0.95 else { return false }
+            let key = r["seriesUid"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? uid
+            return seen.insert(key).inserted
+        }
+    }
+
+    private func continueSub(_ r: JSON) -> String {
+        guard let p = model.progress(r["uid"]?.string ?? "") else { return "" }
+        let left = max(1, Int(((p.d - p.t) / 60).rounded()))
+        let ep = r["kind"]?.string == "episode"
+            ? String(format: "S%02dE%02d · ", Int(r["season"]?.number ?? 1), Int(r["num"]?.number ?? 0)) : ""
+        return "\(ep)\(left) min left"
+    }
+
+    /// what you watched of a kind; series: one card per show
+    private func recent(_ kind: String) -> [JSON] {
+        let list = mine(model.recent)
+        switch kind {
+        case "live": return list.filter { $0["kind"]?.string == "live" }
+        case "movie": return list.filter { $0["kind"]?.string == "movie" }
+        default:
+            var shows = Set<String>()
+            return list.filter { r in
+                let k = r["kind"]?.string ?? ""
+                guard k == "episode" || k == "series" else { return false }
+                let s = r["seriesUid"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? r["uid"]?.string ?? ""
+                return shows.insert(s).inserted
+            }
+        }
+    }
+
+    /// the Recently watched rows, the kind watched last first
+    private var recentOrder: [String] {
+        var out: [String] = []
+        for r in mine(model.recent) {
+            let k = r["kind"]?.string ?? ""
+            let row = k == "live" ? "live" : k == "movie" ? "movie" : (k == "episode" || k == "series") ? "series" : ""
+            if !row.isEmpty && !out.contains(row) { out.append(row) }
+        }
+        return out
+    }
+
     private var recentlyAdded: [Item] {
-        Array((model.shown(.movie) + model.shown(.series)).filter { $0.added > 0 }.sorted { $0.added > $1.added }.prefix(20))
+        Array(model.shown(.movie).filter { $0.added > 0 }.sorted { $0.added > $1.added }.prefix(20))
     }
 
     @ViewBuilder private var newEpisodes: some View {
         let list = discover.newEpItems
         if !list.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("New episodes").font(.title3.bold()).padding(.horizontal)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 12) {
-                        ForEach(Array(list.prefix(20).enumerated()), id: \.offset) { _, s in
-                            let uid = s["uid"]?.string ?? ""
-                            let fresh = discover.newEps[uid]?["fresh"]?.array ?? []
-                            VStack(alignment: .leading, spacing: 2) {
-                                SnapCell(snap: s, wide: false)
-                                Text(fresh.count == 1 ? "New: \(Discover.epCode(fresh[0]))" : "\(fresh.count) new episodes")
-                                    .font(.caption2).foregroundStyle(Theme.accent)
-                            }
-                            .frame(width: 110)
-                        }
-                    }
-                    .padding(.horizontal)
+            Rail(title: "New episodes", count: list.count) {
+                ForEach(Array(list.prefix(20).enumerated()), id: \.offset) { _, s in
+                    let uid = s["uid"]?.string ?? ""
+                    let fresh = discover.newEps[uid]?["fresh"]?.array ?? []
+                    SnapCell(snap: s, sub: fresh.count == 1 ? "New: \(Discover.epCode(fresh[0]))" : "\(fresh.count) new episodes")
+                        .frame(width: 134)
                 }
             }
         }
     }
 
-    @ViewBuilder private func itemRow(_ title: String, _ items: [Item]) -> some View {
+    @ViewBuilder private func itemRail(_ title: String, _ items: [Item]) -> some View {
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.title3.bold()).padding(.horizontal)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 12) {
-                        ForEach(items.prefix(20), id: \.uid) { it in
-                            NavigationLink(value: it) { PosterCell(item: it) }.buttonStyle(.plain).frame(width: 110)
-                        }
-                    }
-                    .padding(.horizontal)
+            Rail(title: title, count: items.count) {
+                ForEach(items.prefix(20), id: \.uid) { it in
+                    NavigationLink(value: it) { PosterCell(item: it) }.buttonStyle(.plain).frame(width: 134)
                 }
             }
         }
     }
 
-    @ViewBuilder private func row(_ title: String, _ snaps: [JSON], wide: Bool) -> some View {
+    @ViewBuilder private func snapRail(_ title: String, _ snaps: [JSON], sub: ((JSON) -> String)?) -> some View {
         if !snaps.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.title3.bold()).padding(.horizontal)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 12) {
-                        ForEach(Array(snaps.prefix(30).enumerated()), id: \.offset) { _, s in
-                            SnapCell(snap: s, wide: wide).frame(width: wide ? 200 : 110)
-                        }
-                    }
-                    .padding(.horizontal)
+            Rail(title: title, count: snaps.count) {
+                ForEach(Array(snaps.prefix(20).enumerated()), id: \.offset) { _, s in
+                    SnapCell(snap: s, sub: sub?(s) ?? "")
+                        .frame(width: (s["kind"]?.string ?? "live") == "live" ? 238 : 134)
                 }
             }
         }
     }
 }
 
-/// a favorite or something watched, from its snapshot: opens its page, or plays a channel
+/// .rail: a heading with a count, and a row of cards that scrolls sideways
+struct Rail<Content: View>: View {
+    var title: String
+    var count: Int?
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            RailHead(title: title, count: count)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) { content }
+                    .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 4)
+            }
+        }
+        .padding(.top, 26)
+    }
+}
+
+/// The dashboard's picture: a title's wide picture (or its poster, blurred), what it is, and Details
+struct HeroCarousel: View {
+    struct Slide {
+        var it: Item
+        var tag: String
+        var t: TMDBTitle?
+    }
+
+    @EnvironmentObject private var model: AppModel
+    var slides: [Slide]
+    @State private var index = 0
+    @State private var paused = false
+    @State private var info: [String: JSON] = [:]   // uid -> the title's details (its wide picture, plot, genre)
+
+    private let height: CGFloat = 340
+    private let timer = Timer.publish(every: 8, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        let i = index % max(1, slides.count)
+        TabView(selection: $index) {
+            ForEach(Array(slides.enumerated()), id: \.offset) { k, s in
+                slide(s).tag(k)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .frame(height: height)
+        .overlay(alignment: .bottomTrailing) { dots(i).padding(.trailing, 30).padding(.bottom, 74) }
+        .onReceive(timer) { _ in
+            guard !paused, slides.count > 1 else { return }
+            withAnimation(.easeInOut(duration: 0.5)) { index = (index + 1) % slides.count }
+        }
+        .task(id: slides.map(\.it.uid).joined()) { await loadInfo() }
+    }
+
+    /// the details of xtream titles: their wide picture and plot
+    private func loadInfo() async {
+        for s in slides where s.it.xtream && info[s.it.uid] == nil {
+            guard let p = model.playlist(s.it.pid), let d = try? await model.library.detail(s.it, p) else { continue }
+            info[s.it.uid] = d.info
+        }
+    }
+
+    private func backdrop(_ s: Slide) -> String {
+        if let t = s.t, !t.backdrop.isEmpty { return t.backdrop }
+        let i = info[s.it.uid] ?? .null
+        if let a = i["backdrop_path"]?.array, let f = a.first?.string, f.hasPrefix("http") { return f }
+        if let f = i["backdrop_path"]?.string, f.hasPrefix("http") { return f }
+        return ""
+    }
+
+    private func slide(_ s: Slide) -> some View {
+        let wide = backdrop(s)
+        let i = info[s.it.uid] ?? .null
+        let poster = i["movie_image"]?.string ?? i["cover_big"]?.string ?? s.it.logo
+        let pl = model.playlist(s.it.pid)
+        let kind = s.it.kind == .series ? "Series" : "Movie"
+        let year = String((i["releasedate"]?.string ?? i["release_date"]?.string ?? s.it.year).prefix(4))
+        let genre = (i["genre"]?.string ?? s.it.genre).split(separator: ",").prefix(3).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: ", ")
+        let rating = TextTools.rating(i["rating"]).isEmpty ? s.it.rating : TextTools.rating(i["rating"])
+        let meta = [year, genre, rating.isEmpty || rating == "0" ? "" : "★ " + rating].filter { !$0.isEmpty }
+        let plot = s.t?.overview.isEmpty == false ? s.t!.overview : (i["plot"]?.string ?? s.it.plot)
+        return ZStack(alignment: .bottomLeading) {
+            GeometryReader { g in
+                Group {
+                    if !wide.isEmpty {
+                        RemoteImage(url: wide).frame(width: g.size.width, height: g.size.height).clipped()
+                    } else {
+                        RemoteImage(url: poster)
+                            .frame(width: g.size.width + 80, height: g.size.height + 80)
+                            .blur(radius: 30).saturation(1.15).opacity(0.6)
+                            .frame(width: g.size.width, height: g.size.height).clipped()
+                    }
+                }
+            }
+            // the web app's veil: from the left and from the bottom into the page's colour
+            LinearGradient(stops: [.init(color: Theme.bg, location: 0), .init(color: Theme.bg.opacity(0.72), location: 0.28),
+                                   .init(color: Theme.bg.opacity(0), location: 0.6)], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(stops: [.init(color: Theme.bg, location: 0.03), .init(color: Theme.bg.opacity(0.45), location: 0.3),
+                                   .init(color: Theme.bg.opacity(0), location: 0.58)], startPoint: .bottom, endPoint: .top)
+            VStack(alignment: .leading, spacing: 0) {
+                Eyebrow(text: [kind, s.tag, pl?.name ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).padding(.bottom, 10)
+                Text(s.t?.title.isEmpty == false ? s.t!.title : s.it.name)
+                    .font(.ag(28, .bold)).kerning(-0.5).foregroundStyle(Theme.text).lineLimit(2)
+                if !meta.isEmpty {
+                    Text(meta.joined(separator: "  ·  ")).font(.ag(13, .semibold)).foregroundStyle(Theme.text.opacity(0.86))
+                        .lineLimit(1).padding(.top, 12)
+                }
+                if !plot.isEmpty {
+                    Text(plot).font(.ag(14)).lineSpacing(3).foregroundStyle(Theme.soft).lineLimit(2).padding(.top, 12)
+                }
+                NavigationLink(value: s.it) { Label("Details", systemImage: "info.circle") }
+                    .buttonStyle(.agWhite).padding(.top, 18)
+            }
+            .padding(.horizontal, 24).padding(.bottom, 60)
+        }
+        .frame(height: height)
+        .clipped()
+    }
+
+    private func dots(_ i: Int) -> some View {
+        HStack(spacing: 9) {
+            if slides.count > 1 {
+                Button { paused.toggle() } label: {
+                    Image(systemName: paused ? "play.fill" : "pause.fill").font(.system(size: 10)).foregroundStyle(Theme.text)
+                }
+                .accessibilityLabel(paused ? "Resume slideshow" : "Pause slideshow")
+                .padding(.trailing, 4)
+                ForEach(0..<slides.count, id: \.self) { k in
+                    SwiftUI.Capsule().fill(k == i ? Theme.text : Theme.text.opacity(0.35))
+                        .frame(width: k == i ? 22 : 5, height: 5)
+                        .onTapGesture { withAnimation { index = k } }
+                }
+            }
+        }
+        .frame(height: 39)
+        .animation(.easeInOut(duration: 0.2), value: i)
+    }
+}
+
+/// a picture from a link that fills its frame (nothing while it loads)
+struct RemoteImage: View {
+    var url: String
+
+    var body: some View {
+        if let u = URL(string: url), !url.isEmpty {
+            AsyncImage(url: u) { phase in
+                if let image = phase.image { image.resizable().aspectRatio(contentMode: .fill) } else { Theme.panel }
+            }
+        } else {
+            Theme.panel
+        }
+    }
+}
+
+/// a favorite or something watched, from its snapshot: a poster card, or a channel's card. Opens its page, or plays
+/// a channel
 struct SnapCell: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var router: Router
     var snap: JSON
-    var wide: Bool
+    var sub = ""
 
     private var uid: String { snap["uid"]?.string ?? "" }
     private var kind: String { snap["kind"]?.string ?? "live" }
     private var name: String {
-        kind == "episode" ? "\(snap["seriesName"]?.string ?? "") · \(snap["name"]?.string ?? "")" : snap["name"]?.string ?? ""
+        kind == "episode" ? (snap["seriesName"]?.string ?? snap["name"]?.string ?? "") : snap["name"]?.string ?? ""
     }
     private var logo: String {
         let s = snap["seriesLogo"]?.string ?? ""
@@ -118,15 +356,24 @@ struct SnapCell: View {
 
     var body: some View {
         Button(action: open) {
-            VStack(alignment: .leading, spacing: 4) {
-                ZStack(alignment: .bottom) {
-                    Artwork(url: logo, name: name, ratio: wide || kind == "live" ? 16 / 9 : 2 / 3, fit: kind == "live")
-                    if let p = model.progress(uid), p.fraction > 0.01 { ProgressLine(fraction: p.fraction).padding(6) }
+            if kind == "live" {
+                ChanCard(channel: model.item(uid), name: name, logo: logo, group: snap["group"]?.string ?? "")
+            } else {
+                VStack(spacing: 0) {
+                    CardImage(url: logo, name: name, progress: model.progress(uid).map { $0.watched ? 0 : $0.fraction } ?? 0)
+                    CardTitle(title: name, sub: sub)
                 }
-                Text(name).font(.caption).lineLimit(2)
             }
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            if model.isFav(uid), let it = model.item(uid) {
+                Button { model.toggleFav(it) } label: { Label("Remove from favorites", systemImage: "heart.slash") }
+            }
+            if model.recent.contains(where: { $0["uid"]?.string == uid }) {
+                Button { model.removeRecent(uid) } label: { Label("Remove from Recently viewed", systemImage: "clock.badge.xmark") }
+            }
+        }
     }
 
     private func open() {
@@ -151,5 +398,98 @@ struct SnapCell: View {
                 router.open(it, model: model)
             }
         }
+    }
+}
+
+/// .chan-card: a channel on the dashboard – its logo, what is on, and how far it has come
+struct ChanCard: View {
+    @EnvironmentObject private var model: AppModel
+    var channel: Item?
+    var name: String
+    var logo: String
+    var group: String
+
+    var body: some View {
+        TimelineView(.everyMinute) { ctx in
+            let t = ctx.date.timeIntervalSince1970 * 1000
+            let now = channel.flatMap { Guide.nowNext(model.programmes($0), at: t).now }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 10) {
+                    LogoBox(url: logo, name: name, size: 36)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(name).font(.ag(12.5, .strong)).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(now.map { $0.title.isEmpty ? "On air" : $0.title } ?? group).font(.ag(11)).foregroundStyle(Theme.muted).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 8) {
+                    LiveBadge()
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Rectangle().fill(Color.white.opacity(0.25))
+                            Rectangle().fill(Theme.red)
+                                .frame(width: g.size.width * (now.map { max(0, min(1, (t - $0.start) / max(1, $0.end - $0.start))) } ?? 0))
+                        }
+                    }
+                    .frame(height: 3).clipShape(SwiftUI.Capsule())
+                    if let now { Text("\(clock(now.start)) – \(clock(now.end))").font(.ag(10.5).monospacedDigit()).foregroundStyle(Theme.muted) }
+                }
+                .padding(.top, 2)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line, lineWidth: 1))
+        }
+    }
+}
+
+/// .live-badge: a red dot and LIVE
+struct LiveBadge: View {
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(Theme.red).frame(width: 6, height: 6)
+            Text("LIVE").font(.ag(10, .heavy)).kerning(0.5).foregroundStyle(Theme.red)
+        }
+    }
+}
+
+/// a channel's logo on a small dark square
+struct LogoBox: View {
+    var url: String
+    var name: String
+    var size: CGFloat
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.panel3.opacity(0.6))
+            if let u = URL(string: url), !url.isEmpty {
+                AsyncImage(url: u) { phase in
+                    if let image = phase.image {
+                        image.resizable().aspectRatio(contentMode: .fit).padding(3)
+                    } else {
+                        Text(TextTools.initials(name)).font(.ag(size * 0.33, .heavy)).foregroundStyle(Theme.muted)
+                    }
+                }
+            } else {
+                Text(TextTools.initials(name)).font(.ag(size * 0.33, .heavy)).foregroundStyle(Theme.muted)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+/// .c-img .bar: how far into a film or episode, along a card's bottom edge
+struct CardBar: View {
+    var fraction: Double
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Color.white.opacity(0.25))
+                Rectangle().fill(Theme.accent).frame(width: g.size.width * max(0, min(1, fraction)))
+            }
+        }
+        .frame(height: 4)
     }
 }

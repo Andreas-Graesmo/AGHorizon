@@ -410,58 +410,63 @@ func formatBytes(_ n: Int64) -> String {
 
 /// More › Downloads
 struct DownloadsView: View {
+    /// the More tab's page: the web app's top bar, the title in the page
+    var root = false
     @EnvironmentObject private var downloads: Downloads
     @EnvironmentObject private var player: PlayerController
 
     var body: some View {
         List {
-            if downloads.entries.isEmpty {
-                Text("Nothing downloaded. A movie’s page and a series’ episodes have a download button: what is downloaded plays without the internet.")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(downloads.entries.sorted { $0.added > $1.added }) { e in
-                Button {
-                    if e.state == .done {
-                        let all = downloads.entries.filter { $0.state == .done && $0.kind == .episode && $0.seriesUid == e.seriesUid && e.kind == .episode }
-                            .sorted { ($0.season, $0.episode) < ($1.season, $1.episode) }
-                        let later = all.drop { $0.id != e.id }.dropFirst().map(\.item)
-                        player.play(e.item, queue: Array(later))
+            Section {
+                if downloads.entries.isEmpty {
+                    Text("Nothing downloaded. A movie’s page and a series’ episodes have a download button: what is downloaded plays without the internet.")
+                        .foregroundStyle(Theme.muted)
+                }
+                ForEach(downloads.entries.sorted { $0.added > $1.added }) { e in
+                    Button {
+                        if e.state == .done {
+                            let all = downloads.entries.filter { $0.state == .done && $0.kind == .episode && $0.seriesUid == e.seriesUid && e.kind == .episode }
+                                .sorted { ($0.season, $0.episode) < ($1.season, $1.episode) }
+                            let later = all.drop { $0.id != e.id }.dropFirst().map(\.item)
+                            player.play(e.item, queue: Array(later))
+                        }
+                    } label: { row(e) }
+                    .buttonStyle(.plain)
+                    .swipeActions {
+                        Button("Delete", role: .destructive) { downloads.remove(e.id) }
+                        if e.state == .downloading || e.state == .queued { Button("Pause") { downloads.pause(e.id) } }
+                        if e.state == .paused || e.state == .failed { Button("Resume") { downloads.resume(e.id) }.tint(Theme.accent) }
+                        if e.state == .done { Button("Subtitles") { Task { await downloads.fetchSubtitles(e.id) } }.tint(.blue) }
                     }
-                } label: { row(e) }
-                .buttonStyle(.plain)
-                .swipeActions {
-                    Button("Delete", role: .destructive) { downloads.remove(e.id) }
-                    if e.state == .downloading || e.state == .queued { Button("Pause") { downloads.pause(e.id) } }
-                    if e.state == .paused || e.state == .failed { Button("Resume") { downloads.resume(e.id) }.tint(Theme.accent) }
-                    if e.state == .done { Button("Subtitles") { Task { await downloads.fetchSubtitles(e.id) } }.tint(.blue) }
+                }
+                if !downloads.entries.isEmpty {
+                    Text("\(formatBytes(downloads.free)) free on this phone · also in the Files app, under AG Horizon").font(.ag(13)).foregroundStyle(Theme.muted)
                 }
             }
-            if !downloads.entries.isEmpty {
-                Text("\(formatBytes(downloads.free)) free on this phone · also in the Files app, under AG Horizon").font(.footnote).foregroundStyle(.secondary)
-            }
+            .listRowBackground(Theme.panel)
         }
-        .navigationTitle("Downloads")
-        .navigationBarTitleDisplayMode(.inline)
+        .agForm()
+        .agTitle("Downloads", root: root)
     }
 
     private func row(_ e: Downloads.Entry) -> some View {
         HStack(spacing: 12) {
             Artwork(url: e.poster, name: e.name).frame(width: 48)
             VStack(alignment: .leading, spacing: 4) {
-                Text(e.name).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Text(e.name).font(.ag(14, .semibold)).lineLimit(2)
                 switch e.state {
-                case .done: Text(formatBytes(e.size)).font(.caption).foregroundStyle(.secondary)
+                case .done: Text(formatBytes(e.size)).font(.ag(12)).foregroundStyle(Theme.muted)
                 case .downloading:
                     ProgressLine(fraction: e.fraction)
                     Text(e.size > 0 ? "\(formatBytes(e.received)) of \(formatBytes(e.size))" : formatBytes(e.received))
-                        .font(.caption).foregroundStyle(.secondary)
-                case .queued: Text("Waiting").font(.caption).foregroundStyle(.secondary)
-                case .paused: Text("Paused · \(formatBytes(e.received))").font(.caption).foregroundStyle(.secondary)
-                case .failed: Text(e.error.isEmpty ? "Failed" : e.error).font(.caption).foregroundStyle(.red).lineLimit(2)
+                        .font(.ag(12)).foregroundStyle(Theme.muted)
+                case .queued: Text("Waiting").font(.ag(12)).foregroundStyle(Theme.muted)
+                case .paused: Text("Paused · \(formatBytes(e.received))").font(.ag(12)).foregroundStyle(Theme.muted)
+                case .failed: Text(e.error.isEmpty ? "Failed" : e.error).font(.ag(12)).foregroundStyle(Theme.red).lineLimit(2)
                 }
             }
             Spacer(minLength: 0)
-            if e.state == .done { Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Theme.accent) }
+            if e.state == .done { Image(systemName: "play.circle.fill").font(.ag(22)).foregroundStyle(Theme.accent) }
         }
         .contentShape(Rectangle())
     }
@@ -504,8 +509,8 @@ struct DownloadMark: View {
 
     var body: some View {
         switch downloads.entry(uid)?.state {
-        case .done?: Image(systemName: "arrow.down.circle.fill").foregroundStyle(.secondary)
-        case .downloading?, .queued?: Image(systemName: "arrow.down.circle.dotted").foregroundStyle(.secondary)
+        case .done?: Image(systemName: "arrow.down.circle.fill").foregroundStyle(Theme.muted)
+        case .downloading?, .queued?: Image(systemName: "arrow.down.circle.dotted").foregroundStyle(Theme.muted)
         default: EmptyView()
         }
     }
