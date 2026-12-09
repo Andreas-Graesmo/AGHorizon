@@ -31,6 +31,9 @@ targets:
         # sound keeps playing with the phone on silent, and in Picture in Picture
         UIBackgroundModes: [audio]
         UIApplicationSupportsIndirectInputEvents: true
+        # the app's keys for TMDB and OpenSubtitles: the repository secrets, given to xcodebuild by the CI (empty without)
+        AGHTMDBKey: $(TMDB_API_KEY)
+        AGHOpenSubtitlesKey: $(OPENSUBTITLES_API_KEY)
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft

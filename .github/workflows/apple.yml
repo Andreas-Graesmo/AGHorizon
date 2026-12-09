@@ -101,11 +101,22 @@ jobs:
           retention-days: 7
       - name: Build for iPhone (unsigned)
         working-directory: apple/App
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
         run: |
           xcodebuild -project AGHorizon.xcodeproj -scheme AGHorizon -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" CODE_SIGNING_ALLOWED=NO build \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" CODE_SIGNING_ALLOWED=NO \
+            TMDB_API_KEY="$TMDB_API_KEY" OPENSUBTITLES_API_KEY="$OPENSUBTITLES_API_KEY" build \
             | grep -E 'error:|BUILD (SUCCEEDED|FAILED)' ; [ "${PIPESTATUS[0]}" = 0 ]
           app="$RUNNER_TEMP/dev/Build/Products/Release-iphoneos/AG Horizon.app"
+          # the keys are in the app's Info.plist: say whether they got there, never what they are
+          for k in TMDB_API_KEY:AGHTMDBKey OPENSUBTITLES_API_KEY:AGHOpenSubtitlesKey; do
+            v=$(printenv "${k%%:*}" || true); got=$(/usr/libexec/PlistBuddy -c "Print :${k#*:}" "$app/Info.plist" 2>/dev/null || true)
+            if [ -z "$v" ]; then echo "::warning::${k%%:*}: no repository secret, the app is built without it"
+            elif [ "$got" = "$v" ]; then echo "${k%%:*}: built in"
+            else echo "::error::${k%%:*}: set, but not in the app"; exit 1; fi
+          done
           lipo -archs "$app/AG Horizon"
           rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"

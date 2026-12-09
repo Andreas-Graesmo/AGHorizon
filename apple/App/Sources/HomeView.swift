@@ -4,6 +4,7 @@ import SwiftUI
 /// The start: continue watching, favorites and what you watched lately
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var discover: Discover
 
     var body: some View {
         ScrollView {
@@ -13,13 +14,70 @@ struct HomeView: View {
                               icon: "sparkles.tv")
                 }
                 row("Continue watching", model.continueWatching, wide: true)
+                newEpisodes
+                if discover.trending.count >= 5 {
+                    itemRow("Trending this week", discover.trending.map(\.it))
+                } else if discover.trendDone {
+                    // too few found, or no TMDB: the newest instead
+                    itemRow("Recently added", recentlyAdded)
+                }
                 row("Favorites", model.favs.compactMap { model.favdata[$0] }.reversed(), wide: false)
                 row("Recently viewed", model.recent, wide: false)
             }
             .padding(.vertical)
         }
         .navigationTitle("AG Horizon")
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                NavigationLink(value: Page.topRated) { Image(systemName: "star.circle") }
+                    .accessibilityLabel("Top rated")
+            }
+        }
         .refreshable { await model.loadAll(force: true) }
+    }
+
+    private var recentlyAdded: [Item] {
+        Array((model.list(.movie) + model.list(.series)).filter { $0.added > 0 }.sorted { $0.added > $1.added }.prefix(20))
+    }
+
+    @ViewBuilder private var newEpisodes: some View {
+        let list = discover.newEpItems
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("New episodes").font(.title3.bold()).padding(.horizontal)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 12) {
+                        ForEach(Array(list.prefix(20).enumerated()), id: \.offset) { _, s in
+                            let uid = s["uid"]?.string ?? ""
+                            let fresh = discover.newEps[uid]?["fresh"]?.array ?? []
+                            VStack(alignment: .leading, spacing: 2) {
+                                SnapCell(snap: s, wide: false)
+                                Text(fresh.count == 1 ? "New: \(Discover.epCode(fresh[0]))" : "\(fresh.count) new episodes")
+                                    .font(.caption2).foregroundStyle(Theme.accent)
+                            }
+                            .frame(width: 110)
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func itemRow(_ title: String, _ items: [Item]) -> some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.title3.bold()).padding(.horizontal)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 12) {
+                        ForEach(items.prefix(20), id: \.uid) { it in
+                            NavigationLink(value: it) { PosterCell(item: it) }.buttonStyle(.plain).frame(width: 110)
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+            }
+        }
     }
 
     @ViewBuilder private func row(_ title: String, _ snaps: [JSON], wide: Bool) -> some View {

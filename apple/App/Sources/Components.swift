@@ -53,6 +53,7 @@ struct ProgressLine: View {
 /// a poster with its title, for the movie and series grids
 struct PosterCell: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var discover: Discover
     var item: Item
 
     var body: some View {
@@ -61,6 +62,16 @@ struct PosterCell: View {
                 Artwork(url: item.logo, name: item.name)
                 if let p = model.progress(item.uid), p.fraction > 0.01 {
                     ProgressLine(fraction: p.fraction).padding(6)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                let n = discover.newCount(item.uid)
+                if n > 0 {
+                    Text(n == 1 ? "NEW" : "\(n) NEW").font(.caption2.bold())
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 4))
+                        .foregroundStyle(Color.black)
+                        .padding(4)
                 }
             }
             Text(item.name).font(.caption).lineLimit(2).foregroundStyle(.primary)
