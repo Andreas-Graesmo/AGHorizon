@@ -73,9 +73,15 @@ public struct CloudSync: SyncTransport {
     }
 
     public func list(since: String?) async throws -> [SyncRow] {
-        let j = try await rpc("sync_get", since.map { ["p_since": .string($0)] } ?? [:])
-        return (j.array ?? []).compactMap { x in
-            guard let d = x["device_id"]?.string, let b = Data(base64Encoded: x["blob"]?.string ?? "") else { return nil }
+        Self.rows(try await rpc("sync_get", since.map { ["p_since": .string($0)] } ?? [:]))
+    }
+
+    /// sync_get's answer. PostgreSQL's encode(…, 'base64') breaks the text into lines of 76 characters, which the
+    /// browser's atob skips over: so must we, or every row is dropped.
+    static func rows(_ j: JSON) -> [SyncRow] {
+        (j.array ?? []).compactMap { x in
+            guard let d = x["device_id"]?.string,
+                  let b = Data(base64Encoded: x["blob"]?.string ?? "", options: .ignoreUnknownCharacters) else { return nil }
             return SyncRow(device: d, updated: x["updated_at"]?.string ?? "", blob: b)
         }
     }

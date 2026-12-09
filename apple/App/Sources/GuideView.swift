@@ -259,7 +259,6 @@ struct GuideGridView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(live ? Color(red: 0.31, green: 0.20, blue: 0.22) : Theme.panel, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(live ? Theme.accent : Theme.panel3, lineWidth: 1))
-            .opacity(past && !archived ? 0.7 : 1)
         }
         .buttonStyle(.plain)
         .disabled(!live && !archived && !coming)

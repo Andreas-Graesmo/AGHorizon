@@ -231,7 +231,7 @@ struct DetailView: View {
             let list = d.seasons[season] ?? []
             HStack(spacing: 8) {
                 Text("Episodes").font(.ag(14.5, .strong)).foregroundStyle(Theme.text)
-                Text("\(list.count)").font(.ag(12.5)).foregroundStyle(Theme.muted)
+                Text("\(seasons.reduce(0) { $0 + (d.seasons[$1]?.count ?? 0) })").font(.ag(12.5)).foregroundStyle(Theme.muted)
             }
             .padding(.top, 6)
             if seasons.count > 1 {
@@ -278,13 +278,23 @@ struct EpisodeRow<Actions: View>: View {
     var body: some View {
         let playing = player.current?.uid == episode.uid
         let p = model.progress(episode.uid)
+        // the episode's own still, with its number in the corner; with none (or only the series poster
+        // repeated, as most lists do), the series poster blurred and dimmed, with the number in the middle
+        let poster = episode.seriesLogo.isEmpty ? seriesLogo : episode.seriesLogo
+        let still = !episode.logo.isEmpty && episode.logo != poster && episode.logo != seriesLogo
         HStack(spacing: 10) {
             ZStack {
-                if !episode.logo.isEmpty {
+                if still {
                     RemoteImage(url: episode.logo)
+                    Text(episode.num > 0 ? "\(episode.num)" : "").font(.ag(12, .heavy)).foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.8), radius: 2, y: 1)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .padding(.leading, 7).padding(.bottom, 6)
                 } else {
-                    RemoteImage(url: episode.seriesLogo.isEmpty ? seriesLogo : episode.seriesLogo).opacity(0.55)
-                    Text("\(episode.num)").font(.ag(20, .heavy)).foregroundStyle(.white)
+                    RemoteImage(url: poster)
+                        .scaleEffect(1.35).blur(radius: 10).brightness(-0.3).saturation(1.2)
+                    Text(episode.num > 0 ? "\(episode.num)" : "").font(.ag(20, .heavy)).foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.8), radius: 2, y: 1)
                 }
             }
             .frame(width: 92, height: 52)
@@ -293,18 +303,18 @@ struct EpisodeRow<Actions: View>: View {
             .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(episode.title.isEmpty ? episode.name : episode.title)
-                    .font(.ag(15, .semibold))
+                    .font(.ag(16, .semibold))
                     .foregroundStyle(playing ? Theme.accent : Theme.text)
                     .lineLimit(2)
-                let meta = ["E\(episode.num)", episode.duration].filter { !$0.isEmpty }.joined(separator: " · ")
-                Text(meta).font(.ag(12)).foregroundStyle(Theme.muted)
-                if !episode.plot.isEmpty { Text(episode.plot).font(.ag(12)).foregroundStyle(Theme.muted).lineLimit(2) }
+                if !episode.plot.isEmpty { Text(episode.plot).font(.ag(12.5)).foregroundStyle(Theme.muted).lineLimit(2) }
             }
             Spacer(minLength: 0)
-            DownloadMark(uid: episode.uid)
             if p?.watched == true {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent)
+                Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.accent)
+            } else if !episode.duration.isEmpty {
+                Text(episode.duration).font(.ag(12.5)).foregroundStyle(Theme.muted)
             }
+            DownloadMark(uid: episode.uid)
             Menu { actions } label: {
                 Image(systemName: "ellipsis").rotationEffect(.degrees(90))
                     .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.muted)

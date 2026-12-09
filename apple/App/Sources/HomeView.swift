@@ -18,7 +18,7 @@ struct HomeView: View {
                     if hero.isEmpty {
                         Color.clear.frame(height: 26)
                     } else {
-                        HeroCarousel(slides: hero).padding(.bottom, -18)
+                        HeroCarousel(slides: hero).padding(.bottom, -44)   // the first row overlaps the picture, as on the web
                     }
                     rows
                 }
@@ -222,7 +222,8 @@ struct HeroCarousel: View {
     @State private var paused = false
     @State private var info: [String: JSON] = [:]   // uid -> the title's details (its wide picture, plot, genre)
 
-    private let height: CGFloat = 340
+    /// the web app on a phone: clamp(280px, 44vh, 400px)
+    private let height: CGFloat = min(400, max(280, UIScreen.main.bounds.height * 0.44))
     private let timer = Timer.publish(every: 8, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -234,7 +235,7 @@ struct HeroCarousel: View {
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         .frame(height: height)
-        .overlay(alignment: .bottomTrailing) { dots(i).padding(.trailing, 30).padding(.bottom, 74) }
+        .overlay(alignment: .bottomTrailing) { dots(i).padding(.trailing, 30).padding(.bottom, 60) }
         .onReceive(timer) { _ in
             guard !paused, slides.count > 1 else { return }
             withAnimation(.easeInOut(duration: 0.5)) { index = (index + 1) % slides.count }
