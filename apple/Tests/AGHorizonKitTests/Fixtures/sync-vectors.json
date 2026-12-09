@@ -1,0 +1,1016 @@
+{
+ "secretHex": "0b30557a9fc4e90e33587da2c7ec1136",
+ "code": "1CR5-AYMZ-RKMG-WCTR-FPHC-FV0H-6RT",
+ "vaultId": "2711f23f81cb582f7527dd010b0f5fd8ab77ea42b84624ff6010bb88ef7e823d",
+ "token": "68ae5d0739cb5d99104f42d11550c79ede46e6b2c2e0d9e601c3d76cb2f8131b",
+ "aad": "2711f23f81cb582f7527dd010b0f5fd8ab77ea42b84624ff6010bb88ef7e823d|dev123",
+ "sealedB64": "BBap21GxvOx2sgH+TA7nsQyg5AfvCBv/idLR1a/nwGiW/kBE5uQ/AXg/c+OTq5ccPnQfJT6tBMrxwG/7mMiB4wxGr+PTTiaXrlY+xJUxyJlMvWni5l8PMZBLiC9S+FlnkXIb6dycTDeaTZHgPj4IfsYXfbhvu1kDWbWGv8BIsbVQhRz8OHD76kRisOMdc5Kt2SfhXymdBfvP92P3mecm9iRQPSKYY7SO61BcdLXKsiQJLJp6BZyeYKGA",
+ "plain": {
+  "recs": {
+   "p|abc|m42": {
+    "v": {
+     "t": 61.5,
+     "d": 5400,
+     "w": 0
+    },
+    "ts": 1700000000000
+   },
+   "f~kids|abc|s7": {
+    "v": {
+     "name": "Æøå “test”",
+     "kind": "series"
+    },
+    "ts": 1700000000001
+   }
+  },
+  "cleared": 0,
+  "name": "iPhone"
+ },
+ "hashes": [
+  [
+   "",
+   "45h"
+  ],
+  [
+   "a",
+   "3t3a"
+  ],
+  [
+   "BBC One HD|http://x/1.ts",
+   "1q5rue3"
+  ],
+  [
+   "Æøå 📺 kanal",
+   "1w94uli"
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "1b8e4o5"
+  ]
+ ],
+ "m3u": {
+  "channels": [
+   {
+    "uid": "pl1:b2pcxv",
+    "pid": "pl1",
+    "id": "b2pcxv",
+    "num": 1,
+    "name": "NRK1 HD",
+    "logo": "http://img/nrk1.png",
+    "group": "Norge",
+    "epgId": "nrk1.no",
+    "url": "http://p.example/live/u/p/101.ts"
+   },
+   {
+    "uid": "pl1:1dycgr0",
+    "pid": "pl1",
+    "id": "1dycgr0",
+    "num": 2,
+    "name": "TV 2, Direkte",
+    "logo": "",
+    "group": "Uncategorized",
+    "epgId": "tv2.no",
+    "url": "http://p.example/live/u/p/102.ts"
+   },
+   {
+    "uid": "pl1:1dycgr0-1",
+    "pid": "pl1",
+    "id": "1dycgr0-1",
+    "num": 3,
+    "name": "TV 2, Direkte",
+    "logo": "",
+    "group": "Uncategorized",
+    "epgId": "tv2.no",
+    "url": "http://p.example/live/u/p/102.ts"
+   },
+   {
+    "uid": "pl1:1ix6m9h",
+    "pid": "pl1",
+    "id": "1ix6m9h",
+    "num": 4,
+    "name": "Eurosport 1",
+    "logo": "",
+    "group": "Sport",
+    "epgId": "",
+    "url": "http://p.example/live/u/p/103.m3u8?token=1"
+   },
+   {
+    "uid": "pl1:30clh7",
+    "pid": "pl1",
+    "id": "30clh7",
+    "num": 12,
+    "name": "http://p.example/live/u/p/104.ts",
+    "logo": "",
+    "group": "Sport",
+    "epgId": "",
+    "url": "http://p.example/live/u/p/104.ts"
+   }
+  ],
+  "movies": [
+   {
+    "uid": "pl1:1cltbyx",
+    "pid": "pl1",
+    "id": "1cltbyx",
+    "num": 5,
+    "name": "The Matrix (1999)",
+    "logo": "",
+    "group": "Filmer",
+    "epgId": "",
+    "url": "http://p.example/movie/u/p/501.mkv",
+    "kind": "movie",
+    "ext": "mkv",
+    "year": "1999",
+    "rating": "",
+    "added": 0
+   },
+   {
+    "uid": "pl1:1ui3xou",
+    "pid": "pl1",
+    "id": "1ui3xou",
+    "num": 6,
+    "name": "Uten år",
+    "logo": "",
+    "group": "Filmer",
+    "epgId": "",
+    "url": "http://p.example/movie/u/p/502",
+    "kind": "movie",
+    "ext": "mp4",
+    "year": "",
+    "rating": "",
+    "added": 0
+   }
+  ],
+  "series": [
+   {
+    "uid": "pl1:sqk9004",
+    "pid": "pl1",
+    "id": "qk9004",
+    "kind": "series",
+    "num": 1,
+    "name": "Lykkeland",
+    "logo": "http://img/s.png",
+    "group": "Serier",
+    "year": "",
+    "rating": "",
+    "added": 0,
+    "seasons": {
+     "1": [
+      {
+       "uid": "pl1:1b0zkg0",
+       "pid": "pl1",
+       "id": "1b0zkg0",
+       "num": 10,
+       "name": "S01E10 · Lykkeland S01 E10",
+       "logo": "",
+       "group": "Serier",
+       "epgId": "",
+       "url": "http://p.example/series/u/p/702.mp4",
+       "kind": "episode",
+       "ext": "mp4",
+       "season": 1,
+       "title": "Lykkeland S01 E10",
+       "seriesUid": "pl1:sqk9004",
+       "seriesName": "Lykkeland",
+       "seriesLogo": "http://img/s.png"
+      }
+     ],
+     "2": [
+      {
+       "uid": "pl1:10fp6dr",
+       "pid": "pl1",
+       "id": "10fp6dr",
+       "num": 1,
+       "name": "S02E01 · Lykkeland 2x01",
+       "logo": "",
+       "group": "Serier",
+       "epgId": "",
+       "url": "http://p.example/series/u/p/703.mkv",
+       "kind": "episode",
+       "ext": "mkv",
+       "season": 2,
+       "title": "Lykkeland 2x01",
+       "seriesUid": "pl1:sqk9004",
+       "seriesName": "Lykkeland",
+       "seriesLogo": "http://img/s.png"
+      },
+      {
+       "uid": "pl1:zfuku7",
+       "pid": "pl1",
+       "id": "zfuku7",
+       "num": 3,
+       "name": "S02E03 · Lykkeland S02E03",
+       "logo": "http://img/s.png",
+       "group": "Serier",
+       "epgId": "",
+       "url": "http://p.example/series/u/p/701.mkv",
+       "kind": "episode",
+       "ext": "mkv",
+       "season": 2,
+       "title": "Lykkeland S02E03",
+       "seriesUid": "pl1:sqk9004",
+       "seriesName": "Lykkeland",
+       "seriesLogo": "http://img/s.png"
+      }
+     ]
+    }
+   },
+   {
+    "uid": "pl1:sv56a8f",
+    "pid": "pl1",
+    "id": "v56a8f",
+    "kind": "series",
+    "num": 2,
+    "name": "Dokumentar uten nummer",
+    "logo": "",
+    "group": "Serier",
+    "year": "",
+    "rating": "",
+    "added": 0,
+    "seasons": {
+     "1": [
+      {
+       "uid": "pl1:l715oi",
+       "pid": "pl1",
+       "id": "l715oi",
+       "num": 1,
+       "name": "Dokumentar uten nummer",
+       "logo": "",
+       "group": "Serier",
+       "epgId": "",
+       "url": "http://p.example/series/u/p/704.avi",
+       "kind": "episode",
+       "ext": "avi",
+       "season": 1,
+       "title": "Dokumentar uten nummer",
+       "seriesUid": "pl1:sv56a8f",
+       "seriesName": "Dokumentar uten nummer",
+       "seriesLogo": ""
+      },
+      {
+       "uid": "pl1:l7qkqr",
+       "pid": "pl1",
+       "id": "l7qkqr",
+       "num": 2,
+       "name": "Dokumentar uten nummer",
+       "logo": "",
+       "group": "Serier",
+       "epgId": "",
+       "url": "http://p.example/series/u/p/705.avi",
+       "kind": "episode",
+       "ext": "avi",
+       "season": 1,
+       "title": "Dokumentar uten nummer",
+       "seriesUid": "pl1:sv56a8f",
+       "seriesName": "Dokumentar uten nummer",
+       "seriesLogo": ""
+      }
+     ]
+    }
+   }
+  ],
+  "epgUrl": "http://epg.example/guide.xml"
+ },
+ "servers": [
+  [
+   "provider.example:8080/player_api.php?username=a&password=b",
+   "http://provider.example:8080"
+  ],
+  [
+   " https://Host.Example/ ",
+   "https://host.example"
+  ],
+  [
+   "HTTP://x.y:80/get.php",
+   "http://x.y"
+  ],
+  [
+   "http://x.y/sub/dir//",
+   "http://x.y/sub/dir"
+  ],
+  [
+   "https://x.y:443/xmltv.php?u=1",
+   "https://x.y"
+  ],
+  [
+   "x.y:8000/portal.php",
+   "http://x.y:8000"
+  ]
+ ],
+ "links": [
+  [
+   "http://p.example:8080/get.php?username=me&password=s%C3%A6cret%2B1&type=m3u_plus",
+   {
+    "server": "http://p.example:8080",
+    "username": "me",
+    "password": "sæcret+1"
+   }
+  ],
+  [
+   "p.example/player_api.php?username=a+b&password=c",
+   {
+    "server": "http://p.example",
+    "username": "a b",
+    "password": "c"
+   }
+  ],
+  [
+   "http://p.example/get.php?username=me",
+   null
+  ],
+  [
+   "not a link",
+   null
+  ]
+ ],
+ "records": {
+  "st": {
+   "progress": {
+    "k3x9:m1": {
+     "t": 30,
+     "d": 100,
+     "w": 0,
+     "ts": 50
+    },
+    "k3x9:m2": {
+     "t": 5,
+     "d": 90,
+     "ts": 70
+    },
+    "gone:m9": {
+     "t": 1,
+     "d": 2,
+     "w": 0,
+     "ts": 1
+    }
+   },
+   "recent": [
+    {
+     "uid": "k3x9:e5",
+     "pid": "k3x9",
+     "seriesUid": "k3x9:s77",
+     "name": "Ep 5",
+     "kind": "episode",
+     "ts": 60
+    },
+    {
+     "uid": "k3x9:m1",
+     "pid": "k3x9",
+     "seriesUid": "",
+     "name": "Film",
+     "kind": "movie",
+     "ts": 40
+    }
+   ],
+   "favs": [
+    "k3x9:c1",
+    "k3x9:c2"
+   ],
+   "favdata": {
+    "k3x9:c1": {
+     "uid": "k3x9:c1",
+     "pid": "k3x9",
+     "name": "NRK1",
+     "kind": "live",
+     "ts": 10
+    },
+    "k3x9:c2": {
+     "uid": "k3x9:c2",
+     "pid": "k3x9",
+     "name": "TV2",
+     "kind": "live"
+    }
+   },
+   "fbTeams": [
+    {
+     "id": "lyn",
+     "ts": 3
+    },
+    {
+     "id": "rbk"
+    }
+   ]
+  },
+  "pkOf": {
+   "k3x9": "PK1"
+  },
+  "exported": {
+   "p|PK1|m1": {
+    "v": {
+     "t": 30,
+     "d": 100,
+     "w": 0
+    },
+    "ts": 50
+   },
+   "p|PK1|m2": {
+    "v": {
+     "t": 5,
+     "d": 90
+    },
+    "ts": 70
+   },
+   "r|PK1|e5": {
+    "v": {
+     "name": "Ep 5",
+     "kind": "episode",
+     "sr": "s77"
+    },
+    "ts": 60
+   },
+   "r|PK1|m1": {
+    "v": {
+     "name": "Film",
+     "kind": "movie"
+    },
+    "ts": 40
+   },
+   "f|PK1|c1": {
+    "v": {
+     "name": "NRK1",
+     "kind": "live"
+    },
+    "ts": 10
+   },
+   "f|PK1|c2": {
+    "v": {
+     "name": "TV2",
+     "kind": "live"
+    },
+    "ts": 1
+   },
+   "t|*|lyn": {
+    "v": {},
+    "ts": 3
+   },
+   "t|*|rbk": {
+    "v": {},
+    "ts": 1
+   }
+  },
+  "exportedKids": {
+   "p~kids|PK1|m1": {
+    "v": {
+     "t": 30,
+     "d": 100,
+     "w": 0
+    },
+    "ts": 50
+   },
+   "p~kids|PK1|m2": {
+    "v": {
+     "t": 5,
+     "d": 90
+    },
+    "ts": 70
+   },
+   "r~kids|PK1|e5": {
+    "v": {
+     "name": "Ep 5",
+     "kind": "episode",
+     "sr": "s77"
+    },
+    "ts": 60
+   },
+   "r~kids|PK1|m1": {
+    "v": {
+     "name": "Film",
+     "kind": "movie"
+    },
+    "ts": 40
+   },
+   "f~kids|PK1|c1": {
+    "v": {
+     "name": "NRK1",
+     "kind": "live"
+    },
+    "ts": 10
+   },
+   "f~kids|PK1|c2": {
+    "v": {
+     "name": "TV2",
+     "kind": "live"
+    },
+    "ts": 1
+   },
+   "t~kids|*|lyn": {
+    "v": {},
+    "ts": 3
+   },
+   "t~kids|*|rbk": {
+    "v": {},
+    "ts": 1
+   }
+  },
+  "merged": {
+   "recs": {
+    "r|PK1|e4": {
+     "v": {
+      "name": "Ep 4",
+      "kind": "episode",
+      "sr": "s77"
+     },
+     "ts": 20
+    },
+    "r|PK2|m3": {
+     "v": {
+      "name": "Elsewhere"
+     },
+     "ts": 80
+    },
+    "p|PK1|m5": {
+     "v": {
+      "t": 9,
+      "d": 99,
+      "w": 1
+     },
+     "ts": 90
+    },
+    "f|PK1|c3": {
+     "v": {
+      "name": "Sport"
+     },
+     "ts": 95
+    },
+    "p~kids|PK1|m6": {
+     "v": {
+      "t": 1
+     },
+     "ts": 5
+    },
+    "p|PK1|m1": {
+     "v": {
+      "t": 30,
+      "d": 100,
+      "w": 0
+     },
+     "ts": 50
+    },
+    "p|PK1|m2": {
+     "v": {
+      "t": 5,
+      "d": 90
+     },
+     "ts": 70
+    },
+    "r|PK1|e5": {
+     "v": {
+      "name": "Ep 5",
+      "kind": "episode",
+      "sr": "s77"
+     },
+     "ts": 60
+    },
+    "r|PK1|m1": {
+     "v": {
+      "name": "Film",
+      "kind": "movie"
+     },
+     "ts": 40
+    },
+    "f|PK1|c1": {
+     "v": {
+      "name": "NRK1",
+      "kind": "live"
+     },
+     "ts": 10
+    },
+    "f|PK1|c2": {
+     "v": {
+      "name": "TV2",
+      "kind": "live"
+     },
+     "ts": 1
+    },
+    "t|*|lyn": {
+     "v": {},
+     "ts": 3
+    },
+    "t|*|rbk": {
+     "v": {},
+     "ts": 1
+    }
+   },
+   "cleared": 15,
+   "clearedBy": {
+    "~kids": 7
+   }
+  },
+  "applied": {
+   "progress": {
+    "newid:m5": {
+     "t": 9,
+     "d": 99,
+     "w": 1,
+     "ts": 90
+    },
+    "k3x9:m2": {
+     "t": 5,
+     "d": 90,
+     "ts": 70
+    },
+    "newid:m2": {
+     "t": 5,
+     "d": 90,
+     "ts": 70
+    },
+    "k3x9:m1": {
+     "t": 30,
+     "d": 100,
+     "w": 0,
+     "ts": 50
+    },
+    "newid:m1": {
+     "t": 30,
+     "d": 100,
+     "w": 0,
+     "ts": 50
+    },
+    "gone:m9": {
+     "t": 1,
+     "d": 2,
+     "w": 0,
+     "ts": 1
+    }
+   },
+   "recent": [
+    {
+     "uid": "k3x9:e5",
+     "pid": "k3x9",
+     "seriesUid": "k3x9:s77",
+     "name": "Ep 5",
+     "kind": "episode",
+     "ts": 60
+    },
+    {
+     "name": "Ep 5",
+     "kind": "episode",
+     "uid": "newid:e5",
+     "pid": "newid",
+     "seriesUid": "newid:s77",
+     "ts": 60
+    },
+    {
+     "uid": "k3x9:m1",
+     "pid": "k3x9",
+     "seriesUid": "",
+     "name": "Film",
+     "kind": "movie",
+     "ts": 40
+    },
+    {
+     "name": "Film",
+     "kind": "movie",
+     "uid": "newid:m1",
+     "pid": "newid",
+     "seriesUid": "",
+     "ts": 40
+    },
+    {
+     "name": "Ep 4",
+     "kind": "episode",
+     "uid": "newid:e4",
+     "pid": "newid",
+     "seriesUid": "newid:s77",
+     "ts": 20
+    }
+   ],
+   "favs": [
+    "k3x9:c2",
+    "newid:c2",
+    "k3x9:c1",
+    "newid:c1",
+    "newid:c3"
+   ],
+   "favdata": {
+    "k3x9:c2": {
+     "uid": "k3x9:c2",
+     "pid": "k3x9",
+     "name": "TV2",
+     "kind": "live"
+    },
+    "newid:c2": {
+     "name": "TV2",
+     "kind": "live",
+     "uid": "newid:c2",
+     "pid": "newid",
+     "seriesUid": "",
+     "ts": 1
+    },
+    "k3x9:c1": {
+     "uid": "k3x9:c1",
+     "pid": "k3x9",
+     "name": "NRK1",
+     "kind": "live",
+     "ts": 10
+    },
+    "newid:c1": {
+     "name": "NRK1",
+     "kind": "live",
+     "uid": "newid:c1",
+     "pid": "newid",
+     "seriesUid": "",
+     "ts": 10
+    },
+    "newid:c3": {
+     "name": "Sport",
+     "uid": "newid:c3",
+     "pid": "newid",
+     "seriesUid": "",
+     "ts": 95
+    }
+   },
+   "fbTeams": [
+    {
+     "id": "rbk",
+     "ts": 1
+    },
+    {
+     "id": "lyn",
+     "ts": 3
+    }
+   ]
+  },
+  "appliedKids": {
+   "progress": {
+    "newid:m6": {
+     "t": 1,
+     "ts": 5
+    }
+   },
+   "recent": [],
+   "favs": [],
+   "favdata": {},
+   "fbTeams": []
+  },
+  "removed": {
+   "recs": {
+    "r|PK1|e4": {
+     "del": 1,
+     "ts": 1000
+    },
+    "r|PK2|m3": {
+     "v": {
+      "name": "Elsewhere"
+     },
+     "ts": 80
+    },
+    "p|PK1|m5": {
+     "del": 1,
+     "ts": 1000
+    },
+    "f|PK1|c3": {
+     "del": 1,
+     "ts": 1000
+    },
+    "p~kids|PK1|m6": {
+     "v": {
+      "t": 1
+     },
+     "ts": 5
+    },
+    "p|PK1|m1": {
+     "v": {
+      "t": 30,
+      "d": 100,
+      "w": 0
+     },
+     "ts": 50
+    },
+    "p|PK1|m2": {
+     "del": 1,
+     "ts": 1000
+    },
+    "r|PK1|e5": {
+     "del": 1,
+     "ts": 1000
+    },
+    "r|PK1|m1": {
+     "del": 1,
+     "ts": 1000
+    },
+    "f|PK1|c1": {
+     "del": 1,
+     "ts": 1000
+    },
+    "f|PK1|c2": {
+     "del": 1,
+     "ts": 1000
+    },
+    "t|*|lyn": {
+     "del": 1,
+     "ts": 1000
+    },
+    "t|*|rbk": {
+     "del": 1,
+     "ts": 1000
+    }
+   },
+   "cleared": 15,
+   "clearedBy": {
+    "~kids": 7
+   }
+  },
+  "showGone": {
+   "recs": {
+    "r|PK1|e4": {
+     "del": 1,
+     "ts": 2000
+    },
+    "r|PK2|m3": {
+     "v": {
+      "name": "Elsewhere"
+     },
+     "ts": 80
+    },
+    "p|PK1|m5": {
+     "v": {
+      "t": 9,
+      "d": 99,
+      "w": 1
+     },
+     "ts": 90
+    },
+    "f|PK1|c3": {
+     "v": {
+      "name": "Sport"
+     },
+     "ts": 95
+    },
+    "p~kids|PK1|m6": {
+     "v": {
+      "t": 1
+     },
+     "ts": 5
+    },
+    "p|PK1|m1": {
+     "v": {
+      "t": 30,
+      "d": 100,
+      "w": 0
+     },
+     "ts": 50
+    },
+    "p|PK1|m2": {
+     "v": {
+      "t": 5,
+      "d": 90
+     },
+     "ts": 70
+    },
+    "r|PK1|e5": {
+     "del": 1,
+     "ts": 2000
+    },
+    "r|PK1|m1": {
+     "v": {
+      "name": "Film",
+      "kind": "movie"
+     },
+     "ts": 40
+    },
+    "f|PK1|c1": {
+     "v": {
+      "name": "NRK1",
+      "kind": "live"
+     },
+     "ts": 10
+    },
+    "f|PK1|c2": {
+     "v": {
+      "name": "TV2",
+      "kind": "live"
+     },
+     "ts": 1
+    },
+    "t|*|lyn": {
+     "v": {},
+     "ts": 3
+    },
+    "t|*|rbk": {
+     "v": {},
+     "ts": 1
+    }
+   },
+   "cleared": 15,
+   "clearedBy": {
+    "~kids": 7
+   }
+  },
+  "pruned": {
+   "recs": {
+    "r|PK1|e4": {
+     "v": {
+      "name": "Ep 4",
+      "kind": "episode",
+      "sr": "s77"
+     },
+     "ts": 20
+    },
+    "r|PK2|m3": {
+     "v": {
+      "name": "Elsewhere"
+     },
+     "ts": 80
+    },
+    "p|PK1|m5": {
+     "v": {
+      "t": 9,
+      "d": 99,
+      "w": 1
+     },
+     "ts": 90
+    },
+    "f|PK1|c3": {
+     "v": {
+      "name": "Sport"
+     },
+     "ts": 95
+    },
+    "p~kids|PK1|m6": {
+     "v": {
+      "t": 1
+     },
+     "ts": 5
+    },
+    "p|PK1|m1": {
+     "v": {
+      "t": 30,
+      "d": 100,
+      "w": 0
+     },
+     "ts": 50
+    },
+    "p|PK1|m2": {
+     "v": {
+      "t": 5,
+      "d": 90
+     },
+     "ts": 70
+    },
+    "r|PK1|e5": {
+     "v": {
+      "name": "Ep 5",
+      "kind": "episode",
+      "sr": "s77"
+     },
+     "ts": 60
+    },
+    "r|PK1|m1": {
+     "v": {
+      "name": "Film",
+      "kind": "movie"
+     },
+     "ts": 40
+    },
+    "f|PK1|c1": {
+     "v": {
+      "name": "NRK1",
+      "kind": "live"
+     },
+     "ts": 10
+    },
+    "f|PK1|c2": {
+     "v": {
+      "name": "TV2",
+      "kind": "live"
+     },
+     "ts": 1
+    },
+    "t|*|lyn": {
+     "v": {},
+     "ts": 3
+    },
+    "t|*|rbk": {
+     "v": {},
+     "ts": 1
+    }
+   },
+   "cleared": 15,
+   "clearedBy": {
+    "~kids": 7
+   }
+  }
+ },
+ "norms": [
+  [
+   "BBC One HD",
+   "bbconehd"
+  ],
+  [
+   "TV 2 Sport 1 (NO)",
+   "tv2sport1no"
+  ],
+  [
+   "Æøå-Kanal_3",
+   "æøåkanal3"
+  ],
+  [
+   "Ärzte+Ćevapi",
+   "ärztećevapi"
+  ],
+  [
+   "  ",
+   ""
+  ]
+ ]
+}
