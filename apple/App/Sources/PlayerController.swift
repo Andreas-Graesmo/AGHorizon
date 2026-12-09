@@ -21,6 +21,11 @@ final class PlayerController: ObservableObject {
 
     private var clock: Timer?
 
+    /// OpenSubtitles with the app's key (the repository secret, in Info.plist)
+    static let openSubtitles = OpenSubtitles(
+        key: Bundle.main.object(forInfoDictionaryKey: "AGHOpenSubtitlesKey") as? String ?? "",
+        version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1")
+
     init(model: AppModel) {
         self.model = model
         // a live channel's programme changes as the guide moves on
@@ -77,7 +82,7 @@ final class PlayerController: ObservableObject {
                 Task { await model.loadShortGuide(it); self.refreshTitles() }
             }
             let pi = PlayerItem(token: token, url: url, ua: p.ua, start: model.startAt(it), title: title, sub: sub,
-                                audioLang: "", subLang: "", nextEp: queue.first.map(Self.episodeLabel) ?? "",
+                                audioLang: model.audioFor(it), subLang: model.subsFor(it), nextEp: queue.first.map(Self.episodeLabel) ?? "",
                                 accent: PlayerItem.color(nil), live: it.kind == .live && it.catchUp == nil)
             if let v = view {
                 v.load(pi)
@@ -85,6 +90,7 @@ final class PlayerController: ObservableObject {
                 let v = PlayerView(item: pi)
                 v.host = overlay
                 v.onEvent = { [weak self] e in self?.event(e) }
+                v.moreSubtitles = { [weak self] in self?.openSubtitlesMenu() ?? [] }
                 v.isHidden = true
                 overlay.addSubview(v)
                 view = v
@@ -132,12 +138,76 @@ final class PlayerController: ObservableObject {
             stop()
         case "expand":
             openRequest = it
+        case "picked":
+            // remembered for this series, movie or channel
+            if let lang = e["lang"] as? String { model?.remember(it, audio: (e["audio"] as? Bool) ?? false, lang: lang) }
         case "zap":
             let delta = (e["delta"] as? Int) ?? 1
             guard let i = channels.firstIndex(where: { $0.uid == it.uid }), !channels.isEmpty else { return }
             play(channels[(i + delta + channels.count) % channels.count])
         default:
             break
+        }
+    }
+
+    // MARK: OpenSubtitles
+
+    /// the subtitles menu's part: what OpenSubtitles has for this film or episode, looked for when the menu opens
+    private func openSubtitlesMenu() -> [UIMenuElement] {
+        guard let it = current, it.kind == .movie || it.kind == .episode, Self.openSubtitles.available else { return [] }
+        let results = UIDeferredMenuElement { [weak self] done in
+            Task { @MainActor in done(await self?.searchSubtitles(it) ?? []) }
+        }
+        return [UIMenu(title: "OpenSubtitles", image: UIImage(systemName: "magnifyingglass"), children: [results])]
+    }
+
+    private func searchSubtitles(_ it: Item) async -> [UIMenuElement] {
+        guard let model else { return [] }
+        func note(_ s: String) -> [UIMenuElement] { [UIAction(title: s, attributes: .disabled) { _ in }] }
+        if model.osUser.isEmpty || model.osPassword.isEmpty { return note("Add your account in More › Languages and subtitles") }
+        let langs = model.subSearchList
+        var found: [OpenSubtitles.Result] = []
+        do {
+            for q in OpenSubtitles.queries(it, tmdb: await tmdbId(it), languages: langs) {
+                found = try await Self.openSubtitles.search(q)
+                if !found.isEmpty { break }
+            }
+        } catch {
+            return note(error.localizedDescription)
+        }
+        if found.isEmpty { return note(langs.isEmpty ? "Nothing found" : "Nothing found in your languages") }
+        return OpenSubtitles.rank(found, languages: langs).prefix(15).map { s in
+            let a = UIAction(title: Languages.name(Languages.norm(s.lang))) { [weak self] _ in
+                Task { await self?.fetchSubtitle(it, s) }
+            }
+            a.subtitle = [String(s.release.prefix(48)), s.sdh ? "SDH" : "", s.ai ? "machine-translated" : ""]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+            return a
+        }
+    }
+
+    /// the title's TMDB id: the provider's, from the list or its details (a series' for an episode)
+    private func tmdbId(_ it: Item) async -> String {
+        guard let model else { return "" }
+        let owner = it.kind == .episode ? model.item(it.seriesUid) : it
+        guard let o = owner else { return "" }
+        if !o.tmdb.isEmpty { return o.tmdb }
+        guard let p = model.playlist(o.pid), let d = try? await model.library.detail(o, p) else { return "" }
+        let v = d.info["tmdb_id"]?.string ?? d.info["tmdb"]?.string ?? ""
+        return v.allSatisfy(\.isNumber) ? v : ""
+    }
+
+    private func fetchSubtitle(_ it: Item, _ s: OpenSubtitles.Result) async {
+        guard let model else { return }
+        do {
+            let r = try await Self.openSubtitles.download(s.fileId, user: model.osUser, pass: model.osPassword)
+            guard current?.uid == it.uid else { return }
+            let f = FileManager.default.temporaryDirectory.appendingPathComponent("os-\(s.fileId).srt")
+            try r.srt.write(to: f)
+            view?.addSubtitle(f)
+            model.remember(it, audio: false, lang: s.lang)
+        } catch {
+            // shown in the menu next time; the player keeps playing
         }
     }
 
