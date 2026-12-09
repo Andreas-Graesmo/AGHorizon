@@ -33,6 +33,10 @@ struct LiveView: View {
                 NavigationLink { GuideGridView(channels: shown) } label: { Image(systemName: "calendar") }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
+                NavigationLink { MultiviewView() } label: { Image(systemName: "square.grid.2x2") }
+                    .accessibilityLabel("Multi view")
+            }
+            ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
                     Picker("Category", selection: $category) {
                         Text("All channels").tag("")
