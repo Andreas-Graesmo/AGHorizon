@@ -217,6 +217,8 @@ enum Page: Hashable { case topRated }
 /// Top rated (toprated.js): TMDB's best rated movies or series, of the genres picked, that are in your playlists – best
 /// first, with TMDB's rating. TMDB's list is read 20 at a time until there are enough to show; Show more reads on.
 struct TopRatedView: View {
+    /// the More tab's page: the web app's top bar, the title in the page
+    var root = false
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var discover: Discover
 
@@ -232,7 +234,7 @@ struct TopRatedView: View {
 
     private static let want = 40          // titles found before it stops reading; Show more asks for this many more
     private static let pagesAtOnce = 15   // pages read for one ask at most (300 titles)
-    private let columns = [GridItem(.adaptive(minimum: 104), spacing: 12)]
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3)
 
     private var type: String { tv ? "tv" : "movie" }
     private var chosen: [Int] { picked[type] ?? [] }
@@ -261,8 +263,8 @@ struct TopRatedView: View {
             }
             .padding()
         }
-        .navigationTitle("Top rated")
-        .navigationBarTitleDisplayMode(.inline)
+        .agPage()
+        .agTitle("Top rated", root: root)
         .onAppear {
             tv = model.store.get("tuner.trType")?.string == "tv"
             let g = model.store.get("tuner.trGenres")?.object ?? [:]
@@ -287,13 +289,7 @@ struct TopRatedView: View {
     }
 
     private func chip(_ name: String, on: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(name).font(.footnote.weight(.medium))
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(on ? Theme.accent : Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
-                .foregroundStyle(on ? Color.black : Color.primary)
-        }
-        .buttonStyle(.plain)
+        Chip(name, on: on, action: action)
     }
 
     private func setGenres(_ g: [Int]) {
@@ -302,16 +298,16 @@ struct TopRatedView: View {
     }
 
     private func card(_ h: (it: Item, t: TMDBTitle), rank: Int) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ZStack(alignment: .topLeading) {
-                Artwork(url: h.it.logo.isEmpty ? h.t.poster : h.it.logo, name: h.it.name)
-                Text("#\(rank)").font(.caption2.bold()).padding(.horizontal, 5).padding(.vertical, 2)
-                    .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 4)).padding(4)
-            }
-            Text(h.it.name).font(.caption).lineLimit(2)
-            let sub = [h.t.rating > 0 ? "★ " + String(format: "%.1f", h.t.rating) : "", h.t.year.isEmpty ? h.it.year : h.t.year,
-                       h.t.votes > 0 ? "\(h.t.votes.formatted()) votes" : ""].filter { !$0.isEmpty }
-            Text(sub.joined(separator: " · ")).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+        let sub = [h.t.rating > 0 ? "★ " + String(format: "%.1f", h.t.rating) : "", h.t.year.isEmpty ? h.it.year : h.t.year]
+            .filter { !$0.isEmpty }
+        return VStack(spacing: 0) {
+            CardImage(url: h.it.logo.isEmpty ? h.t.poster : h.it.logo, name: h.it.name)
+                .overlay(alignment: .topLeading) {
+                    Text("#\(rank)").font(.ag(11, .heavy)).foregroundStyle(.white)
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(Color.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 6)).padding(6)
+                }
+            CardTitle(title: h.it.name, sub: sub.joined(separator: " · "))
         }
     }
 
@@ -320,7 +316,7 @@ struct TopRatedView: View {
         let more = page < pages
         VStack(spacing: 10) {
             if !err.isEmpty {
-                Text(err).foregroundStyle(.red)
+                Text(err).foregroundStyle(Theme.red)
             } else if busy {
                 HStack { ProgressView(); Text("Looking through TMDB’s top rated \(what)… \(hits.isEmpty ? "" : "\(hits.count) found")") }
             } else if hits.isEmpty {
@@ -329,11 +325,11 @@ struct TopRatedView: View {
                 Text("That’s all of them: \(hits.count) in your playlists.")
             }
             if !busy && more && err.isEmpty {
-                Button("Show more") { Task { await read(job, want: hits.count + Self.want) } }.buttonStyle(.bordered)
+                Button("Show more") { Task { await read(job, want: hits.count + Self.want) } }.buttonStyle(.agGhost)
             }
         }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
+        .font(.ag(13))
+        .foregroundStyle(Theme.muted)
         .frame(maxWidth: .infinity)
     }
 
@@ -382,14 +378,14 @@ struct CastRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Cast").font(.headline)
+            Text("Cast").font(.ag(16, .semibold))
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(Array(cast.enumerated()), id: \.offset) { _, c in
                         VStack(spacing: 4) {
                             Artwork(url: c.photo, name: c.name, ratio: 1).frame(width: 64).clipShape(Circle())
-                            Text(c.name).font(.caption2.weight(.semibold)).lineLimit(2).multilineTextAlignment(.center)
-                            Text(c.role).font(.caption2).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.center)
+                            Text(c.name).font(.ag(11, .semibold)).lineLimit(2).multilineTextAlignment(.center)
+                            Text(c.role).font(.ag(11)).foregroundStyle(Theme.muted).lineLimit(2).multilineTextAlignment(.center)
                         }
                         .frame(width: 76)
                     }

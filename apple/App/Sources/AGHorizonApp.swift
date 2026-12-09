@@ -15,6 +15,7 @@ struct AGHorizonApp: App {
     @StateObject private var football = FootballIndex()
 
     init() {
+        Theme.setUpUIKit()
         let m = AppModel()
         _model = StateObject(wrappedValue: m)
         let d = Downloads()
@@ -40,13 +41,10 @@ struct AGHorizonApp: App {
                 .environmentObject(downloads)
                 .environmentObject(football)
                 .tint(Theme.accent)
+                .font(.ag(15))
                 .preferredColorScheme(.dark)
         }
     }
-}
-
-enum Theme {
-    static let accent = Color(red: 1, green: 0.48, blue: 0.35)
 }
 
 enum AppTab: Hashable { case home, live, movies, series, more }
@@ -56,6 +54,20 @@ enum AppTab: Hashable { case home, live, movies, series, more }
 final class Router: ObservableObject {
     @Published var tab = AppTab.home
     @Published var paths: [AppTab: NavigationPath] = [:]
+    /// the page the More tab shows, and Settings' pane
+    @Published var morePage = MorePage.playlists
+    @Published var settingsPane = SettingsPane.playback
+    /// the More sheet is up
+    @Published var moreOpen = false
+
+    /// one of the pages behind More (or search, or a settings pane), in the More tab
+    func go(_ p: MorePage, pane: SettingsPane? = nil) {
+        morePage = p
+        if let pane { settingsPane = pane }
+        paths[.more] = NavigationPath()
+        tab = .more
+        withAnimation(.easeOut(duration: 0.18)) { moreOpen = false }
+    }
 
     func path(_ t: AppTab) -> Binding<NavigationPath> {
         Binding(get: { self.paths[t] ?? NavigationPath() }, set: { self.paths[t] = $0 })
@@ -95,17 +107,21 @@ struct RootView: View {
     @EnvironmentObject private var reminders: Reminders
 
     var body: some View {
-        TabView(selection: $router.tab) {
-            NavigationStack(path: router.path(.home)) { HomeView().destinations() }
-                .tabItem { Label("Home", systemImage: "house") }.tag(AppTab.home)
-            NavigationStack(path: router.path(.live)) { LiveView().destinations() }
-                .tabItem { Label("Live TV", systemImage: "tv") }.tag(AppTab.live)
-            NavigationStack(path: router.path(.movies)) { BrowseView(mode: .movie).destinations() }
-                .tabItem { Label("Movies", systemImage: "film") }.tag(AppTab.movies)
-            NavigationStack(path: router.path(.series)) { BrowseView(mode: .series).destinations() }
-                .tabItem { Label("Series", systemImage: "rectangle.stack") }.tag(AppTab.series)
-            NavigationStack(path: router.path(.more)) { MoreView().destinations() }
-                .tabItem { Label("More", systemImage: "ellipsis.circle") }.tag(AppTab.more)
+        TabView(selection: Binding(get: { router.tab }, set: { t in
+            // More opens its sheet; the tab bar stays on the page you are on
+            if t == .more {
+                withAnimation(.easeOut(duration: 0.18)) { router.moreOpen.toggle() }
+            } else {
+                if t == router.tab { router.paths[t] = NavigationPath() }
+                router.tab = t
+                router.moreOpen = false
+            }
+        })) {
+            tab(.home, "Dashboard", "square.grid.2x2.fill") { HomeView() }
+            tab(.live, "Live TV", "antenna.radiowaves.left.and.right") { LiveView() }
+            tab(.series, "Series", "tv") { BrowseView(mode: .series) }
+            tab(.movies, "Movies", "film") { BrowseView(mode: .movie) }
+            tab(.more, "More", "ellipsis") { MoreRoot() }
         }
         .background(WindowReader { player.attach(to: $0) })
         .sheet(isPresented: $asking) { WhoIsWatching() }
@@ -129,9 +145,12 @@ struct RootView: View {
         .overlay(alignment: .bottom) {
             if let n = discover.notice {
                 Text(n)
-                    .font(.footnote.weight(.medium))
+                    .font(.ag(13, .medium))
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
+                    .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
+                    .foregroundStyle(Theme.text)
                     .padding(.bottom, 64).padding(.horizontal)
                     .onTapGesture { discover.notice = nil }
                     .task(id: n) {
@@ -154,7 +173,56 @@ struct RootView: View {
     }
 }
 
+extension RootView {
+    /// a tab: its pages in a navigation stack, the More sheet over them
+    func tab<V: View>(_ t: AppTab, _ title: String, _ icon: String, @ViewBuilder _ root: () -> V) -> some View {
+        NavigationStack(path: router.path(t)) { root().destinations() }
+            .overlay {
+                if router.moreOpen { MoreSheet() }
+            }
+            .tabItem { Label(title, systemImage: icon) }
+            .tag(t)
+    }
+}
+
+/// the More tab: the page picked in the More sheet
+struct MoreRoot: View {
+    @EnvironmentObject private var router: Router
+    @EnvironmentObject private var model: AppModel
+    @AppStorage(ActivePlaylist.key) private var active = ""
+
+    var body: some View {
+        switch router.morePage {
+        case .playlists: PlaylistsPage()
+        case .search: SearchView()
+        case .favorites: FavoritesPage()
+        case .recent: RecentPage()
+        case .guide: GuideGridView(channels: model.inView(.live, active), root: true)
+        case .topRated: TopRatedView(root: true)
+        case .football: FootballView(root: true)
+        case .multiview: MultiviewView(root: true)
+        case .downloads: DownloadsView(root: true)
+        case .reminders: RemindersView(root: true)
+        case .settings: SettingsPage()
+        }
+    }
+}
+
 extension View {
+    /// a page's title: in the top bar's middle, or – a page of the More tab – in the page, under the web app's top bar
+    @ViewBuilder func agTitle(_ title: String, root: Bool) -> some View {
+        if root {
+            VStack(spacing: 0) {
+                PageTitle(title: title).padding(.horizontal, 14).padding(.top, 16).padding(.bottom, 8)
+                self
+            }
+            .agPage()
+            .agChrome()
+        } else {
+            navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
     /// the pages any list can open
     func destinations() -> some View {
         navigationDestination(for: Item.self) { DetailView(item: $0) }

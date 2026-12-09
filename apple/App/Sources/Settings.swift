@@ -142,11 +142,13 @@ struct LanguagesView: View {
             } footer: {
                 Text("When a movie, episode or channel has several audio tracks, this language is picked. What you pick in the player is remembered for that series, movie or channel.")
             }
+            .listRowBackground(Theme.panel)
             Section {
                 languagePicker("Turn on subtitles automatically", off: "Off", value: Binding(get: { model.subLang }, set: { model.subLang = $0 }))
             } footer: {
                 Text("When a movie or episode has subtitles in this language, they go on by themselves. What you pick in the player is remembered for that series or movie.")
             }
+            .listRowBackground(Theme.panel)
             Section {
                 Picker("Size", selection: Binding(get: { model.subSize }, set: { model.subSize = $0 })) {
                     ForEach(AppModel.subSizes, id: \.key) { Text($0.label).tag($0.key) }
@@ -156,6 +158,7 @@ struct LanguagesView: View {
             } footer: {
                 Text("For the subtitles in the video, OpenSubtitles’ and those saved with a download. Colour and background stay VLC’s own: this VLC has no setting for them.")
             }
+            .listRowBackground(Theme.panel)
             Section {
                 TextField("Languages, e.g. no, en", text: Binding(get: { model.subSearchLangs }, set: { model.subSearchLangs = $0 }))
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -165,7 +168,7 @@ struct LanguagesView: View {
                     .textContentType(.password)
                 Button(checking ? "Logging in…" : "Check the account") { Task { await check() } }
                     .disabled(checking || model.osUser.isEmpty || model.osPassword.isEmpty)
-                if !account.isEmpty { Text(account).font(.footnote).foregroundStyle(.secondary) }
+                if !account.isEmpty { Text(account).font(.ag(13)).foregroundStyle(Theme.muted) }
             } header: {
                 Text("OpenSubtitles")
             } footer: {
@@ -173,9 +176,9 @@ struct LanguagesView: View {
                      ? "Subtitles from opensubtitles.com in the player’s subtitles menu, in these languages. A free account there gives 5 downloads a day. The password stays on this device."
                      : "OpenSubtitles isn’t available in this build of the app.")
             }
+            .listRowBackground(Theme.panel)
         }
-        .navigationTitle("Languages and subtitles")
-        .navigationBarTitleDisplayMode(.inline)
+        .agForm()
     }
 
     private func languagePicker(_ title: String, off: String, value: Binding<String>) -> some View {
@@ -203,7 +206,7 @@ struct HiddenCategoriesView: View {
 
     var body: some View {
         List {
-            if model.playlists.isEmpty { Text("No playlists").foregroundStyle(.secondary) }
+            if model.playlists.isEmpty { Text("No playlists").foregroundStyle(Theme.muted) }
             ForEach(model.playlists) { p in
                 Section(p.name) {
                     ForEach(Mode.allCases, id: \.self) { m in
@@ -216,16 +219,16 @@ struct HiddenCategoriesView: View {
                                     Text(m == .live ? "Live TV" : m == .movie ? "Movies" : "Series")
                                     Spacer()
                                     let n = model.hiddenCats["\(p.id):\(m.rawValue)"]?.count ?? 0
-                                    Text(n == 0 ? "All shown" : "\(n) hidden").foregroundStyle(.secondary)
+                                    Text(n == 0 ? "All shown" : "\(n) hidden").foregroundStyle(Theme.muted)
                                 }
                             }
                         }
                     }
                 }
+                .listRowBackground(Theme.panel)
             }
         }
-        .navigationTitle("Hidden categories")
-        .navigationBarTitleDisplayMode(.inline)
+        .agForm()
     }
 }
 
@@ -242,6 +245,7 @@ private struct CategoryToggles: View {
                 Button("Show all") { model.setHidden(pid, mode, []) }.disabled(hidden.isEmpty)
                 Button("Hide all") { model.setHidden(pid, mode, Set(groups)) }
             }
+            .listRowBackground(Theme.panel)
             Section {
                 ForEach(groups, id: \.self) { g in
                     Toggle(g.isEmpty ? "No category" : g, isOn: Binding(
@@ -255,7 +259,9 @@ private struct CategoryToggles: View {
             } footer: {
                 Text("Turned off: left out of the lists, search, Home and Football.")
             }
+            .listRowBackground(Theme.panel)
         }
+        .agForm()
         .navigationTitle(mode == .live ? "Live TV" : mode == .movie ? "Movies" : "Series")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -279,9 +285,9 @@ struct PlayerSettingsView: View {
             } footer: {
                 Text("The phone's chip is faster and easier on the battery. VLC's own decoder is a way round pictures the chip gets wrong. Also in the player's ••• menu.")
             }
+            .listRowBackground(Theme.panel)
         }
-        .navigationTitle("Player")
-        .navigationBarTitleDisplayMode(.inline)
+        .agForm()
     }
 }
 

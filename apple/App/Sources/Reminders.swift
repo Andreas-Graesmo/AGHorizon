@@ -138,25 +138,31 @@ final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDeleg
 
 /// More › Reminders
 struct RemindersView: View {
+    /// the More tab's page: the web app's top bar, the title in the page
+    var root = false
     @EnvironmentObject private var reminders: Reminders
 
     var body: some View {
         List {
-            if reminders.list.isEmpty {
-                Text("No reminders. Tap a programme that hasn’t started in the TV guide, or a match on the Football page.")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(reminders.list) { r in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(r.title).font(.subheadline.weight(.semibold))
-                    let day = Date(timeIntervalSince1970: r.start / 1000).formatted(.dateTime.weekday(.wide).day().month())
-                    Text("\(day) \(clock(r.start))\(r.ch?["name"]?.string.map { " · \($0)" } ?? "")")
-                        .font(.caption).foregroundStyle(.secondary)
+            Section {
+                if reminders.list.isEmpty {
+                    Text("No reminders. Tap a programme that hasn’t started in the TV guide, or a match on the Football page.")
+                        .foregroundStyle(Theme.muted)
                 }
-                .swipeActions { Button("Remove", role: .destructive) { reminders.toggle(r) } }
+                ForEach(reminders.list) { r in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(r.title).font(.ag(14, .semibold))
+                        let day = Date(timeIntervalSince1970: r.start / 1000).formatted(.dateTime.weekday(.wide).day().month())
+                        Text("\(day) \(clock(r.start))\(r.ch?["name"]?.string.map { " · \($0)" } ?? "")")
+                            .font(.ag(12)).foregroundStyle(Theme.muted)
+                    }
+                    .swipeActions { Button("Remove", role: .destructive) { reminders.toggle(r) } }
+                }
             }
+            .listRowBackground(Theme.panel)
         }
-        .navigationTitle("Reminders")
+        .agForm()
+        .agTitle("Reminders", root: root)
         .navigationBarTitleDisplayMode(.inline)
     }
 }

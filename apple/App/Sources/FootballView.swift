@@ -56,6 +56,8 @@ final class FootballIndex: ObservableObject {
 }
 
 struct FootballView: View {
+    /// the More tab's page: the web app's top bar, the title in the page
+    var root = false
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var reminders: Reminders
@@ -74,9 +76,10 @@ struct FootballView: View {
             if teams.isEmpty {
                 Section {
                     Text("Pick the teams you follow: their matches are found in the TV guide and among your channels.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.muted)
                     Button { choosing = true } label: { Label("Pick teams", systemImage: "plus") }
                 }
+                .listRowBackground(Theme.panel)
             } else {
                 Section {
                     Picker("Show", selection: $shown) {
@@ -86,8 +89,10 @@ struct FootballView: View {
                     .pickerStyle(.menu)
                     if let t = Football.team(shown) { fixtureLine(t) }
                 }
+                .listRowBackground(Theme.panel)
                 if index == nil {
-                    Section { HStack { ProgressView(); Text("Looking through the TV guide…").foregroundStyle(.secondary) } }
+                    Section { HStack { ProgressView(); Text("Looking through the TV guide…").foregroundStyle(Theme.muted) } }
+                    .listRowBackground(Theme.panel)
                 } else if shown == "*" {
                     allLive
                 } else if let t = Football.team(shown) {
@@ -95,7 +100,8 @@ struct FootballView: View {
                 }
             }
         }
-        .navigationTitle("Football")
+        .agForm()
+        .agTitle("Football", root: root)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -125,9 +131,9 @@ struct FootballView: View {
                 Text(n.at <= AppModel.now ? "Now" : "Next").bold()
                 Text("\(n.home) – \(n.away)")
                 Spacer()
-                Text(at.formatted(.dateTime.weekday(.abbreviated).hour().minute())).foregroundStyle(.secondary)
+                Text(at.formatted(.dateTime.weekday(.abbreviated).hour().minute())).foregroundStyle(Theme.muted)
             }
-            .font(.footnote)
+            .font(.ag(13))
         }
         if let l = nl.last {
             HStack {
@@ -136,7 +142,7 @@ struct FootballView: View {
                 Spacer()
                 Text(l.score).bold().monospacedDigit()
             }
-            .font(.footnote)
+            .font(.ag(13))
         }
     }
 
@@ -145,10 +151,12 @@ struct FootballView: View {
         let found = Football.search({ Football.matches(t, $0) }, index!, now: now)
         let split = Football.splitTeam(Football.group(found.now + found.later), t, fixtures: fx[t.id] ?? [], now: now)
         if split.main.isEmpty && found.channels.isEmpty {
-            Section { Text("No match of \(t.name) in the TV guide just now.").foregroundStyle(.secondary) }
+            Section { Text("No match of \(t.name) in the TV guide just now.").foregroundStyle(Theme.muted) }
+            .listRowBackground(Theme.panel)
         }
         if !split.main.isEmpty {
             Section("Matches") { ForEach(Array(split.main.enumerated()), id: \.offset) { _, r in row(r, now: now) } }
+            .listRowBackground(Theme.panel)
         }
         if !found.channels.isEmpty {
             Section("Match channels") {
@@ -156,6 +164,7 @@ struct FootballView: View {
                     Button { player.play(ch, channels: found.channels) } label: { ChannelRow(item: ch) }.buttonStyle(.plain)
                 }
             }
+            .listRowBackground(Theme.panel)
         }
         if !split.replays.isEmpty {
             Section {
@@ -163,6 +172,7 @@ struct FootballView: View {
                     ForEach(Array(split.replays.enumerated()), id: \.offset) { _, r in row(r, now: now) }
                 }
             }
+            .listRowBackground(Theme.panel)
         }
     }
 
@@ -171,9 +181,11 @@ struct FootballView: View {
         let found = Football.search({ $0.isMatch }, index!, now: now)
         let rows = Football.splitReplays(Football.group(found.now)).main.filter(\.isLiveMatch)
         if rows.isEmpty {
-            Section { Text("No live football in the TV guide just now.").foregroundStyle(.secondary) }
+            Section { Text("No live football in the TV guide just now.").foregroundStyle(Theme.muted) }
+            .listRowBackground(Theme.panel)
         } else {
             Section("On now") { ForEach(Array(rows.enumerated()), id: \.offset) { _, r in row(r, now: now) } }
+            .listRowBackground(Theme.panel)
         }
     }
 
@@ -183,8 +195,8 @@ struct FootballView: View {
         let rem = r.chs.first.map { reminders.programme($0, r.p) }
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(live ? "Now" : when(r.p.start)).font(.caption.weight(.semibold))
-                    .foregroundStyle(live ? Theme.accent : Color.secondary)
+                Text(live ? "Now" : when(r.p.start)).font(.ag(12, .semibold))
+                    .foregroundStyle(live ? Theme.accent : Theme.muted)
                 if r.tag == "replay" { tag("Replay") } else if r.tag == "show" { tag("Show") } else if live { tag("Live") }
                 Spacer()
                 if !live, let rem {
@@ -194,13 +206,13 @@ struct FootballView: View {
                     .buttonStyle(.borderless)
                 }
             }
-            Text(title).font(.subheadline.weight(.semibold))
-            if let league = r.fx?.league, !league.isEmpty { Text(league).font(.caption).foregroundStyle(.secondary) }
+            Text(title).font(.ag(14, .semibold))
+            if let league = r.fx?.league, !league.isEmpty { Text(league).font(.ag(12)).foregroundStyle(Theme.muted) }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {
                     ForEach(r.chs, id: \.uid) { ch in
                         Button(ch.name) { player.play(ch, channels: r.chs) }
-                            .font(.caption).buttonStyle(.bordered).disabled(!live)
+                            .font(.ag(12)).buttonStyle(.bordered).disabled(!live)
                     }
                 }
             }
@@ -209,7 +221,7 @@ struct FootballView: View {
     }
 
     private func tag(_ s: String) -> some View {
-        Text(s).font(.caption2.bold()).padding(.horizontal, 5).padding(.vertical, 1)
+        Text(s).font(.ag(11, .bold)).padding(.horizontal, 5).padding(.vertical, 1)
             .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
     }
 
@@ -231,11 +243,13 @@ struct TeamPicker: View {
                 if query.isEmpty {
                     ForEach(Football.leagues, id: \.self) { l in
                         Section(l) { ForEach(Football.teams.filter { $0.league == l }) { toggle($0) } }
+                        .listRowBackground(Theme.panel)
                     }
                 } else {
                     ForEach(Football.findTeams(query)) { toggle($0) }
                 }
             }
+            .agForm()
             .safeAreaInset(edge: .bottom) { homeChoice }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a team")
             .navigationTitle("Your teams")
@@ -249,7 +263,7 @@ struct TeamPicker: View {
         let teams = model.footballTeams.compactMap(Football.team)
         if !teams.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Live football on Home").font(.footnote.weight(.semibold))
+                Text("Live football on Home").font(.ag(13, .semibold))
                 Picker("", selection: Binding(get: { model.store.get("tuner.fbDash")?.string ?? "main" },
                                               set: { model.store.set("tuner.fbDash", .string($0)); model.objectWillChange.send() })) {
                     Text("Main team").tag("main")
@@ -277,7 +291,7 @@ struct TeamPicker: View {
                 if model.footballTeams.contains(t.id) { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
             }
         }
-        .foregroundStyle(Color.primary)
+        .foregroundStyle(Theme.text)
     }
 }
 
@@ -306,7 +320,7 @@ struct LiveFootballRow: View {
         Group {
             if !rows.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Live football").font(.title3.bold()).padding(.horizontal)
+                    Text("Live football").font(.ag(18, .bold)).padding(.horizontal)
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 12) {
                             ForEach(Array(rows.enumerated()), id: \.offset) { _, m in card(m.row, m.team) }
@@ -332,21 +346,21 @@ struct LiveFootballRow: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Circle().fill(Color.red).frame(width: 7, height: 7)
-                Text(mins > 0 ? "Live · \(mins)′" : "Live").font(.caption.weight(.semibold)).foregroundStyle(.red)
+                Text(mins > 0 ? "Live · \(mins)′" : "Live").font(.ag(12, .semibold)).foregroundStyle(Theme.red)
             }
-            Text(title).font(.subheadline.weight(.semibold)).lineLimit(2)
-            Text(r.fx?.league ?? team.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(title).font(.ag(14, .semibold)).lineLimit(2)
+            Text(r.fx?.league ?? team.name).font(.ag(12)).foregroundStyle(Theme.muted).lineLimit(1)
             ProgressLine(fraction: (now - r.p.start) / max(1, r.p.end - r.p.start))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack {
                     ForEach(r.chs, id: \.uid) { ch in
-                        Button(ch.name) { player.play(ch, channels: r.chs) }.font(.caption).buttonStyle(.bordered)
+                        Button(ch.name) { player.play(ch, channels: r.chs) }.font(.ag(12)).buttonStyle(.bordered)
                     }
                 }
             }
         }
         .padding(12)
         .frame(width: 250, alignment: .leading)
-        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
     }
 }
