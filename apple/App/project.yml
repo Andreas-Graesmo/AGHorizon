@@ -24,7 +24,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: Horizon
+        CFBundleDisplayName: AG Horizon
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         LSRequiresIPhoneOS: true
