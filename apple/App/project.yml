@@ -50,6 +50,7 @@ targets:
         ENABLE_BITCODE: false
         CODE_SIGNING_ALLOWED: false
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
+    scheme: {}
     dependencies:
       - package: AGHorizonKit
       - framework: VLCKit/VLCKit.xcframework
