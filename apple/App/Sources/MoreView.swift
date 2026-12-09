@@ -34,6 +34,7 @@ struct MoreView: View {
                 NavigationLink { RemindersView() } label: { Label("Reminders", systemImage: "bell") }
                 NavigationLink { DownloadsView() } label: { Label("Downloads", systemImage: "arrow.down.circle") }
                 NavigationLink { MultiviewView() } label: { Label("Multi view", systemImage: "square.grid.2x2") }
+                NavigationLink { FootballView() } label: { Label("Football", systemImage: "soccerball") }
             }
             Section("Settings") {
                 NavigationLink { LanguagesView() } label: { Label("Languages and subtitles", systemImage: "captions.bubble") }

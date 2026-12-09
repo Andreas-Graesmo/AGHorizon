@@ -163,6 +163,24 @@ final class AppModel: ObservableObject {
         if here[profileId] == nil { switchProfile("main") }
     }
 
+    // MARK: the Football page's teams (synced)
+
+    var footballTeams: [String] { (store.get("tuner.fbTeams")?.array ?? []).compactMap(\.string) }
+
+    func toggleFootballTeam(_ id: String) {
+        var ids = footballTeams
+        if let i = ids.firstIndex(of: id) {
+            ids.remove(at: i)
+        } else {
+            ids.append(id)
+            var at = store.get("tuner.fbTeamsAt")?.object ?? [:]
+            at[id] = .number(Self.now)
+            persist("tuner.fbTeamsAt", .object(at))
+        }
+        persist("tuner.fbTeams", .array(ids.map(JSON.string)))
+        objectWillChange.send()
+    }
+
     // MARK: sync's view of this profile
 
     /// Recently viewed, where you stopped, favorites and the Football page's teams, as sync wants them
