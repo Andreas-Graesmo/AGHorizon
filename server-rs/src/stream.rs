@@ -339,111 +339,12 @@ pub async fn handle_stream(q: &Query, range: Option<String>) -> ApiResult<Resp> 
         }
         Ok::<_, std::io::Error>(Frame::data(Bytes::from(chunk)))
     });
-    if q.get("hold") == Some("1") && range.is_none() {
-        return Ok(b.body(BodyExt::boxed(StreamBody::new(held(body)))).expect("valid response"));
-    }
     Ok(b.body(BodyExt::boxed(StreamBody::new(body))).expect("valid response"))
-}
-
-/* ───────────── a live stream held while its player pauses ───────────── */
-
-/// How much of a paused live stream is kept: a minute or two of an HD channel. Past it the oldest goes, and the
-/// player carries on from there when it plays again.
-const HOLD_BYTES: usize = 160 * 1024 * 1024;
-
-#[derive(Default)]
-struct Hold {
-    queue: Mutex<(VecDeque<Bytes>, usize)>,
-    more: tokio::sync::Notify,
-    ended: std::sync::atomic::AtomicBool,
-    gone: std::sync::atomic::AtomicBool,
-}
-
-/// the player hung up: the reading stops at the provider's next chunk
-struct Listener(std::sync::Arc<Hold>);
-impl Drop for Listener {
-    fn drop(&mut self) {
-        self.0.gone.store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-}
-
-/// The provider's stream, read as it comes whether the player reads it or not (hold=1, the iPhone app's player for
-/// live TV): a player that pauses stops reading, and a provider whose connection stands still for a while closes it.
-/// Then playing again meant connecting again, which ends Picture in Picture. Here the connection keeps going and
-/// what arrives meanwhile waits, so play carries on where it paused.
-fn held<S>(upstream: S) -> impl futures_util::Stream<Item = Result<Frame<Bytes>, std::io::Error>> + Send + 'static
-where
-    S: futures_util::Stream<Item = Result<Frame<Bytes>, std::io::Error>> + Send + 'static,
-{
-    use std::sync::atomic::Ordering::SeqCst;
-    let hold = std::sync::Arc::new(Hold::default());
-    let reading = hold.clone();
-    tokio::spawn(async move {
-        let mut upstream = Box::pin(upstream);
-        while let Some(Ok(frame)) = upstream.next().await {
-            if reading.gone.load(SeqCst) {
-                break;
-            }
-            let Ok(data) = frame.into_data() else { continue };
-            {
-                let mut q = reading.queue.lock().unwrap();
-                q.1 += data.len();
-                q.0.push_back(data);
-                while q.1 > HOLD_BYTES {
-                    match q.0.pop_front() {
-                        Some(old) => q.1 -= old.len(),
-                        None => break,
-                    }
-                }
-            }
-            reading.more.notify_one();
-        }
-        reading.ended.store(true, SeqCst);
-        reading.more.notify_one();
-    });
-    futures_util::stream::unfold(Listener(hold), |listener| async move {
-        let hold = listener.0.clone();
-        loop {
-            let next = {
-                let mut q = hold.queue.lock().unwrap();
-                let next = q.0.pop_front();
-                if let Some(b) = &next {
-                    q.1 -= b.len();
-                }
-                next
-            };
-            if let Some(data) = next {
-                return Some((Ok(Frame::data(data)), listener));
-            }
-            if hold.ended.load(SeqCst) {
-                return None;
-            }
-            hold.more.notified().await; // notify_one keeps a wake-up for a waiter that isn't waiting yet
-        }
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn held_stream_keeps_reading_while_nobody_does() {
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Result<Frame<Bytes>, std::io::Error>>();
-        let upstream = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|x| (x, rx)) });
-        let mut out = Box::pin(held(upstream));
-        // the provider sends while the player reads nothing, then hangs up: everything is still there, in order
-        for i in 0..5u8 {
-            tx.send(Ok(Frame::data(Bytes::from(vec![i; 3])))).unwrap();
-        }
-        drop(tx);
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        let mut got = Vec::new();
-        while let Some(Ok(f)) = out.next().await {
-            got.extend_from_slice(&f.into_data().unwrap());
-        }
-        assert_eq!(got, (0..5u8).flat_map(|i| [i; 3]).collect::<Vec<_>>());
-    }
 
     #[test]
     fn hls_routes_segments_and_keys_back() {
