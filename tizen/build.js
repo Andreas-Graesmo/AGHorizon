@@ -33,6 +33,11 @@ const shell = ['<script src="$WEBAPIS/webapis/webapis.js"></script>', '<link rel
   '<script src="tizen/polyfills.js"></script>', '<script src="tizen/fflate.js"></script>', '<script src="tizen/tizen-epg.js"></script>',
   '<script src="tizen/tizen-api.js"></script>', '<script src="tizen/tizen-player.js"></script>', '<script src="tizen/tizen-shell.js"></script>'].join('\n');
 let page = fs.readFileSync(html, 'utf8');
+// The logo's tile: a colour of the theme (var()) inside an SVG symbol, which Chromium 76 doesn't resolve there (the
+// whole logo came out one colour): the dark theme's own
+page = page.replace('<rect width="64" height="64" rx="14" style="fill: var(--panel-2)"/>', '<rect width="64" height="64" rx="14" fill="#1d2539"/>');
+// The page is laid out 1120 wide (Settings › Size can change it, tizen-shell.js) and the TV scales it to the screen
+page = page.replace(/<meta name="viewport"[^>]*>/, '<meta name="viewport" content="width=1120">');
 if (!page.includes('<script src="js/tv.js"></script>')) throw new Error('index.html: js/tv.js not found');
 page = page.replace('<script src="js/tv.js"></script>', `${shell}\n<script src="js/tv.js"></script>`);
 fs.writeFileSync(html, page);

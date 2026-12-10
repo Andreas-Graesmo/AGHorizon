@@ -15,12 +15,32 @@
       'ChannelUp', 'ChannelDown', 'Tools', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
   } catch { /* not on a TV */ }
 
-  // the TV's size of everything (Settings › Appearance › Size): the page is drawn as wide as asked, and scaled to the screen
-  // (kept on the TV, as the Android app keeps it; Normal is 1120 wide)
+  // the TV's size of everything (Settings › Appearance › Size): the page is laid out as wide as asked (its viewport) and
+  // the TV scales it to the screen; kept on the TV, as the Android app keeps it. Normal is 1120 wide.
   let width = Number(localStorage.getItem('tizen.width')) || 1120;
-  const applyWidth = () => { document.documentElement.style.zoom = String(window.innerWidth / width); };
-  window.addEventListener('resize', applyWidth);
+  const applyWidth = () => {
+    const m = document.querySelector('meta[name="viewport"]');
+    if (m) m.setAttribute('content', `width=${width}`);
+  };
   applyWidth();
+
+  // Errors on the screen for the first minute: there is no console to look at on a TV
+  const errors = [];
+  const showError = (text) => {
+    if (performance.now() > 60e3 || errors.length > 6) return;
+    errors.push(String(text).slice(0, 200));
+    let box = document.getElementById('tzErrors');
+    if (!box) {
+      box = document.createElement('pre');
+      box.id = 'tzErrors';
+      box.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99999;max-width:70%;margin:0;padding:8px 10px;background:rgba(160,20,30,.92);color:#fff;font:12px/1.35 monospace;white-space:pre-wrap;border-radius:6px;pointer-events:none';
+      (document.body || document.documentElement).appendChild(box);
+      setTimeout(() => box.remove(), 60e3);
+    }
+    box.textContent = errors.join('\n');
+  };
+  window.addEventListener('error', (e) => showError(`${e.message} (${String(e.filename || '').split('/').pop()}:${e.lineno})`));
+  window.addEventListener('unhandledrejection', (e) => showError(`Promise: ${(e.reason && e.reason.message) || e.reason}`));
 
   window.AGHorizonTV = {
     info: () => JSON.stringify({ version, android: '', sdk: 0, device: 'Samsung TV', platform: 'tizen', width }),
