@@ -598,7 +598,9 @@ function tvKeyName(e) {
     case 'Enter': case 'Select': return 'ok';
     case 'Escape': case 'GoBack': case 'BrowserBack': return 'back';
     case 'ContextMenu': return 'menu';
-    default: return e.keyCode === 23 ? 'ok' : '';   // the remote's centre button, where it isn't reported as Enter
+    // the remote's centre button, where it isn't reported as Enter (23), and a TV that sends the arrows and OK as
+    // key codes only (a Samsung TV's older browser)
+    default: return { 23: 'ok', 13: 'ok', 37: 'left', 38: 'up', 39: 'right', 40: 'down' }[e.keyCode] || '';
   }
 }
 
