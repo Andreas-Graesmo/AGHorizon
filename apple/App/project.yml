@@ -1,5 +1,5 @@
 # The Swift app. Made into an Xcode project with XcodeGen (`xcodegen` in this folder); the project isn't kept in the
-# repository. VLC's player comes from ios/scripts/vlckit.sh, copied into VLCKit/ here (the CI does that).
+# repository. VLC's player comes from ../scripts/vlckit.sh, into VLCKit/ here (the CI does that).
 name: AGHorizon
 options:
   bundleIdPrefix: app.aghorizon
@@ -14,12 +14,10 @@ targets:
     platform: iOS
     sources:
       - path: Sources
-      # the player, shared with the Tauri app until this one replaces it
-      - path: ../../ios/src-tauri/gen/apple/Sources/ag-horizon-ios/Player.swift
       # DM Sans, the web app's font (SIL Open Font License, Fonts/OFL.txt): one file per weight the app uses
       - path: Fonts
         buildPhase: resources
-      # the app's icon, the same as the Tauri app's
+      # the app's icon
       - path: Assets.xcassets
     info:
       path: Info.plist
@@ -63,7 +61,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: AG Horizon
-        # its own id while both apps exist, so installing it doesn't replace the Tauri app
+        # given while it ran beside the old Tauri app (app.aghorizon.ios); kept, so an update keeps its playlists and settings
         PRODUCT_BUNDLE_IDENTIFIER: app.aghorizon.swift
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
