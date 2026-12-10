@@ -796,9 +796,10 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         sizeConstraints = [
             backButton.trailingAnchor.constraint(equalTo: playButton.leadingAnchor, constant: -gap),
             forwardButton.leadingAnchor.constraint(equalTo: playButton.trailingAnchor, constant: gap),
-            // full screen: in the middle; in the page's box: in the middle of the picture above the capsules
-            full ? playButton.centerYAnchor.constraint(equalTo: centerYAnchor)
-                 : playButton.centerYAnchor.constraint(equalTo: above.centerYAnchor),
+            // full screen and small in the corner: in the middle; in the page's box: in the middle of the picture
+            // above the capsules (small, the capsules are hidden)
+            full || mini ? playButton.centerYAnchor.constraint(equalTo: centerYAnchor)
+                         : playButton.centerYAnchor.constraint(equalTo: above.centerYAnchor),
         ]
         for b in groupButtons {
             sizeConstraints += [b.widthAnchor.constraint(equalToConstant: side), b.heightAnchor.constraint(equalToConstant: side)]
@@ -1018,7 +1019,12 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     private var lastMoved = Date()
 
     private func refreshPlayIcon() {
-        icon(playButton, engine.playing ? "pause.fill" : "play.fill", mode == .full ? 40 : 30)
+        icon(playButton, engine.playing ? "pause.fill" : "play.fill", mode == .full ? 40 : mode == .mini ? 20 : 30)
+        // small in the corner: the round button's glass closer round it, so it fits the little picture
+        if playButton.configuration != nil {
+            let inset: CGFloat = mode == .mini ? 8 : 10
+            playButton.configuration?.contentInsets = NSDirectionalEdgeInsets(top: inset, leading: inset, bottom: inset, trailing: inset)
+        }
     }
 
     /// The sound and subtitles the page wants (Settings › Languages, or picked for this title), once the file's tracks
