@@ -14,6 +14,8 @@ let tcSeeking = false;
 // A restart of the same video (another sound track, subtitles read from the stream): go on exactly here, not at the
 // saved progress (which skips the first 10 s and isn't saved every second).
 let resumeAt = null;
+// A film playing repackaged (/api/remux): its id there and its text subtitle tracks, which subtitles.js reads from it.
+let remuxNow = null;
 const compatMode = () => LS.get('tuner.compat', 'auto'); // 'auto' | 'always' | 'off'
 // Each conversion also writes the stream's text subtitles (tcState.subs) under a new id, read by subtitles.js.
 function tcUrl(ch, p, start) {
@@ -165,6 +167,9 @@ function teardown() {
   if (tsPlayer) { try { tsPlayer.pause(); tsPlayer.unload(); tsPlayer.detachMediaElement(); tsPlayer.destroy(); } catch { /* ignore */ } tsPlayer = null; }
   clearTimeout(checkTimer);
   tcState.on = false;
+  if (remuxNow) clearTimeout(remuxNow.ladder);
+  remuxNow = null;
+  remuxDiagStop();
   liveClock.wall = 0;   // a new stream: live from its first picture (#18)
   $('#tcBadge').hidden = true;
   video.onerror = null;
@@ -189,10 +194,17 @@ async function copyLink(item, btn) {
 }
 overlay.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) copyLink(state.current, b); });
 
+// Apple's player can't open Matroska (nor AVI): with no ffmpeg to convert, as on iPhone, the app's server repackages
+// such a film as HLS (/api/remux), with the same picture and sound, and the player plays that itself.
+const remuxOk = (() => {
+  const ua = navigator.userAgent;
+  return IOS || (!TV && /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg\/|Android/.test(ua) && !!video.canPlayType('application/vnd.apple.mpegurl'));
+})();
 function kindsFor(ch) {
-  if (isVod(ch)) return ['native'];
   const url = ch.url;
   const path = url.split('?')[0].toLowerCase();
+  if (isVod(ch) && !ch.local && !state.ffmpeg && remuxOk && !/\.(mp4|m4v|mov|m3u8?)$/.test(path)) return /\.mkv$/.test(path) ? ['remux'] : ['remux', 'native'];
+  if (isVod(ch)) return ['native'];
   if (/\.m3u8?$/.test(path) || /m3u8/.test(url.toLowerCase())) return ['hls'];
   if (/\.(mp4|m4v|webm|mov)$/.test(path)) return ['native'];
   if (/\.mkv$/.test(path)) return ['native', 'ts'];
@@ -266,6 +278,31 @@ async function startPlayback(ch, kinds, token, lastError) {
     tsPlayer.on(mpegts.Events.MEDIA_INFO, (mi) => earlyCodecCheck(ch, token, mi.videoCodec, mi.audioCodec));
     tsPlayer.load();
     tsPlayer.play().catch(() => {});
+  } else if (kind === 'remux') {
+    const q = `url=${enc(ch.url)}${uaParam(p)}`;
+    let info = null;
+    let err = 'This video could not be repackaged for this device';
+    try {
+      const r = await fetch(`/api/remux/info?${q}`);
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) info = j; else if (j.error) err = j.error;
+    } catch { /* the server didn't answer */ }
+    if (token !== playToken) return;
+    if (!info) return fail(err);
+    const track = audFromRemux(ch, info);
+    if (!info.audio.length && info.leftOut.length) {
+      toast(`This video’s sound (${[...new Set(info.leftOut.map((t) => audCodecName(t.codec)))].join(', ')}) can’t be played on this device`, 'err');
+    }
+    remuxNow = { uid: ch.uid, id: info.id, q, track, step: remuxSteps.get(info.id) || 0, tried: [], subs: (info.subs || []).map((s) => ({ index: s.track, lang: s.lang, title: s.name, forced: s.forced, sdh: s.sdh, default: s.default })) };
+    await subAutoPlan(ch, { subs: remuxNow.subs });
+    if (token !== playToken) return;
+    video.onerror = () => fail(video.error && video.error.message ? video.error.message : 'The repackaged video could not be played');
+    const resume = progressOf(ch.uid);
+    const at = resumeAt != null ? resumeAt : resume && !resume.w && resume.t > 10 ? resume.t : null;
+    resumeAt = null;
+    remuxLoad(token, at, resume && at === resume.t ? 20 : 1);
+    subAfterTc(ch);   // a subtitle track of the film picked automatically: its lines come from the repackaging
+    remuxWatch(token);
   } else if (kind === 'tc') {
     showOverlay('loading', 'Converting for playback…');
     const info = await probeOf(ch, p);   // nothing known: a full conversion
@@ -316,6 +353,78 @@ async function startPlayback(ch, kinds, token, lastError) {
     }
     video.play().catch(() => {});
   }
+}
+
+// The master playlist of a repackaged film, at a level of `simple` (remux.rs): the phone's player turned some films'
+// full one down without a word (it asked for nothing after it and waited). Then the next, simpler level is tried after
+// a few seconds; the level that worked is kept for the film.
+const REMUX_STEPS = ['as it is', 'without the HDR label and channel count', 'picture only', 'picture only, without codecs'];
+const remuxSteps = new Map();
+async function remuxPlaylists(n) {
+  try { const r = await fetch(`/api/remux/${n.id}/log`); if (r.ok) return (await r.json()).playlists || 0; } catch { /* the server didn't answer */ }
+  return null;
+}
+async function remuxLoad(token, at, slack) {
+  const n = remuxNow;
+  const before = await remuxPlaylists(n);
+  if (token !== playToken || remuxNow !== n) return;
+  n.tried.push(n.step);
+  video.src = `${location.origin}/api/remux/master.m3u8?${n.q}${n.track != null ? `&audio=${n.track}` : ''}${n.step ? `&simple=${n.step}` : ''}`;
+  if (at != null) {
+    video.addEventListener('loadedmetadata', () => { if (token === playToken && video.duration - at > slack) video.currentTime = at; }, { once: true });
+  }
+  if (n.step) {
+    video.addEventListener('playing', () => {
+      if (token === playToken && remuxNow === n) toast(`This film plays with a simpler playlist: ${REMUX_STEPS[n.step]}`);
+    }, { once: true });
+  }
+  video.play().catch(() => {});
+  clearTimeout(n.ladder);
+  n.ladder = setTimeout(async () => {
+    if (token !== playToken || remuxNow !== n || n.step >= REMUX_STEPS.length - 1) return;
+    const now = await remuxPlaylists(n);
+    if (token !== playToken || remuxNow !== n || now == null || before == null || now > before) return;
+    n.step++;
+    remuxSteps.set(n.id, n.step);
+    remuxLoad(token, video.currentTime > 1 ? video.currentTime : at, slack);
+  }, 7000);
+}
+
+// A repackaged film that keeps buffering: after 12 s without playing, a short report over the picture (the film's
+// make-up, what the server read and how fast, the player's state) to take a screenshot of. Gone once it plays; a tap
+// hides it.
+let remuxDiagTimer = 0;
+const remuxDiagEl = (() => {
+  const el = document.createElement('pre');
+  el.className = 'remux-diag';
+  el.hidden = true;
+  el.addEventListener('click', (e) => { e.stopPropagation(); el.hidden = true; el.dataset.dismissed = '1'; });
+  video.parentNode.appendChild(el);
+  return el;
+})();
+function remuxDiagStop() { clearInterval(remuxDiagTimer); remuxDiagEl.hidden = true; delete remuxDiagEl.dataset.dismissed; }
+function remuxWatch(token) {
+  remuxDiagStop();
+  let stuckSince = Date.now();
+  remuxDiagTimer = setInterval(async () => {
+    if (token !== playToken || !remuxNow) { remuxDiagStop(); return; }
+    if (video.readyState >= 3 && !video.seeking) { stuckSince = Date.now(); remuxDiagEl.hidden = true; return; }
+    if (Date.now() - stuckSince < 12000 || remuxDiagEl.dataset.dismissed) return;
+    let j = null;
+    try { const r = await fetch(`/api/remux/${remuxNow.id}/log`); if (r.ok) j = await r.json(); } catch { /* the server didn't answer */ }
+    if (token !== playToken || !remuxNow) return;
+    const b = [];
+    for (let k = 0; k < video.buffered.length; k++) b.push(`${video.buffered.start(k).toFixed(1)}-${video.buffered.end(k).toFixed(1)}`);
+    const err = video.error ? `error ${video.error.code} ${video.error.message || ''}` : 'no error';
+    remuxDiagEl.textContent = [
+      `Still loading after ${Math.round((Date.now() - stuckSince) / 1000)} s (tap to hide)`,
+      j ? j.about : 'No report from the server',
+      `Playlist tried: ${remuxNow.tried.map((k) => REMUX_STEPS[k]).join(' → ')} · playlists asked for: ${j ? j.playlists : '?'}`,
+      `Player: at ${video.currentTime.toFixed(1)} s · ready ${video.readyState} · network ${video.networkState} · ${err} · buffered ${b.join(' ') || 'nothing'}`,
+      ...(j ? ['Requests:', ...(j.requests || []).slice(-12), 'Reads:', ...j.lines.slice(-8)] : []),
+    ].join('\n');
+    remuxDiagEl.hidden = false;
+  }, 2000);
 }
 
 // The HEVC decoder refused the kept HEVC picture after all: convert the picture to H.264 too, from where it is now.
@@ -474,9 +583,21 @@ const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
 $('#pcSpeed').addEventListener('click', () => { const i = SPEEDS.indexOf(video.playbackRate || 1); video.playbackRate = SPEEDS[(i + 1) % SPEEDS.length]; syncCtl(); osd('Speed ' + video.playbackRate + '×'); });
 // one click toggles play, a double click goes full screen. Not in the PiP window (#32): there a click only shows the
 // controls, since moving the window starts with a click on the picture; the button, Space and K still pause.
+// On a touch screen a tap shows the controls and the next one hides them; pausing is the button's (a phone has no pointer
+// to show them by, and a tap that paused the video was a tap to see the controls).
 let clickTimer = 0;
+let tapCtlWasOn = null;   // a finger came down on the player: were the controls showing then (the tap's mousemove shows them)
+playerEl.addEventListener('pointerdown', (e) => { tapCtlWasOn = e.pointerType === 'touch' ? playerEl.classList.contains('ctl-on') : null; }, true);
+// the picture, or the controls' empty room around their buttons
+playerEl.addEventListener('click', (e) => {
+  const was = tapCtlWasOn;
+  tapCtlWasOn = null;
+  if (was === null || e.target.closest('button, input, select, a, label, .menu, .p-mini')) return;
+  if (was) { clearTimeout(ctlTimer); playerEl.classList.remove('ctl-on'); } else showCtl();
+});
 video.addEventListener('click', () => {
   clearTimeout(clickTimer);
+  if (tapCtlWasOn !== null) return;   // a tap: the player's click below
   if (pipDoc) { showCtl(); return; }
   clickTimer = setTimeout(() => { if (state.current) togglePlay(); }, 230);
 });
@@ -604,7 +725,8 @@ function playChannel(ch) {
   if (!ch.catchup) pushRecent(ch);   // catch-up: the channel stays in the history, not each programme
   if (!isVod(ch) && !ch.catchup) loadShortEpg(ch);
   if (TV) tvPlay(ch, token);   // the TV's own player, full screen (tv.js)
-  else audStart(ch, token);   // startPlayback, after checking a marked live channel's languages when there's a wish
+  else if (iosNativeFor(ch)) iosPlay(ch, token);   // the iPhone app's own player, for films (mobile.js)
+  else { iosStop(); audStart(ch, token); }   // startPlayback, after checking a marked live channel's languages when there's a wish
   mirrorTitle(ch.name);
   uiPlayback();
   dlSyncWatching();
@@ -614,6 +736,7 @@ function playChannel(ch) {
 function stopPlayback() {
   playToken++;
   if (TV) tvStop();
+  iosStop();
   teardown();
   hideOverlay();
   subOff();
@@ -684,7 +807,18 @@ const onPipDoc = (type, fn, capture = false) => { pipHandlers.push([type, fn, ca
 
 // A frameless always-on-top pop-up (src-tauri/src/main.rs); the web view doesn't create document picture-in-picture windows.
 function togglePip() {
+  if (IOS) { iosPip(); return; }
   if (pipWin) pipWin.close(); else openPipWindow();
+}
+// The iOS app has no other windows: there iOS's own picture-in-picture takes the video (it plays on over other apps)
+function iosPip() {
+  if (!state.current) return;
+  if (document.pictureInPictureElement) { document.exitPictureInPicture().catch(() => {}); return; }
+  if (video.requestPictureInPicture && document.pictureInPictureEnabled !== false) {
+    video.requestPictureInPicture().catch((e) => toast('Picture-in-picture is not available: ' + e.message, 'err'));
+  } else if (video.webkitSupportsPresentationMode && video.webkitSupportsPresentationMode('picture-in-picture')) {
+    video.webkitSetPresentationMode(video.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
+  } else toast('Picture-in-picture is not available.', 'err');
 }
 
 async function openPipWindow() {

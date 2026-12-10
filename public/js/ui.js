@@ -71,7 +71,10 @@ $('#menu').addEventListener('click', (e) => {
   $('#menu').hidden = true;
   if (it && it.run) it.run();
 });
-const closeMenuOutside = (e) => { if (!$('#menu').hidden && !e.target.closest('#menu')) $('#menu').hidden = true; };
+const closeMenuOutside = (e) => {
+  if (longPress.held || Date.now() < longPress.until) return;   // the finger that long-pressed it open, letting go
+  if (!$('#menu').hidden && !e.target.closest('#menu')) $('#menu').hidden = true;
+};
 document.addEventListener('mousedown', closeMenuOutside, true);
 onPipDoc('mousedown', closeMenuOutside, true);
 
@@ -112,11 +115,28 @@ $('#btnTheme').addEventListener('click', () => {
 /* ─────────────────────────────── navigation ─────────────────────────────── */
 function updateBack() { $('#btnBack').hidden = !(ui.hist.length || (ui.route === 'ws' && ws.detail)); }
 
+// what scrolls on the page shown now: Back puts it where it was
+function pageScroller() {
+  if (ui.route !== 'ws') return $('#v-' + ui.route);
+  if (ws.detail) return $('#wsDetail');
+  return ws.mode === 'live' ? (ws.lv === 'channels' ? $('#liveGridScroll') : null) : $('#vodScroll');
+}
+// a step back to the page as it is now
+function pushHist() {
+  const sc = pageScroller();
+  ui.hist.push({ route: ui.route, ws: ui.route === 'ws' ? { pid: ws.pid, mode: ws.mode, detail: ws.detail ? ws.detail.uid : null } : null, scroll: sc ? sc.scrollTop : 0 });
+  if (ui.hist.length > 40) ui.hist.shift();
+}
+function restoreScroll(y) {
+  if (!y) return;
+  // the page may still be filling in (rails, a grid drawn in parts): try again until it is long enough
+  let n = 0;
+  const put = () => { const sc = pageScroller(); if (!sc) return; sc.scrollTop = y; if (Math.abs(sc.scrollTop - y) > 2 && ++n < 12) setTimeout(put, 120); };
+  requestAnimationFrame(put);
+}
+
 function go(route, { push = true } = {}) {
-  if (push && ui.route && (ui.route !== route || route === 'ws')) {
-    ui.hist.push({ route: ui.route, ws: ui.route === 'ws' ? { pid: ws.pid, mode: ws.mode, detail: ws.detail ? ws.detail.uid : null } : null });
-    if (ui.hist.length > 40) ui.hist.shift();
-  }
+  if (push && ui.route && (ui.route !== route || route === 'ws')) pushHist();
   if (ui.route === 'multiview' && route !== 'multiview') mvLeave();
   ui.route = route;
   document.documentElement.dataset.route = route;   // for style.css (e.g. notifications away from Multi view's pictures)
@@ -130,14 +150,24 @@ function go(route, { push = true } = {}) {
   dlSyncWatching();   // multi view streams count as watching too
 }
 
+// Back goes to where you were before, the way you came: a title opened from the dashboard (or search, favourites…)
+// goes back there, not to the grid of its playlist; one opened from that grid goes back to the grid.
+const wsHere = (h) => ui.route === 'ws' && !ws.loading && ws.pid === h.pid && ws.mode === h.mode;
+const sameAsNow = (h) => h.route === ui.route && (h.route !== 'ws' || (h.ws && wsHere(h.ws) && (h.ws.detail || null) === (ws.detail ? ws.detail.uid : null)));
 async function goBack() {
-  if (ui.route === 'ws' && ws.detail) { closeDetail(); updateBack(); return; }
-  const h = ui.hist.pop();
-  if (!h) { updateBack(); return; }
+  let h = ui.hist.pop();
+  while (h && sameAsNow(h)) h = ui.hist.pop();   // a page closed some other way (its ×) is not a step back
+  if (!h) { if (ui.route === 'ws' && ws.detail) closeDetail(); updateBack(); return; }
   if (h.route === 'ws' && h.ws && playlistById(h.ws.pid)) {
-    await openWorkspace(h.ws.pid, h.ws.mode, { push: false });
-    if (h.ws.detail) { const it = ws.items.find((i) => i.uid === h.ws.detail); if (it) openDetail(it); }
-  } else go(h.route === 'ws' ? 'dashboard' : h.route, { push: false });
+    if (!wsHere(h.ws)) await openWorkspace(h.ws.pid, h.ws.mode, { push: false });
+    const it = h.ws.detail && (ws.items.find((i) => i.uid === h.ws.detail) || ws.all.find((i) => i.uid === h.ws.detail));
+    if (it) { if (!ws.detail || ws.detail.uid !== it.uid) openDetail(it); }
+    else if (ws.detail) closeDetail();
+  } else {
+    if (ui.route === 'ws' && ws.detail) { ws.detail = null; renderWsChrome(); renderVod(); }   // left behind: the tab opens on its grid
+    go(h.route === 'ws' ? 'dashboard' : h.route, { push: false });
+  }
+  restoreScroll(h.scroll);
   updateBack();
 }
 $('#btnBack').addEventListener('click', goBack);
@@ -160,7 +190,6 @@ $('#nav').addEventListener('click', (e) => {
   }
 });
 $('#btnBrand').addEventListener('click', () => go('dashboard'));
-$('#btnAdd').addEventListener('click', () => openPlaylistDialog());
 $('#btnKeys').addEventListener('click', openHelp);
 
 function curPid() {
@@ -237,6 +266,93 @@ const setMini = (on, h = 0) => {
   nav.addEventListener('click', () => { tip.hidden = true; });
   nav.addEventListener('scroll', () => { tip.hidden = true; });
 })();
+// Phones: the top bar's search button opens the search page with the keyboard up (focused within the tap, which
+// iOS needs to show it)
+$('#btnSearch').addEventListener('click', () => { go('search'); $('#topInput').focus(); });
+// Phones (style.css): the rail is a tab bar at the bottom with Dashboard, Live TV, Series and Movies; More opens a
+// sheet above it with the rail's other pages. Their buttons stay in the rail (hidden there): the sheet's press theirs.
+(() => {
+  const nav = $('#nav'), more = $('#nav .nav-more');
+  if (!more) return;
+  const tabs = new Set(['dashboard', 'live', 'series', 'movie']);
+  const iosOnly = new Set(['multiview', 'downloads']);   // no other windows and no downloads in the iOS app (mobile.js)
+  const items = () => $$('#nav .nav-item').filter((b) => b !== more && !b.hidden && !tabs.has(b.dataset.route || b.dataset.mode) && !(IOS && iosOnly.has(b.dataset.route)));
+  const sheet = document.createElement('div');
+  sheet.className = 'more-sheet';
+  sheet.hidden = true;
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-label', 'More');
+  document.body.appendChild(sheet);
+  let shown = [];
+  const close = () => { sheet.hidden = true; more.setAttribute('aria-expanded', 'false'); };
+  const open = () => {
+    shown = items();
+    const label = (b) => (b.querySelector('.nav-lbl') || {}).textContent || b.dataset.tip || '';
+    sheet.innerHTML = `<div class="ms-back"></div><div class="ms-panel">${shown.map((b, i) =>
+      `<button class="ms-item${b.classList.contains('on') ? ' on' : ''}" data-i="${i}"${b.disabled ? ' disabled' : ''}>${b.querySelector('svg').outerHTML}<span>${esc(label(b))}</span></button>`).join('')}</div>`;
+    sheet.hidden = false;
+    more.setAttribute('aria-expanded', 'true');
+  };
+  more.addEventListener('click', () => (sheet.hidden ? open() : close()));
+  nav.addEventListener('click', (e) => { if (!e.target.closest('.nav-more')) close(); });
+  sheet.addEventListener('click', (e) => {
+    const it = e.target.closest('.ms-item');
+    if (!it) { if (e.target.classList.contains('ms-back')) close(); return; }
+    const b = shown[Number(it.dataset.i)];
+    close();
+    if (b && !b.disabled) b.click();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) { close(); e.stopPropagation(); } }, true);
+  // More is the selected tab while one of its pages is open
+  const mark = () => {
+    const on = items().some((b) => b.classList.contains('on'));
+    if (more.classList.contains('on') !== on) more.classList.toggle('on', on);
+  };
+  new MutationObserver((list) => { if (list.some((m) => m.target !== more)) mark(); }).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
+})();
+
+// Touch screens: a swipe in from the left edge goes back, as the back button does (or closes the categories that
+// cover a phone's screen). An arrow follows the finger and says when letting go goes back.
+(() => {
+  if (TV) return;
+  const EDGE = 28, GO = 80;
+  const arrow = document.createElement('div');
+  arrow.className = 'swipe-back';
+  arrow.innerHTML = '<svg class="ic"><use href="#i-chev-left"/></svg>';
+  document.body.appendChild(arrow);
+  const catsCover = () => matchMedia('(max-width: 700px)').matches && ui.route === 'ws' && $('#wsBody').dataset.side === 'on';
+  const canGoBack = () => !$('#btnBack').hidden || catsCover();
+  let s = null;
+  document.addEventListener('touchstart', (e) => {
+    s = null;
+    const t = e.touches[0];
+    if (e.touches.length !== 1 || t.clientX > EDGE + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-left')) || 0)) return;
+    if (document.querySelector('dialog[open], .more-sheet:not([hidden])') || !$('#menu').hidden || document.fullscreenElement || !canGoBack()) return;
+    s = { x: t.clientX, y: t.clientY, dx: 0, on: false };
+  }, { passive: true, capture: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!s) return;
+    const t = e.touches[0];
+    s.dx = t.clientX - s.x;
+    if (!s.on) {
+      if (Math.abs(t.clientY - s.y) > 24 && Math.abs(t.clientY - s.y) > s.dx) { s = null; return; }   // scrolling up or down
+      if (s.dx < 12) return;
+      s.on = true;
+    }
+    arrow.style.top = `${t.clientY}px`;
+    arrow.style.transform = `translateX(${Math.min(s.dx, GO + 30) * 0.7}px)`;
+    arrow.classList.add('on');
+    arrow.classList.toggle('go', s.dx >= GO);
+  }, { passive: true, capture: true });
+  const end = () => {
+    if (s && s.on && s.dx >= GO) { if (catsCover() && !ws.detail) toggleWsSide(); else goBack(); }
+    s = null;
+    arrow.classList.remove('on', 'go');
+    arrow.style.transform = '';
+  };
+  document.addEventListener('touchend', end, { capture: true });
+  document.addEventListener('touchcancel', end, { capture: true });
+})();
 
 // Rolling text: whatever is cut off with "…" inside what the mouse points at (or the remote moved to) slides along to
 // show the rest, and back, until it is left. Only text that really doesn't fit; not when the system asks for less motion.
@@ -302,6 +418,7 @@ function layoutPlayer() {
     Object.assign(el.style, { left: innerWidth - w - 18 + 'px', top: innerHeight - h - 18 + 'px', width: w + 'px', height: h + 'px' });
   }
   setMini(!docked, Math.round(innerHeight - el.getBoundingClientRect().top));
+  if (IOS) iosPlace();   // the iPhone app's own player follows the box (mobile.js)
 }
 let layoutFrame = 0;
 const schedLayout = () => { cancelAnimationFrame(layoutFrame); layoutFrame = requestAnimationFrame(layoutPlayer); };
@@ -383,12 +500,12 @@ async function openItem(it) {
     playChannel(real);
     setTimeout(() => scrollLiveTo(real.uid), 60);
   } else if (it.kind === 'episode') {
-    openDetail(real);
+    openDetail(real, { push: inPlace });
     const d = await detailReady(real);
     const ep = allEpisodes((d && d.seasons) || {}).find((e) => e.uid === it.uid);
     if (ep) { state.season[real.uid] = ep.season; playChannel(ep); }
   } else {
-    openDetail(real);
+    openDetail(real, { push: inPlace });   // from this page's own grid: back comes back to it; from elsewhere, back goes there
   }
 }
 
@@ -415,7 +532,7 @@ function cardMenuItems(it, host) {
   const items = [];
   if (kind === 'live') {
     items.push({ label: 'Watch', icon: 'i-play', run: () => openItem(it) });
-    if (!TV) items.push({ label: 'Add to Multi view', icon: 'i-multi', run: () => mvAdd(it) });
+    if (!TV && !IOS) items.push({ label: 'Add to Multi view', icon: 'i-multi', run: () => mvAdd(it) });
   } else if (kind === 'movie' || kind === 'episode') {
     const p = progressOf(it.uid);
     items.push({ label: p && !p.w && p.t > 10 ? 'Resume' : 'Play', icon: 'i-play', run: () => playItem(it) });
@@ -437,7 +554,48 @@ async function playItem(it) {
   await openItem(it);
   if (ws.detail && ws.detail.uid === it.uid) { $('#wsDetail').scrollTop = 0; playChannel(withBestUrl(ws.detail)); }   // the picture in view, as the page's Play
 }
+// On a touch screen the menu is a long press. The finger letting go of it opens nothing and doesn't close the menu,
+// and the browser's own long-press menu (where a phone has one, as a contextmenu event) doesn't show a second one.
+let longPress = { held: false, until: 0 };
+(() => {
+  let timer = 0, start = null;
+  const cancel = () => { clearTimeout(timer); start = null; };
+  document.addEventListener('pointerdown', (e) => {
+    cancel();
+    if (e.pointerType !== 'touch') return;
+    const card = e.target.closest('.card[data-uid]');
+    const it = card && cardIndex.get(card.dataset.uid);
+    if (!it || it.dlCard) return;
+    start = { x: e.clientX, y: e.clientY };
+    timer = setTimeout(() => {
+      start = null;
+      if (!card.isConnected) return;
+      longPress.held = true;
+      showMenu(card, cardMenuItems(it, card), { x: e.clientX, y: e.clientY });
+    }, 480);
+  }, true);
+  document.addEventListener('pointermove', (e) => { if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel(); }, true);
+  document.addEventListener('pointerup', () => { clearTimeout(timer); start = null; }, true);
+  document.addEventListener('pointercancel', cancel, true);
+  document.addEventListener('scroll', cancel, true);
+  // no mousedown (it closes the menu) and no click (it opens the card) from the finger letting go. iOS can also take
+  // the touch over (text selection): then it ends in a cancel, and what it sends after that is ignored as well.
+  const released = () => { longPress = { held: false, until: Date.now() + 600 }; };
+  document.addEventListener('touchend', (e) => {
+    if (!longPress.held || e.touches.length) return;
+    released();
+    if (e.cancelable) e.preventDefault();
+  }, { capture: true, passive: false });
+  document.addEventListener('touchcancel', () => { if (longPress.held) released(); }, true);
+  document.addEventListener('pointercancel', () => { if (longPress.held) released(); }, true);
+  document.addEventListener('click', (e) => {
+    if (Date.now() > longPress.until || e.target.closest('#menu')) return;
+    longPress.until = 0;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
+})();
 document.addEventListener('contextmenu', (e) => {
+  if (longPress.held || Date.now() < longPress.until) { e.preventDefault(); return; }
   const card = e.target.closest('.card[data-uid]');
   const it = card && cardIndex.get(card.dataset.uid);
   if (!it || it.dlCard) return;   // the Downloads page has its own buttons
@@ -1437,6 +1595,7 @@ function renderSettings() {
         <select data-set="compat">${[['auto', 'Automatic (recommended)'], ['always', 'Always convert'], ['off', 'Off']].map(([v, l]) => `<option value="${v}"${compat === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="set-row"><div><b>Keep HEVC video when converting</b><p class="muted">Only the sound is converted and your graphics card plays the HEVC picture. Much faster, so 4K plays without buffering. Switch off to convert the picture to H.264 as well, if HEVC video shows no picture or stutters.</p></div><label class="switch"><input type="checkbox" data-set="keepHevc"${keepHevc ? ' checked' : ''}><span></span></label></div>`}
       <div class="set-row"><div><b>Play next episode automatically</b></div><label class="switch"><input type="checkbox" data-set="autonext"${autonext ? ' checked' : ''}><span></span></label></div>
+      ${iosBridge() ? `<div class="set-row"><div><b>Play in the app’s own player</b><p class="muted">VLC’s player, for films, series and live TV, with Picture in Picture. It plays mkv files, DTS and Dolby sound, 4K and HDR as they are, with the subtitles inside the file. Switch off to use the phone’s own player.</p></div><label class="switch"><input type="checkbox" data-set="iosVlc"${LS.get('tuner.iosVlc', true) ? ' checked' : ''}><span></span></label></div>` : ''}
       ${TV ? '' : `<div class="set-row"><div><b>Share one connection in Multi view (experimental)</b><p class="muted">Pictures from the same Xtream playlist take turns on one provider connection instead of using one each, and play about 20 seconds behind. It needs a provider that sends a burst of video on every new connection. Switch it off if pictures freeze or skip.</p></div><label class="switch"><input type="checkbox" data-set="mvShare"${LS.get('tuner.mvShare', false) ? ' checked' : ''}><span></span></label></div>
       <div class="set-row"><div><b>Mirror picture: sound plays on</b><p class="muted">Only when you mirror the picture to another monitor or TV (the two-screens button on the player). ${mirrorViaCanvas ? 'On this system the mirror shows the picture only; the sound plays in this window.' : 'Use “Mirror window” when the TV or projector has the speakers; this window is then muted.'}</p></div>${mirrorViaCanvas ? '<span class="muted">This window</span>' : seg('mirrorSound', LS.get('tuner.mirrorSound', 'main'), [['main', 'This window'], ['mirror', 'Mirror window'], ['both', 'Both']])}</div>`}
     </section>`)}
@@ -1527,6 +1686,7 @@ $('#v-settings').addEventListener('change', (e) => {
   const t = e.target;
   if (t.dataset.set === 'compat') LS.set('tuner.compat', t.value);
   else if (t.dataset.set === 'autonext') LS.set('tuner.autonext', t.checked);
+  else if (t.dataset.set === 'iosVlc') LS.set('tuner.iosVlc', t.checked);
   else if (t.dataset.set === 'keepHevc') LS.set('tuner.keepHevc', t.checked);
   else if (t.dataset.set === 'mvShare') LS.set('tuner.mvShare', t.checked);
   else if (t.dataset.set === 'autoUpdate') LS.set('tuner.autoUpdate', t.checked);
@@ -1587,7 +1747,7 @@ function paletteCommands() {
     ['Go to Favorites', 'i-heart', () => go('favorites')],
     ['Go to Recently viewed', 'i-history', () => go('recent')],
     ['Search all playlists', 'i-search', () => { go('search'); setTimeout(() => $('#topInput').focus(), 30); }],
-    ['Multi view', 'i-multi', () => go('multiview')],
+    ...(IOS ? [] : [['Multi view', 'i-multi', () => go('multiview')]]),
     ['Open Settings', 'i-gear', () => go('settings')],
     ['Add a playlist', 'i-plus', () => openPlaylistDialog()],
     ['Switch light / dark theme', 'i-sun', () => $('#btnTheme').click()],
@@ -1677,7 +1837,7 @@ function onAppKeydown(e) {
   if (key === '?') { e.preventDefault(); openHelp(); return; }
   if (key === '/') { e.preventDefault(); focusContextSearch(); return; }
   if (ui.route === 'multiview') return;     // Multi view has its own keys (multiview.js)
-  if (key === 'Escape') { if (!document.fullscreenElement && ui.route === 'ws' && ws.detail) closeDetail(); return; }
+  if (key === 'Escape') { if (!document.fullscreenElement && ui.route === 'ws' && ws.detail) goBack(); return; }
   if (/^[0-9]$/.test(key) && ui.route === 'ws' && ws.mode === 'live' && ws.items.length) {
     numBuf += key; flash('Channel ' + numBuf);
     clearTimeout(numTimer);

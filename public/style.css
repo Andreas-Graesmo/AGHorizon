@@ -6,6 +6,8 @@
 @font-face { font-family: 'DM Sans'; font-style: normal; font-weight: 400 800; font-display: swap; src: url(fonts/dm-sans-latin.woff2) format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 :root {
+  --safe-top: env(safe-area-inset-top, 0px); --safe-right: env(safe-area-inset-right, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); --safe-left: env(safe-area-inset-left, 0px);
+  --tabbar: 54px;
   --bg: #131826; --nav: #0a0d14; --side: #0e121e; --panel: #171d2d; --panel-2: #1d2539; --panel-3: #283049; --line: #222a40;
   --tile: #2a2b30; --head: #182036;
   --text: #e7eaf3; --muted: #8791a8; --accent: #6ea1ff; --accent-ink: #06142b; --red: #ff5a63; --green: #4fd1a1;
@@ -642,7 +644,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); backdrop-filter: blur(3px); }
 dialog[open] { display: flex; flex-direction: column; }
 .dlg-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .dlg-head h2 { font-size: 17px; }
-form { display: grid; gap: 14px; padding: 18px; overflow-y: auto; }
+form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 18px; overflow-y: auto; }
 label { display: grid; gap: 5px; font-weight: 600; font-size: 13px; }
 label .muted { font-weight: 400; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -985,6 +987,8 @@ dialog.switch-dlg::backdrop { background: rgba(4, 6, 12, .5); backdrop-filter: b
 /* narrow window: the menu becomes chips that stay at the top, on as many lines as they need (a single scrolling
    row hid the last ones outside the window) */
 @media (max-width: 900px) {
+  /* the TV guide's channel column is narrower here (workspace.js: G.left), and the programmes are placed after it */
+  .g-corner, .g-chan { width: 124px; }
   .set-page { display: block; max-width: 780px; }
   .set-index { top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; margin-bottom: 8px; background: var(--bg); }
   .set-link { flex: none; border-radius: 99px; padding: 6px 12px; background: var(--panel); white-space: nowrap; }
@@ -1076,7 +1080,7 @@ html.tv [data-multi], html.tv .multi-btn, html.tv [data-dl], html.tv .ep-dl, htm
 html.tv #typeTiles [data-type="file"], html.tv #player, html.tv [data-copy], html.tv [data-sync="copy"], html.tv .card .c-remove { display: none !important; }
 /* the top bar on a TV: the playlist and search only. Adding a playlist is on the Playlists page (and the welcome page),
    the theme in Settings › Appearance, reloading on the Playlists page; the categories always show; the remote has Back */
-html.tv #btnAdd, html.tv #btnTheme, html.tv #wsRefresh, html.tv #wsSideToggle, html.tv #btnBack, html.tv [data-act="cats-collapse"] { display: none !important; }
+html.tv #btnTheme, html.tv #wsRefresh, html.tv #wsSideToggle, html.tv #btnBack, html.tv [data-act="cats-collapse"] { display: none !important; }
 html.tv #topbar { -webkit-app-region: no-drag; }
 html.tv, html.tv body { cursor: default; }
 /* the focus ring: what the remote is on */
@@ -1234,6 +1238,11 @@ html.has-mini .guide-detail { padding-right: calc(min(390px, 100vw - 24px) + 36p
 .prof-av { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--pc); color: #fff; font-size: 12px; font-weight: 750; flex: none; }
 .prof-av.lg { width: 34px; height: 34px; font-size: 15px; }
 .prof-btn { width: 34px; }
+/* player.js: a repackaged film that keeps buffering reports what is going on */
+.remux-diag { position: absolute; z-index: 30; top: calc(var(--safe-top) + 8px); left: calc(8px + var(--safe-left)); right: calc(8px + var(--safe-right)); max-height: 60%; overflow: auto; margin: 0;
+  padding: 8px 10px; border-radius: 8px; background: rgba(0, 0, 0, .8); color: #e8e8e8; font: 10.5px/1.35 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
+.remux-diag[hidden] { display: none; }
+#btnSearch { display: none; }   /* phones only: elsewhere the search box is in the top bar */
 .prof-row { display: flex; align-items: center; gap: 12px; }
 .prof-row input[type=text] { flex: 1; min-width: 0; max-width: 320px; }
 .set-note { margin: 10px 4px 0; font-size: 12.5px; }
@@ -1248,3 +1257,124 @@ dialog.prof-pick::backdrop { background: rgba(4, 6, 12, .78); backdrop-filter: b
 .prof-pick p { font-size: 12.5px; }
 .fb-mc-chs .fb-more { color: var(--muted); }
 .fb-mc-chs .fb-more:hover, .fb-mc-chs .fb-more:focus-visible { color: var(--text); }
+
+/* ───────────────────────────── phones: a tab bar at the bottom (ui.js: More) ───────────────────────────── */
+.nav-more { display: none; }
+.more-sheet[hidden] { display: none; }
+/* the iOS app (mobile.js): no keyboard shortcuts, Multi view, other windows or downloads (picture-in-picture is iOS's own) */
+html.ios #btnKeys, html.ios #btnPalette, html.ios #nav [data-route="multiview"], html.ios #nav [data-route="downloads"],
+html.ios [data-multi], html.ios .multi-btn, html.ios #pMulti, html.ios [data-dl], html.ios .ep-dl, html.ios [data-act="dl-season"], html.ios #pMirror,
+html.ios #btnBrand { display: none !important; }
+/* The app fills the screen (viewport-fit=cover); what is under the clock, the Dynamic Island or the home indicator is
+   the safe area's to leave free. On a computer all of it is 0. */
+html { background: var(--nav); }
+#topbar { padding-top: var(--safe-top); }
+#app { grid-template-rows: calc(var(--topbar) + var(--safe-top)) minmax(0, 1fr); }
+
+@media (max-width: 700px) {
+  #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: calc(var(--topbar) + var(--safe-top)) minmax(0, 1fr) calc(var(--tabbar) + var(--safe-bottom)); }
+  #topbar { gap: 2px; padding: var(--safe-top) calc(6px + var(--safe-right)) 0 calc(10px + var(--safe-left)); }
+  .brand { margin: 0 6px 0 0; }
+  .pl-switch { flex: 1 1 auto; width: auto; min-width: 0; max-width: 260px; }
+  #btnKeys, #btnTheme, #btnPalette, #wsRefresh { display: none; }
+  #topbar > .grow { flex: 1 1 4px; }   /* search and the profile at the right edge */
+  #btnSearch { display: flex; }
+  html[data-route="search"] #btnSearch { display: none; }
+  /* Search: the box takes the top bar's room (the playlist is chosen on the other pages) */
+  html[data-route="search"] .pl-switch { display: none; }
+  html[data-route="search"] #topSearch { display: flex; flex: 1 1 auto; width: auto; min-width: 0; }
+  .top-search .scope-chip { max-width: 96px; }
+  .top-search input { font-size: 16px; }   /* iOS zooms into a smaller text box */
+  #content { border: 0; border-radius: 0; }
+
+  #nav { grid-row: 3; grid-column: 1; flex-direction: row; align-items: stretch; justify-content: space-around; gap: 0; overflow: visible;
+    padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left); border-top: 1px solid var(--line); }
+  #nav > * { display: none; }
+  #nav > [data-route="dashboard"], #nav > [data-mode="live"], #nav > [data-mode="series"], #nav > [data-mode="movie"], #nav > .nav-more { display: flex; }
+  #nav > [data-route="dashboard"] { order: 1; } #nav > [data-mode="live"] { order: 2; } #nav > [data-mode="series"] { order: 3; } #nav > [data-mode="movie"] { order: 4; } #nav > .nav-more { order: 5; }
+  #nav .nav-item { flex: 1 1 0; width: auto; height: var(--tabbar); flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    border-radius: 0; background: none; box-shadow: none; color: var(--muted); opacity: 1; -webkit-tap-highlight-color: transparent; }
+  #nav .nav-item .ic { width: 22px; height: 22px; }
+  #nav .nav-item.on { color: var(--accent); background: none; box-shadow: none; }
+  #nav .nav-item.on::after { display: none; }
+  #nav .nav-item[disabled] { opacity: .35; }
+  #nav .nav-lbl { display: block; font-size: 10.5px; font-weight: 600; line-height: 1; letter-spacing: .01em; }
+  .nav-tip { display: none !important; }
+
+  .more-sheet { position: fixed; inset: 0; z-index: 300; }
+  .ms-back { position: absolute; inset: 0; background: rgba(0, 0, 0, .45); }
+  .ms-panel { position: absolute; left: 0; right: 0; bottom: calc(var(--tabbar) + var(--safe-bottom)); display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    padding: 14px calc(12px + var(--safe-right)) 14px calc(12px + var(--safe-left)); background: var(--panel); border-top: 1px solid var(--line);
+    border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .4); animation: ms-up .16s ease-out; }
+  @keyframes ms-up { from { transform: translateY(16px); opacity: 0; } }
+  .ms-item { appearance: none; border: 0; background: var(--panel-2); color: var(--text); border-radius: 12px; padding: 14px 6px 12px; display: flex; flex-direction: column;
+    align-items: center; gap: 8px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .ms-item .ic { width: 22px; height: 22px; }
+  .ms-item.on { color: var(--accent); background: var(--sel); }
+  .ms-item[disabled] { opacity: .35; }
+  /* three posters or channel logos across */
+  .grid.posters, .grid.tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; padding: 12px 12px calc(28px + var(--mini-h, 0px)); }
+  .grid.posters .c-title, .grid.tiles .c-title { font-size: 12px; }
+  .grid.posters .c-sub, .grid.tiles .c-sub { font-size: 11px; }
+  /* a channel that plays: the picture on top, 16:9, then the guide's timeline and the channel list */
+  .ws-body > .live > .live-main { order: -1; flex: none; }
+  .ws-body > .live .player-slot { flex: none; aspect-ratio: 16 / 9; min-height: 0; }
+  .ws-body > .live > .chan-col { flex: 1 1 auto; height: auto; min-height: 0; border-top: 1px solid var(--line); }
+  /* Settings: the explanation above its control, not squeezed beside it */
+  .set-row { flex-wrap: wrap; gap: 10px 18px; }
+  .set-row > div:first-child { flex: 1 1 100%; }
+  .set-row select { min-width: 0; width: 100%; }
+  .player .pc-vol { display: none; }   /* a phone's volume is its buttons */
+  /* iOS zooms into a text box whose text is smaller than 16px */
+  input, select, textarea { font-size: 16px; }
+  html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }   /* no double-tap zoom */
+  /* dialogs: the width of the screen, clear of the clock and the home indicator */
+  dialog { width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)); max-height: calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom)); border-radius: 14px; }
+  /* Add playlist: the three kinds on one row, the buttons on as many rows as they need */
+  .type-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .type-tiles button { padding: 10px 4px; }
+  .type-tiles button b { font-size: 12.5px; }
+  .type-tiles button small { display: none; }
+  .form-actions { flex-wrap: wrap; }
+  /* a page scrolls up and down only: what is too wide shortens or wraps instead of letting the page be dragged sideways */
+  .view { overflow-x: hidden; }
+  /* the dashboard's picture: a third of the screen, so the rails show under it */
+  .hero { height: clamp(280px, 44vh, 400px); }
+  .hero-in { padding-bottom: 60px; }
+  .hero h1 { font-size: 28px; }
+  .hero-plot { -webkit-line-clamp: 2; }
+  /* Categories: the whole screen above the tab bar; choosing one closes them (workspace.js) */
+  .ws-body[data-side=on] .cats-col { position: fixed; z-index: 120; left: 0; right: 0; top: calc(var(--topbar) + var(--safe-top)); bottom: calc(var(--tabbar) + var(--safe-bottom)); width: auto; height: auto;
+    padding: 0 var(--safe-right) 0 var(--safe-left); border: 0; border-top: 1px solid var(--line); }
+  .ws-body[data-side=on] .cats-col .cat { min-height: 44px; font-size: 15px; }
+  /* Football: the team picker and its buttons wrap; a match is one column, its channels under it */
+  .fb-pick { flex-wrap: wrap; }
+  .fb-pick select { flex: 1 1 160px; min-width: 0; }
+  .fb-row { grid-template-columns: minmax(0, 1fr); }
+  .fb-sched-row .fb-chs { grid-column: 1; }
+  .page-head { flex-wrap: wrap; }
+  /* the tab bar is under the page: a toast or the mini player stays above it */
+  #toasts { bottom: calc(var(--tabbar) + var(--safe-bottom) + 10px); }
+}
+
+/* Touch screens (no mouse to point with). What a pointer's hover shows (a card's heart and ×, a row's buttons) stays
+   hidden: iOS took the first tap on a card as that hover and opened it only on the second. The card's menu is a long
+   press (ui.js), without the system's own menu or text selection. */
+@media (hover: none) {
+  .card .fav:not(.on), .card .c-remove, .card .multi-btn, .row .multi-btn { display: none; }
+  .card.removable:hover .badge:not(.kind) { opacity: 1; }
+  .card:hover .c-img { transform: none; }
+  .src-row .src-act { opacity: 1; }
+  .ep:not(.playing) .ep-play { opacity: 0; }
+  .card, .row, .ep, .chan-card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  /* a picture is no thing of its own to press: no Save / Share / preview menu of iOS's over the card's */
+  img { -webkit-touch-callout: none; -webkit-user-drag: none; }
+  .card img, .row img, .ep img, .chan-card img { pointer-events: none; }
+}
+/* swipe in from the left edge to go back (ui.js) */
+.swipe-back { position: fixed; z-index: 400; left: -44px; top: 50%; width: 40px; height: 40px; margin-top: -20px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--panel-2); color: var(--muted); box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .12s, background .12s, color .12s; }
+.swipe-back.on { opacity: 1; }
+.swipe-back.go { background: var(--accent); color: var(--accent-ink); }
+.swipe-back:not(.on) { transition: opacity .12s, transform .2s; }
+.swipe-back .ic { width: 20px; height: 20px; }
