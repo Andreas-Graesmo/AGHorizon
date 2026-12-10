@@ -1,0 +1,5 @@
+xcuserdata/
+build/
+Externals/
+# VLCKit, downloaded by ios/scripts/vlckit.sh
+VLCKit/

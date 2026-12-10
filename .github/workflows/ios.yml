@@ -1,0 +1,243 @@
+# Builds the iPhone and iPad app (ios/) for the iOS simulator, unsigned, starts it on a simulated iPhone, and checks
+# that the app's own server answers with its page. And builds it for real iPhones as an unsigned .ipa, to install with
+# Sideloadly (it signs it with the person's own Apple ID; ios/README.md). No signed build and no release yet.
+name: iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios]
+    paths: ['ios/**', 'server-rs/**', 'public/**', 'package.json', '.github/workflows/ios.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    # on Apple silicon and on Intel: the simulator runs the Mac's own arch. The Xcode project is kept in a format
+    # Xcode 14 and newer open (objectVersion 56); GitHub has no Mac with an Xcode that old left.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - run: xcodebuild -version
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      - name: Player libraries into public/vendor
+        run: for i in 1 2 3; do npm run setup && break; sleep 10; done
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: 'aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios' }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: 'ios/src-tauri -> target' }
+      - name: The Tauri CLI
+        working-directory: ios
+        run: for i in 1 2 3; do npm ci --no-audit --no-fund && break; sleep 15; done
+      # VLC's player for the app's own film player (scripts/vlckit.sh): a large download, so kept between runs
+      - uses: actions/cache@v4
+        with:
+          path: ios/src-tauri/gen/apple/VLCKit
+          key: mobilevlckit-${{ hashFiles('ios/scripts/vlckit.sh') }}
+      - name: VLC's player (MobileVLCKit)
+        run: for i in 1 2 3; do bash ios/scripts/vlckit.sh && break; sleep 15; done; [ -d ios/src-tauri/gen/apple/VLCKit/VLCKit.xcframework ]
+      # The Xcode project is in the repository (src-tauri/gen/apple), so building needs no Homebrew: `tauri ios init`
+      # installs xcodegen, libimobiledevice and CocoaPods with it. Only when the project is missing (deleted to make
+      # it again) it is made here, with Homebrew, and printed into the log as a .tar.gz in base64 to add to the
+      # repository.
+      - name: The Xcode project, if it is missing (tauri ios init)
+        working-directory: ios
+        run: |
+          [ -d src-tauri/gen/apple ] && { echo "in the repository"; exit 0; }
+          npm run tauri -- ios init --ci
+          echo "----- BEGIN gen/apple -----"
+          tar -czf - -C src-tauri/gen --exclude 'apple/build' --exclude 'apple/Externals' --exclude 'apple/assets' \
+            --exclude 'xcuserdata' apple | base64 -b 100
+          echo "----- END gen/apple -----"
+      - name: Build for the simulator
+        if: runner.arch == 'ARM64'
+        working-directory: ios
+        run: |
+          arch=$([ "$(uname -m)" = arm64 ] && echo aarch64-sim || echo x86_64)
+          npx tauri ios build --ci --debug --target "$arch" --no-sign
+          app=$(find src-tauri/gen/apple/build -maxdepth 3 -type d -name '*.app' | head -1)
+          [ -n "$app" ] || { echo "::error::no .app built"; exit 1; }
+          echo "APP=$PWD/$app" >> "$GITHUB_ENV"
+          lipo -archs "$app/AG Horizon" || true
+          du -sh "$app"
+          ls "$app/assets/public" 2>/dev/null || find "$app" -maxdepth 2 | head -40
+      - name: Start it on a simulated iPhone
+        if: runner.arch == 'ARM64'
+        timeout-minutes: 15
+        run: |
+          udid=$(xcrun simctl list devices available -j | node -e '
+            const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
+            const ios = Object.keys(d).filter(r => /iOS/.test(r)).sort().reverse();
+            for (const r of ios) { const p = d[r].find(x => /^iPhone/.test(x.name)); if (p) { console.log(p.udid); break; } }')
+          [ -n "$udid" ] || { echo "::error::no iPhone simulator"; xcrun simctl list devices available; exit 1; }
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          # the simulator runs a program only if it is signed, ad hoc is enough
+          codesign --force --deep --sign - "$APP"
+          xcrun simctl install "$udid" "$APP"
+          xcrun simctl launch --stdout="$RUNNER_TEMP/app.log" --stderr="$RUNNER_TEMP/app.log" "$udid" app.aghorizon.ios
+          # the simulator shares the Mac's network: the app's server is on the Mac's 127.0.0.1
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:47831/ || true)
+            [ "$code" = 200 ] && break
+            sleep 2
+          done
+          [ "$code" = 200 ] || { echo "::error::the app's server didn't answer (HTTP $code)"; exit 1; }
+          curl -sf http://127.0.0.1:47831/ | grep -q '<html' || { echo "::error::not the app's page"; exit 1; }
+          curl -sf -o /dev/null http://127.0.0.1:47831/js/boot.js
+          echo "the app's server answers with its page"
+          # time to draw, for the screenshot
+          sleep 15
+          xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/iphone.png"
+      # On an Intel Mac Tauri's own build and run (tauri ios build / dev) archive for a device instead of the simulator
+      # (Xcode picks either), so there it is built the way a person does: `tauri ios dev --open` (npm run open) waits
+      # for Xcode, and Xcode builds and runs it, here xcodebuild with the bare PATH Xcode gives its build phases.
+      - name: Build and run it as Xcode does (Intel)
+        if: runner.arch == 'X64'
+        timeout-minutes: 45
+        working-directory: ios
+        run: |
+          read udid name <<< "$(xcrun simctl list devices available -j | node -e '
+            const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
+            const ios = Object.keys(d).filter(r => /iOS/.test(r)).sort().reverse();
+            for (const r of ios) { const p = d[r].find(x => /^iPhone/.test(x.name)); if (p) { console.log(p.udid, p.name); break; } }')"
+          [ -n "$udid" ] || { echo "::error::no iPhone simulator"; exit 1; }
+          echo "simulator: $name ($udid)"
+          npx tauri ios dev --open "$name" > "$RUNNER_TEMP/dev.log" 2>&1 &
+          dev=$!
+          until [ -f src-tauri/gen/apple/.tauri/cli-options-server.json ]; do
+            kill -0 $dev 2>/dev/null || { echo "::error::tauri ios dev --open ended"; cat "$RUNNER_TEMP/dev.log"; exit 1; }
+            sleep 2
+          done
+          env -i HOME="$HOME" USER="$USER" TMPDIR="$TMPDIR" SHELL=/bin/zsh PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            xcodebuild -project src-tauri/gen/apple/ag-horizon-ios.xcodeproj -scheme ag-horizon-ios_iOS -configuration debug \
+              -sdk iphonesimulator -destination "id=$udid" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build \
+            | grep -E 'error|warning: None|BUILD (SUCCEEDED|FAILED)|Compiling ag-horizon|Finished' ; [ "${PIPESTATUS[0]}" = 0 ]
+          app="$RUNNER_TEMP/dd/Build/Products/debug-iphonesimulator/AG Horizon.app"
+          lipo -archs "$app/AG Horizon"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          codesign --force --deep --sign - "$app"
+          xcrun simctl install "$udid" "$app"
+          xcrun simctl launch --stdout="$RUNNER_TEMP/app.log" --stderr="$RUNNER_TEMP/app.log" "$udid" app.aghorizon.ios
+          code=000
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:47831/ || true)
+            [ "$code" = 200 ] && break
+            sleep 2
+          done
+          [ "$code" = 200 ] || { echo "::error::the app's server didn't answer (HTTP $code)"; exit 1; }
+          curl -sf http://127.0.0.1:47831/ | grep -q '<html' || { echo "::error::not the app's page"; exit 1; }
+          echo "the app's server answers with its page"
+          sleep 15
+          xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/iphone.png" || true
+          kill $dev || true
+      - name: What the app printed
+        if: always()
+        run: cat "$RUNNER_TEMP/app.log" 2>/dev/null | tail -100 || true
+      # an app that doesn't start: what it carries, what it links, and the crash report
+      - name: Why it didn't start
+        if: failure()
+        run: |
+          app="${APP:-$(find ios/src-tauri/gen/apple/build "$RUNNER_TEMP/dd" -type d -name 'AG Horizon.app' 2>/dev/null | head -1)}"
+          echo "app: $app"
+          ls -la "$app/Frameworks" 2>/dev/null || echo "no Frameworks folder"
+          otool -L "$app/AG Horizon" 2>/dev/null | head -30 || true
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -2); do echo "=== $f"; head -c 6000 "$f"; echo; done
+          [ -n "${UDID:-}" ] && xcrun simctl spawn "$UDID" log show --last 5m --style compact --predicate 'process == "AG Horizon" OR eventMessage CONTAINS "AG Horizon"' 2>/dev/null | tail -60 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-simulator-screenshot-${{ matrix.runner }}
+          path: ${{ runner.temp }}/iphone.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+  ipa:
+    # for a real iPhone or iPad (arm64), release build, unsigned: Sideloadly signs it when it installs it
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      # Xcode 26 for iOS 26's look: the app's player has its controls in Liquid Glass then (Player.swift). The
+      # simulator runs keep the runner's own Xcode, so the player is built without it there too.
+      - name: Xcode 26
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"
+          else echo "::warning::no Xcode 26 on this runner: the player's controls are built without Liquid Glass"; ls -d /Applications/Xcode*; fi
+          xcodebuild -version
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      - name: Player libraries into public/vendor
+        run: for i in 1 2 3; do npm run setup && break; sleep 10; done
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: 'aarch64-apple-ios' }
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: 'ios/src-tauri -> target', key: ipa }
+      - name: The Tauri CLI
+        working-directory: ios
+        run: for i in 1 2 3; do npm ci --no-audit --no-fund && break; sleep 15; done
+      # VLC's player for the app's own film player (scripts/vlckit.sh): a large download, so kept between runs
+      - uses: actions/cache@v4
+        with:
+          path: ios/src-tauri/gen/apple/VLCKit
+          key: mobilevlckit-${{ hashFiles('ios/scripts/vlckit.sh') }}
+      - name: VLC's player (MobileVLCKit)
+        run: for i in 1 2 3; do bash ios/scripts/vlckit.sh && break; sleep 15; done; [ -d ios/src-tauri/gen/apple/VLCKit/VLCKit.xcframework ]
+      # Through secrets.json, as for Android TV: Xcode runs the Rust build (tauri ios xcode-script) with only some of
+      # the environment, and TMDB_API_KEY and OPENSUBTITLES_API_KEY were not in it (the app had no keys)
+      - name: Add the API keys (repository secrets OPENSUBTITLES_API_KEY and TMDB_API_KEY)
+        run: |
+          node -e "require('fs').writeFileSync('secrets.json', JSON.stringify({ opensubtitlesApiKey: process.env.OPENSUBTITLES_API_KEY || '', tmdbApiKey: process.env.TMDB_API_KEY || '' }))"
+        env:
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+      - name: Build for iPhone (unsigned)
+        working-directory: ios
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+        run: |
+          # without a signature there is nothing to export: the app is taken from the archive
+          npx tauri ios build --ci --target aarch64 --no-sign || echo "::warning::tauri ios build ended with $?"
+          app=$(find src-tauri/gen/apple/build -type d -name 'AG Horizon.app' -not -path '*simulator*' | head -1)
+          [ -n "$app" ] || { echo "::error::no .app built"; find src-tauri/gen/apple/build -maxdepth 4; exit 1; }
+          echo "app: $app"
+          lipo -archs "$app/AG Horizon"
+          [ -f "$app/assets/public/index.html" ] || { echo "::error::the pages are not in the app"; exit 1; }
+          # the API keys are built into the program (build.rs): say whether they got there, never what they are
+          for k in TMDB_API_KEY OPENSUBTITLES_API_KEY; do
+            v=$(printenv "$k" || true)
+            if [ -z "$v" ]; then echo "::warning::$k: no repository secret, the app is built without it"
+            elif grep -qaF "$v" "$app/AG Horizon"; then echo "$k: built in"
+            else echo "::error::$k: set, but not in the app"; exit 1; fi
+          done
+          rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          # an unsigned app has no signature to keep: Sideloadly makes it
+          rm -rf "$RUNNER_TEMP/ipa/Payload/AG Horizon.app/_CodeSignature"
+          version=$(node -p 'require("../package.json").version')
+          name="AG-Horizon-$version-ios-unsigned.ipa"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$name" Payload)
+          echo "IPA=$RUNNER_TEMP/ipa/$name" >> "$GITHUB_ENV"
+          echo "IPA_NAME=$name" >> "$GITHUB_ENV"
+          du -h "$RUNNER_TEMP/ipa/$name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.IPA_NAME }}
+          path: ${{ env.IPA }}
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,3 @@
+App/VLCKit/
+App/*.xcodeproj/
+.build/

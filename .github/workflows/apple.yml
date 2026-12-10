@@ -1,0 +1,161 @@
+# The Swift app (apple/): its core (AGHorizonKit) tested on a Mac, against values made by the web app's own code, so
+# playlists, ids and sync stay the same on every device; and the app built, started on a simulated iPhone, and built
+# for real iPhones as an unsigned .ipa (to install with Sideloadly, as the Tauri app).
+name: Apple (Swift)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios, test]
+    paths: ['apple/**', 'public/js/core.js', 'public/js/sync-core.js', 'ios/src-tauri/gen/apple/Sources/ag-horizon-ios/Player.swift',
+            'ios/scripts/vlckit.sh', '.github/workflows/apple.yml']
+  pull_request:
+    paths: ['apple/**', '.github/workflows/apple.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - run: swift --version
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      # the vectors in the repository must be what the web app's code makes now
+      - name: Test vectors are up to date
+        run: |
+          node apple/Tests/make-vectors.js "$PWD" > /tmp/v.json
+          node -e '
+            const a = require("/tmp/v.json"), b = require("./apple/Tests/AGHorizonKitTests/Fixtures/sync-vectors.json");
+            delete a.sealedB64; delete b.sealedB64;   // a new IV every time
+            if (JSON.stringify(a) !== JSON.stringify(b)) { console.error("run: node apple/Tests/make-vectors.js \"$PWD\" > apple/Tests/AGHorizonKitTests/Fixtures/sync-vectors.json"); process.exit(1); }'
+      - name: swift test
+        working-directory: apple
+        run: swift test 2>&1 | tail -200; exit ${PIPESTATUS[0]}
+
+  app:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Xcode 26
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"
+          else echo "::warning::no Xcode 26 on this runner: the player's controls are built without Liquid Glass"; fi
+          xcodebuild -version
+      - run: brew install xcodegen
+      # VLC's player, as the Tauri app gets it (ios/scripts/vlckit.sh)
+      - uses: actions/cache@v4
+        with:
+          path: ios/src-tauri/gen/apple/VLCKit
+          key: mobilevlckit-${{ hashFiles('ios/scripts/vlckit.sh') }}
+      - name: VLC's player (VLCKit)
+        run: |
+          for i in 1 2 3; do bash ios/scripts/vlckit.sh && break; sleep 15; done
+          rm -rf apple/App/VLCKit && cp -R ios/src-tauri/gen/apple/VLCKit apple/App/VLCKit
+          ls apple/App/VLCKit/VLCKit.xcframework
+          # what this VLCKit offers for the subtitles' look (Player.swift asks for these at run time)
+          grep -rhoE "(currentSubTitleFontScale|setTextRenderer[A-Za-z]+)" apple/App/VLCKit/VLCKit.xcframework/ios-arm64/*/Headers/VLCMediaPlayer.h | sort -u || echo "no subtitle look calls in VLCKit"
+      - name: The Xcode project (XcodeGen)
+        working-directory: apple/App
+        run: xcodegen generate
+      - name: Build for the simulator
+        working-directory: apple/App
+        run: |
+          xcodebuild -project AGHorizon.xcodeproj -scheme AGHorizon -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" CODE_SIGNING_ALLOWED=NO build \
+            | grep -E 'error:|warning: unre|BUILD (SUCCEEDED|FAILED)' ; [ "${PIPESTATUS[0]}" = 0 ]
+      - name: Start it on a simulated iPhone
+        timeout-minutes: 15
+        run: |
+          app=$(find "$RUNNER_TEMP/sim/Build/Products" -maxdepth 2 -name '*.app' | head -1)
+          udid=$(xcrun simctl list devices available -j | node -e '
+            const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
+            const ios = Object.keys(d).filter(r => /iOS/.test(r)).sort().reverse();
+            for (const r of ios) { const p = d[r].find(x => /^iPhone/.test(x.name)); if (p) { console.log(p.udid); break; } }')
+          [ -n "$udid" ] || { echo "::error::no iPhone simulator"; exit 1; }
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          codesign --force --deep --sign - "$app"
+          xcrun simctl install "$udid" "$app"
+          xcrun simctl launch "$udid" app.aghorizon.swift
+          sleep 20
+          xcrun simctl spawn "$udid" launchctl list | grep -q app.aghorizon.swift || { echo "::error::the app is not running"; exit 1; }
+          xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/swift-app.png"
+          echo "the app started and is running"
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+      # each screen with a made-up playlist (apple/App/Demo), also in the log as text (SHOT <screen> <base64 JPEG>)
+      - name: Screenshots
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          python3 apple/App/Demo/make_demo.py "$RUNNER_TEMP/demo" http://127.0.0.1:8765
+          (cd "$RUNNER_TEMP/demo" && python3 -m http.server 8765 >/dev/null 2>&1 &)
+          sleep 2
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 --cellularBars 4 || true
+          mkdir -p "$RUNNER_TEMP/shots"
+          for s in home live series movies series-page movie-page more guide search playlists settings sync languages dashboard football-settings light; do
+            xcrun simctl terminate "$UDID" app.aghorizon.swift 2>/dev/null || true
+            SIMCTL_CHILD_AGH_DEMO=http://127.0.0.1:8765/list.m3u SIMCTL_CHILD_AGH_SCREEN=$s xcrun simctl launch "$UDID" app.aghorizon.swift >/dev/null
+            sleep 14
+            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/$s.png" >/dev/null 2>&1
+            sips -s format jpeg -s formatOptions 55 -Z 900 "$RUNNER_TEMP/shots/$s.png" --out "$RUNNER_TEMP/shots/$s.jpg" >/dev/null
+            base64 -i "$RUNNER_TEMP/shots/$s.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOT $s /"
+            echo
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swift-app-screens
+          path: ${{ runner.temp }}/shots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Why it didn't start
+        if: failure()
+        run: for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -2); do echo "=== $f"; head -c 6000 "$f"; echo; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swift-app-screenshot
+          path: ${{ runner.temp }}/swift-app.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Build for iPhone (unsigned)
+        working-directory: apple/App
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+        run: |
+          xcodebuild -project AGHorizon.xcodeproj -scheme AGHorizon -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" CODE_SIGNING_ALLOWED=NO \
+            TMDB_API_KEY="$TMDB_API_KEY" OPENSUBTITLES_API_KEY="$OPENSUBTITLES_API_KEY" build \
+            | grep -E 'error:|BUILD (SUCCEEDED|FAILED)' ; [ "${PIPESTATUS[0]}" = 0 ]
+          app="$RUNNER_TEMP/dev/Build/Products/Release-iphoneos/AG Horizon.app"
+          # the keys are in the app's Info.plist: say whether they got there, never what they are
+          for k in TMDB_API_KEY:AGHTMDBKey OPENSUBTITLES_API_KEY:AGHOpenSubtitlesKey; do
+            v=$(printenv "${k%%:*}" || true); got=$(/usr/libexec/PlistBuddy -c "Print :${k#*:}" "$app/Info.plist" 2>/dev/null || true)
+            if [ -z "$v" ]; then echo "::warning::${k%%:*}: no repository secret, the app is built without it"
+            elif [ "$got" = "$v" ]; then echo "${k%%:*}: built in"
+            else echo "::error::${k%%:*}: set, but not in the app"; exit 1; fi
+          done
+          lipo -archs "$app/AG Horizon"
+          rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          rm -rf "$RUNNER_TEMP/ipa/Payload/AG Horizon.app/_CodeSignature"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry AG-Horizon-swift-unsigned.ipa Payload)
+          du -h "$RUNNER_TEMP/ipa/AG-Horizon-swift-unsigned.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AG-Horizon-swift-unsigned.ipa
+          path: ${{ runner.temp }}/ipa/AG-Horizon-swift-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

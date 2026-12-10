@@ -108,10 +108,10 @@
       <kbd id="btnPalette" title="Command palette (Ctrl+K)">Ctrl+K</kbd>
     </div>
     <button id="btnKeys" class="tb-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg class="ic"><use href="#i-keyboard"/></svg></button>
-    <button id="btnAdd" class="tb-btn" title="Add playlist" aria-label="Add playlist"><svg class="ic"><use href="#i-plus"/></svg></button>
     <button id="wsSideToggle" class="tb-btn" title="Show / hide categories (Ctrl+B)" aria-label="Toggle categories" hidden><svg class="ic"><use href="#i-panel"/></svg></button>
     <div class="grow"></div>
     <button id="wsRefresh" class="tb-btn" title="Reload playlist and guide" aria-label="Reload" hidden><svg class="ic"><use href="#i-refresh"/></svg></button>
+    <button id="btnSearch" class="tb-btn" title="Search" aria-label="Search"><svg class="ic"><use href="#i-search"/></svg></button>
     <button id="btnTheme" class="tb-btn" title="Switch light / dark theme" aria-label="Switch theme"><svg class="ic"><use href="#i-sun"/></svg></button>
     <button id="btnProfile" class="tb-btn prof-btn" title="Switch profile" aria-label="Switch profile"></button>
   </header>
@@ -134,6 +134,8 @@
     <button class="nav-item" data-route="multiview" data-count="0" title="Multi view (watch up to 4 channels)"><svg class="ic"><use href="#i-multi"/></svg></button>
     <div class="spacer"></div>
     <button class="nav-item" data-route="settings" title="Settings"><svg class="ic"><use href="#i-gear"/></svg></button>
+    <!-- phones: the tab bar's last tab, the pages that don't fit in it (ui.js, style.css) -->
+    <button class="nav-item nav-more" title="More" aria-haspopup="dialog"><svg class="ic"><use href="#i-more"/></svg></button>
   </nav>
 
   <!-- ───────────── content ───────────── -->
@@ -441,6 +443,7 @@
 
 <script src="js/tv.js"></script>
 <script src="js/tauri-shell.js"></script>
+<script src="js/mobile.js"></script>
 <script src="js/core.js"></script>
 <script src="js/sync-core.js"></script>
 <script src="js/trending.js"></script>

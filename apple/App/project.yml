@@ -1,0 +1,78 @@
+# The Swift app. Made into an Xcode project with XcodeGen (`xcodegen` in this folder); the project isn't kept in the
+# repository. VLC's player comes from ios/scripts/vlckit.sh, copied into VLCKit/ here (the CI does that).
+name: AGHorizon
+options:
+  bundleIdPrefix: app.aghorizon
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  AGHorizonKit:
+    path: ..
+targets:
+  AGHorizon:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      # the player, shared with the Tauri app until this one replaces it
+      - path: ../../ios/src-tauri/gen/apple/Sources/ag-horizon-ios/Player.swift
+      # DM Sans, the web app's font (SIL Open Font License, Fonts/OFL.txt): one file per weight the app uses
+      - path: Fonts
+        buildPhase: resources
+      # the app's icon, the same as the Tauri app's
+      - path: Assets.xcassets
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: AG Horizon
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIAppFonts:
+          - DMSansAG-Regular.ttf
+          - DMSansAG-Medium.ttf
+          - DMSansAG-SemiBold.ttf
+          - DMSansAG-Strong.ttf
+          - DMSansAG-Bold.ttf
+          - DMSansAG-ExtraBold.ttf
+          - DMSansAG-DisplayStrong.ttf
+          - DMSansAG-DisplayBold.ttf
+        UIRequiredDeviceCapabilities: [arm64]
+        # playlists, logos, posters and streams are often plain http
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        # sound keeps playing with the phone on silent, and in Picture in Picture
+        UIBackgroundModes: [audio]
+        UIApplicationSupportsIndirectInputEvents: true
+        # downloads show in the Files app
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        # the app's keys for TMDB and OpenSubtitles: the repository secrets, given to xcodebuild by the CI (empty without)
+        AGHTMDBKey: $(TMDB_API_KEY)
+        AGHOpenSubtitlesKey: $(OPENSUBTITLES_API_KEY)
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_NAME: AG Horizon
+        # its own id while both apps exist, so installing it doesn't replace the Tauri app
+        PRODUCT_BUNDLE_IDENTIFIER: app.aghorizon.swift
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_BITCODE: false
+        CODE_SIGNING_ALLOWED: false
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    scheme: {}
+    dependencies:
+      - package: AGHorizonKit
+      - framework: VLCKit/VLCKit.xcframework
+        embed: true

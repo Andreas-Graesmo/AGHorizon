@@ -9,6 +9,7 @@ pub mod epg;
 pub mod ffmpeg;
 pub mod local;
 pub mod opensubs;
+pub mod remux;
 pub mod shared;
 pub mod stream;
 pub mod subtitles;
@@ -286,6 +287,7 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
         return serve_static(&root, &path).await;
     }
     let range = req.headers().get("range").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+    let agent = req.headers().get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let result: ApiResult<Resp> = match (path.as_str(), &method) {
         ("/api/fetch", &Method::GET) => handle_fetch(&q).await,
         ("/api/epg", &Method::POST) => async {
@@ -317,6 +319,7 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
         ("/api/keyframe", &Method::GET) => ffmpeg::keyframe(ffmpeg(&cfg).await, &q).await,
         ("/api/transcode", &Method::GET) => ffmpeg::transcode(ffmpeg(&cfg).await, &q).await,
         ("/api/shared", &Method::GET) => shared::handle_shared(&q).await,
+        (p, &Method::GET | &Method::HEAD) if p.starts_with("/api/remux/") => remux::logged(p, &q, range.as_deref(), method == Method::HEAD, &agent).await,
         ("/api/shared/stats", &Method::GET) => Ok(shared::handle_stats()),
         // in this order: a download's subtitles, a conversion's subtitles, then the download itself
         (p, &Method::GET) if LOCAL_SUBS.is_match(p) => local::handle_local_subs(cfg.local_files.as_ref(), ffmpeg(&cfg).await, p, &q).await,
@@ -349,11 +352,47 @@ pub async fn start(cfg: Config, port: u16) -> std::io::Result<(u16, tokio::task:
         pubkey: cfg.ui_pubkey.clone(),
         releases: cfg.ui_releases.clone(),
     });
-    let port = listener.local_addr()?.port();
+    let addr = listener.local_addr()?;
+    let port = addr.port();
     let cfg = Arc::new(cfg);
     let task = tokio::spawn(async move {
+        let mut listener = Some(listener);
+        let mut fails = 0u32;
         loop {
-            let Ok((tcp, _)) = listener.accept().await else { continue };
+            // The listening socket can stop working for good: iOS takes it back from an app that was a while in the
+            // background, and then every accept fails at once (the app came back without its pages' styles, and
+            // this loop spun). After a few failures in a row the server listens again, on the same port.
+            let Some(l) = listener.as_ref() else {
+                match tokio::net::TcpListener::bind(addr).await {
+                    Ok(l) => {
+                        eprintln!("listening again on {addr}");
+                        listener = Some(l);
+                    }
+                    Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
+                }
+                continue;
+            };
+            let tcp = match l.accept().await {
+                Ok((tcp, _)) => {
+                    fails = 0;
+                    tcp
+                }
+                Err(e) if matches!(e.raw_os_error(), Some(23 | 24)) => {
+                    tokio::time::sleep(Duration::from_millis(100)).await;   // too many open files: they close again
+                    continue;
+                }
+                Err(e) => {
+                    fails += 1;
+                    if fails >= 3 {
+                        eprintln!("the listening socket failed ({e}): listening again");
+                        listener = None;   // closed before it is opened again
+                        fails = 0;
+                    } else {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                    continue;
+                }
+            };
             let cfg = cfg.clone();
             tokio::spawn(async move {
                 let svc = hyper::service::service_fn(move |req| {

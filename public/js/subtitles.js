@@ -90,14 +90,20 @@ async function subPollStream() {
   clearTimeout(subPollTimer);
   const s = sub.stream;
   if (!s) return;
-  if (tcState.on && tcState.sid) {
+  if (remuxNow) {   // the lines around the playhead, as the server reads the film
+    try {
+      const r = await fetch(`/api/remux/${remuxNow.id}/s${s.n}.vtt?t=${(video.currentTime || 0).toFixed(1)}`);
+      if (r.ok && sub.stream === s) subAddCues(subParse(await r.text()));
+    } catch { /* try again */ }
+  } else if (tcState.on && tcState.sid) {
     try {
       const r = await fetch(`/api/tcsubs/${tcState.sid}/${s.n}`);
       if (r.ok && sub.stream === s) subAddCues(subParse(await r.text()));
     } catch { /* try again */ }
   }
-  if (sub.stream === s) subPollTimer = setTimeout(subPollStream, sub.cues.length ? 3000 : 600);   // ffmpeg writes ahead of playback
+  if (sub.stream === s) subPollTimer = setTimeout(subPollStream, remuxNow ? 3000 : sub.cues.length ? 3000 : 600);   // ffmpeg writes ahead of playback
 }
+video.addEventListener('seeked', () => { if (sub.stream && remuxNow) subPollStream(); });   // the lines where it jumped to
 // Show a subtitle track of the stream itself. It comes from compatibility mode, so a video that plays directly
 // switches to it (the picture is kept as it is, so that costs little) and goes on where it was.
 function subUseStream(c, n, key, label) {
@@ -105,6 +111,7 @@ function subUseStream(c, n, key, label) {
   sub.cues = []; sub.key = key; sub.label = label; sub.stream = { n };
   subApply();
   osd(`Subtitles: ${label}`);
+  if (remuxNow && remuxNow.uid === c.uid) { subPollStream(); return; }   // repackaged: read from that, no conversion
   if (!tcState.on || !(tcState.subs || []).includes(n)) {
     if (isFinite(curTime()) && curTime() > 0) resumeAt = curTime();
     startPlayback(c, ['tc'], playToken);
@@ -143,7 +150,7 @@ async function subAutoPlan(c, info) {
   const s = subBest(saved.filter((x) => !x.os && is(x))) || subBest(saved.filter((x) => x.os && is(x)));
   if (s) { subSavedItem(d, s, () => '', (n) => n).run(); return false; }
   const t = subBest(((info && info.subs) || []).filter(is));
-  if (!t || !state.ffmpeg || compatMode() === 'off') return false;
+  if (!t || (!remuxNow && (!state.ffmpeg || compatMode() === 'off'))) return false;
   sub.pending = { n: t.index, key: `stream:${t.index}`, label: subName(t) };
   return true;
 }
@@ -331,7 +338,7 @@ async function subMenu(anchor) {
   const d = subLocalOf(c);
   const saved = d ? await subLocalList(d.id).catch(() => []) : [];   // a folder listing, quick
   // the stream's tracks: from the codec check made before playing (local files are checked now, which is quick)
-  const info = probeCache.get(c.url) || (c.local ? await probeOf(c, playlistById(c.pid)) : {});
+  const info = remuxNow && remuxNow.uid === c.uid ? { subs: remuxNow.subs } : probeCache.get(c.url) || (c.local ? await probeOf(c, playlistById(c.pid)) : {});
   if (state.current !== c) return;
   const builtInSaved = saved.some((s) => !s.os);
   if (builtInSaved) {
