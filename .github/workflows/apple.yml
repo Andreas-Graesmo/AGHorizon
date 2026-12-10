@@ -1,14 +1,13 @@
 # The Swift app (apple/): its core (AGHorizonKit) tested on a Mac, against values made by the web app's own code, so
 # playlists, ids and sync stay the same on every device; and the app built, started on a simulated iPhone, and built
-# for real iPhones as an unsigned .ipa (to install with Sideloadly, as the Tauri app).
+# for real iPhones as an unsigned .ipa (to install with Sideloadly).
 name: Apple (Swift)
 
 on:
   workflow_dispatch:
   push:
-    branches: [ios, test]
-    paths: ['apple/**', 'public/js/core.js', 'public/js/sync-core.js', 'ios/src-tauri/gen/apple/Sources/ag-horizon-ios/Player.swift',
-            'ios/scripts/vlckit.sh', '.github/workflows/apple.yml']
+    branches: [ios, test, main]
+    paths: ['apple/**', 'public/js/core.js', 'public/js/sync-core.js', '.github/workflows/apple.yml']
   pull_request:
     paths: ['apple/**', '.github/workflows/apple.yml']
 
@@ -52,15 +51,14 @@ jobs:
           else echo "::warning::no Xcode 26 on this runner: the player's controls are built without Liquid Glass"; fi
           xcodebuild -version
       - run: brew install xcodegen
-      # VLC's player, as the Tauri app gets it (ios/scripts/vlckit.sh)
+      # VLC's player (apple/scripts/vlckit.sh)
       - uses: actions/cache@v4
         with:
-          path: ios/src-tauri/gen/apple/VLCKit
-          key: mobilevlckit-${{ hashFiles('ios/scripts/vlckit.sh') }}
+          path: apple/App/VLCKit
+          key: mobilevlckit-${{ hashFiles('apple/scripts/vlckit.sh') }}
       - name: VLC's player (VLCKit)
         run: |
-          for i in 1 2 3; do bash ios/scripts/vlckit.sh && break; sleep 15; done
-          rm -rf apple/App/VLCKit && cp -R ios/src-tauri/gen/apple/VLCKit apple/App/VLCKit
+          for i in 1 2 3; do bash apple/scripts/vlckit.sh && break; sleep 15; done
           ls apple/App/VLCKit/VLCKit.xcframework
           # what this VLCKit offers for the subtitles' look (Player.swift asks for these at run time)
           grep -rhoE "(currentSubTitleFontScale|setTextRenderer[A-Za-z]+)" apple/App/VLCKit/VLCKit.xcframework/ios-arm64/*/Headers/VLCMediaPlayer.h | sort -u || echo "no subtitle look calls in VLCKit"

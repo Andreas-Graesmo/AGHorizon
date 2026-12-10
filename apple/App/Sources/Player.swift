@@ -1,16 +1,12 @@
-// The app's own player for films and episodes on iPhone and iPad: VLC's (VLCKit 4). It plays what the phone's
-// player can't (mkv, DTS and Dolby TrueHD sound, Blu-ray Dolby Vision, the subtitles inside the file), in the page's
-// player box (on a title's page, or the mini player while browsing), full screen, and in Picture in Picture.
+// The app's own player: VLC's (VLCKit 4). It plays what the phone's player can't (mkv, DTS and Dolby TrueHD sound,
+// Blu-ray Dolby Vision, the subtitles inside the file), in the page's player box (on a title's page, or small in a
+// corner while browsing), full screen, and in Picture in Picture.
 //
-// Three parts, so that a Swift app can take the player as it is:
+// Two parts:
 //   PlayerEngine  VLC, Picture in Picture, the lock screen's controls
 //   PlayerView    the picture with its own controls, docked, mini or full screen
-//   AGHPlayer     the web page's side: it says what to play and where its player box is (public/js/mobile.js)
-//
-// The page talks to it as on Android TV (tv.js with PlayerController.kt):
-//   page -> player  window.webkit.messageHandlers.aghPlayer.postMessage({ cmd: 'play' | 'place' | 'stop', ... })
-//   player -> page  window.iosNative({ token, type: 'time' | 'closed' | 'ended' | 'next' | 'picked' | 'expand' | 'error', ... })
-// The Rust shell (src/lib.rs) hands the web view to AGHPlayer.attach(_:) once it is made.
+// PlayerController (PlayerController.swift) says what to play and where, and hears back from it through onEvent:
+//   { token, type: 'time' | 'closed' | 'ended' | 'next' | 'picked' | 'expand' | 'error', ... }
 
 import AVFoundation
 import AVKit
@@ -19,7 +15,6 @@ import MediaPlayer
 import ObjectiveC
 import UIKit
 import VLCKit
-import WebKit
 
 // MARK: - what to play
 
@@ -1348,82 +1343,4 @@ final class FullScreenController: UIViewController {
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { bare }
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
-}
-
-// MARK: - the web page's side
-
-@objc(AGHPlayer)
-final class AGHPlayer: NSObject, WKScriptMessageHandler {
-    private static let shared = AGHPlayer()
-    private weak var webView: WKWebView?
-    private var view: PlayerView?
-
-    @objc static func attach(_ webView: WKWebView) {
-        shared.webView = webView
-        webView.configuration.userContentController.add(shared, name: "aghPlayer")
-    }
-
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
-        switch cmd {
-        case "play": play(body)
-        case "place": place(body)
-        case "titles": view?.setTitles(body["title"] as? String, body["sub"] as? String)
-        case "stop":
-            view?.stop()
-            view = nil
-        default: break
-        }
-    }
-
-    private func play(_ o: [String: Any]) {
-        guard let s = o["url"] as? String, let url = URL(string: s), let web = webView else { return }
-        let item = PlayerItem(
-            token: (o["token"] as? NSNumber)?.intValue ?? 0,
-            url: url,
-            ua: o["ua"] as? String ?? "",
-            start: (o["start"] as? NSNumber)?.doubleValue ?? 0,
-            title: o["title"] as? String ?? "",
-            sub: o["sub"] as? String ?? "",
-            audioLang: o["audioLang"] as? String ?? "",
-            subLang: o["subLang"] as? String ?? "",
-            nextEp: o["nextEp"] as? String ?? "",
-            accent: PlayerItem.color(o["accent"] as? String),
-            live: o["live"] as? Bool ?? false
-        )
-        if let v = view {
-            v.load(item)   // the next episode, or another film: same player
-        } else {
-            let v = PlayerView(item: item)
-            v.host = web
-            v.onEvent = { [weak self] e in self?.send(e) }
-            v.isHidden = true
-            web.addSubview(v)
-            view = v
-        }
-        place(o)
-    }
-
-    /// The page's player box, in CSS pixels of the web view's window: the same as points here
-    private func place(_ o: [String: Any]) {
-        guard let v = view else { return }
-        var rect: CGRect?
-        if let r = o["rect"] as? [String: Any], let x = (r["x"] as? NSNumber)?.doubleValue, let y = (r["y"] as? NSNumber)?.doubleValue,
-           let w = (r["w"] as? NSNumber)?.doubleValue, let h = (r["h"] as? NSNumber)?.doubleValue {
-            rect = CGRect(x: x, y: y, width: w, height: h)
-        }
-        let mode: PlayerView.Mode? = switch o["mode"] as? String {
-        case "mini": .mini
-        case "docked": .docked
-        default: nil
-        }
-        v.place(rect, pageMode: mode, covered: o["covered"] as? Bool ?? false)
-    }
-
-    private func send(_ event: [String: Any]) {
-        guard let web = webView,
-              let data = try? JSONSerialization.data(withJSONObject: event),
-              let json = String(data: data, encoding: .utf8) else { return }
-        web.evaluateJavaScript("window.iosNative && window.iosNative(\(json))", completionHandler: nil)
-    }
 }

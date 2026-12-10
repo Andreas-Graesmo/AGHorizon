@@ -1,14 +1,14 @@
 #!/bin/bash
 # VLCKit 4, VLC's player (LGPL 2.1, a dynamic framework the app carries), for the app's own film player
-# (src-tauri/gen/apple/Sources/ag-horizon-ios/Player.swift): version 4 for its Picture in Picture. VideoLAN still
-# calls it unstable. From VideoLAN, as its CocoaPods spec (VLCKit 4.0.0a26) gives it, checked against its SHA-256.
-# Into src-tauri/gen/apple/VLCKit/ (git leaves it out). Run it once before building; again does nothing.
+# (App/Sources/Player.swift): version 4 for its Picture in Picture. VideoLAN still calls it unstable. From VideoLAN,
+# as its CocoaPods spec (VLCKit 4.0.0a26) gives it, checked against its SHA-256.
+# Into App/VLCKit/ (git leaves it out). Run it once before building; again does nothing.
 set -euo pipefail
 VERSION=4.0.0a26
 URL="https://download.videolan.org/cocoapods/unstable/VLCKit-4.0-20261109-1916.zip"
 SHA256=1fec7232f88e706f44d9a015133e08d742166eb2666cb44915c9f570bf339463
 
-dir="$(cd "$(dirname "$0")/.." && pwd)/src-tauri/gen/apple/VLCKit"
+dir="$(cd "$(dirname "$0")/.." && pwd)/App/VLCKit"
 if [ -f "$dir/.version" ] && [ "$(cat "$dir/.version")" = "$VERSION" ] && [ -d "$dir/VLCKit.xcframework" ]; then
   echo "VLCKit $VERSION is there"
   exit 0
