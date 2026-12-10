@@ -195,17 +195,22 @@ struct CardMenu: View {
     var channels: [Item] = []
 
     var body: some View {
-        let it = model.item(uid)
-        if let it {
+        // what is loaded, else the card's own record of it (an episode, or a playlist that isn't loaded)
+        let loaded = model.item(uid)
+        if let it = loaded ?? model.snapItem(uid) {
             switch it.kind {
             case .live:
-                Button { player.play(it, channels: channels.isEmpty ? model.shown(.live) : channels); router.open(it, model: model) } label: {
-                    Label("Watch", systemImage: "play.fill")
+                if let ch = loaded {
+                    Button { player.play(ch, channels: channels.isEmpty ? model.shown(.live) : channels); router.open(ch, model: model) } label: {
+                        Label("Watch", systemImage: "play.fill")
+                    }
                 }
             case .movie, .episode:
                 let p = model.progress(it.uid)
-                Button { play(it) } label: {
-                    Label(p.map { !$0.watched && $0.t > 10 } == true ? "Resume" : "Play", systemImage: "play.fill")
+                if it.kind == .episode || loaded != nil {
+                    Button { play(it) } label: {
+                        Label(p.map { !$0.watched && $0.t > 10 } == true ? "Resume" : "Play", systemImage: "play.fill")
+                    }
                 }
                 Button { details(it) } label: { Label("Details", systemImage: "info.circle") }
                 if p?.watched == true {
@@ -216,14 +221,11 @@ struct CardMenu: View {
             case .series:
                 Button { router.open(it, model: model) } label: { Label("Open", systemImage: "info.circle") }
             }
-            let fav = it.kind == .episode ? model.item(it.seriesUid) ?? it : it
+            let fav = it.kind == .episode ? model.seriesOf(it) ?? it : it
             Button { model.toggleFav(fav) } label: {
                 Label(model.isFav(fav.uid) ? "Remove from favorites" : "Add to favorites",
                       systemImage: model.isFav(fav.uid) ? "heart.slash" : "heart")
             }
-        } else if model.isFav(uid) {
-            // its playlist isn't loaded: what can be done without it
-            Button { model.removeFav(uid) } label: { Label("Remove from favorites", systemImage: "heart.slash") }
         }
         if history && model.recent.contains(where: { $0["uid"]?.string == uid }) {
             Divider()
@@ -232,19 +234,20 @@ struct CardMenu: View {
     }
 
     private func details(_ it: Item) {
-        if it.kind == .episode, let s = model.item(it.seriesUid) { router.open(s, model: model) } else { router.open(it, model: model) }
+        if it.kind == .episode, let s = model.seriesOf(it) { router.open(s, model: model) } else { router.open(it, model: model) }
     }
 
-    /// a film: its page, playing; an episode: its series' page, playing it with the episodes after it
+    /// a film: its page, playing; an episode: its series' page, playing it (as the series has it) with the episodes
+    /// after it
     private func play(_ it: Item) {
-        if it.kind == .episode, let s = model.item(it.seriesUid) {
+        if it.kind == .episode, let s = model.seriesOf(it) {
             Task {
-                var queue: [Item] = []
+                var ep = it, queue: [Item] = []
                 if let p = model.playlist(s.pid), let d = try? await model.library.detail(s, p) {
                     let all = d.seasons.keys.sorted().flatMap { d.seasons[$0] ?? [] }
-                    if let i = all.firstIndex(where: { $0.uid == it.uid }) { queue = Array(all.dropFirst(i + 1)) }
+                    if let i = all.firstIndex(where: { $0.uid == it.uid }) { ep = all[i]; queue = Array(all.dropFirst(i + 1)) }
                 }
-                player.play(it, queue: queue)
+                if !ep.url.isEmpty { player.play(ep, queue: queue) }
                 router.open(s, model: model)
             }
         } else {

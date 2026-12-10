@@ -346,6 +346,39 @@ final class AppModel: ObservableObject {
         return o
     }
 
+    /// a card's title as kept in Recently viewed or the favorites: for what isn't loaded (an episode never is; a
+    /// channel or a film whose playlist isn't), so its menu still has what fits it
+    func snapItem(_ uid: String) -> Item? {
+        guard let j = recent.first(where: { $0["uid"]?.string == uid }) ?? favdata[uid] else { return nil }
+        return Self.item(fromSnap: j)
+    }
+
+    static func item(fromSnap j: JSON) -> Item? {
+        guard let uid = j["uid"]?.string, let pid = j["pid"]?.string, let kind = Item.Kind(rawValue: j["kind"]?.string ?? "") else { return nil }
+        let id = j["id"]?.string ?? (uid.hasPrefix(pid + ":") ? String(uid.dropFirst(pid.count + 1)) : "")
+        var it = Item(uid: uid, pid: pid, id: id, kind: kind, name: j["name"]?.string ?? "")
+        it.logo = j["logo"]?.string ?? ""
+        it.group = j["group"]?.string ?? ""
+        it.year = j["year"]?.string ?? ""
+        it.rating = j["rating"]?.string ?? ""
+        it.seriesUid = j["seriesUid"]?.string ?? ""
+        it.seriesName = j["seriesName"]?.string ?? ""
+        it.seriesLogo = j["seriesLogo"]?.string ?? ""
+        it.season = Int(j["season"]?.number ?? 0)
+        it.num = Int(j["num"]?.number ?? 0)
+        return it
+    }
+
+    /// an episode's series: loaded, kept, or made from what the episode knows of it
+    func seriesOf(_ ep: Item) -> Item? {
+        guard !ep.seriesUid.isEmpty else { return nil }
+        if let s = item(ep.seriesUid) ?? snapItem(ep.seriesUid) { return s }
+        let id = ep.seriesUid.hasPrefix(ep.pid + ":") ? String(ep.seriesUid.dropFirst(ep.pid.count + 1)) : ""
+        var s = Item(uid: ep.seriesUid, pid: ep.pid, id: id, kind: .series, name: ep.seriesName)
+        s.logo = ep.seriesLogo
+        return s
+    }
+
     func isFav(_ uid: String) -> Bool { favs.contains(uid) }
 
     func toggleFav(_ it: Item) {

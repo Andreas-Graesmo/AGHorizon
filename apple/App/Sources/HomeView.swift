@@ -371,7 +371,7 @@ struct SnapCell: View {
     private func open() {
         if kind == "episode" {
             // an episode: play it from its series' episodes when they are known, else open the series
-            if let s = model.item(snap["seriesUid"]?.string ?? "") {
+            if let ep = AppModel.item(fromSnap: snap), let s = model.seriesOf(ep) {
                 Task {
                     if let p = model.playlist(s.pid), let d = try? await model.library.detail(s, p) {
                         let all = d.seasons.keys.sorted().flatMap { d.seasons[$0] ?? [] }

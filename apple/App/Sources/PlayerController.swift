@@ -322,7 +322,8 @@ struct PlayerSlot: View {
             })
             .onDisappear { frame = nil; report() }
             // on another tab the player goes small into the corner, as it does from a title's page
-            .onChange(of: active) { _ in report() }
+            // (the new value, as passed: the closure still sees the view as it was before the change)
+            .onChange(of: active) { now in player.setSlot(id, now ? frame : nil) }
     }
 
     private func report() { player.setSlot(id, active ? frame : nil) }
