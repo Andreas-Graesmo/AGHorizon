@@ -194,11 +194,11 @@ async function copyLink(item, btn) {
 }
 overlay.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) copyLink(state.current, b); });
 
-// Apple's player can't open Matroska (nor AVI): with no ffmpeg to convert, as on iPhone, the app's server repackages
-// such a film as HLS (/api/remux), with the same picture and sound, and the player plays that itself.
+// Apple's player can't open Matroska (nor AVI): with no ffmpeg to convert, the app's server repackages such a film as
+// HLS (/api/remux), with the same picture and sound, and the player plays that itself.
 const remuxOk = (() => {
   const ua = navigator.userAgent;
-  return IOS || (!TV && /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg\/|Android/.test(ua) && !!video.canPlayType('application/vnd.apple.mpegurl'));
+  return !TV && /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg\/|Android/.test(ua) && !!video.canPlayType('application/vnd.apple.mpegurl');
 })();
 function kindsFor(ch) {
   const url = ch.url;
@@ -725,8 +725,7 @@ function playChannel(ch) {
   if (!ch.catchup) pushRecent(ch);   // catch-up: the channel stays in the history, not each programme
   if (!isVod(ch) && !ch.catchup) loadShortEpg(ch);
   if (TV) tvPlay(ch, token);   // the TV's own player, full screen (tv.js)
-  else if (iosNativeFor(ch)) iosPlay(ch, token);   // the iPhone app's own player, for films (mobile.js)
-  else { iosStop(); audStart(ch, token); }   // startPlayback, after checking a marked live channel's languages when there's a wish
+  else audStart(ch, token);   // startPlayback, after checking a marked live channel's languages when there's a wish
   mirrorTitle(ch.name);
   uiPlayback();
   dlSyncWatching();
@@ -736,7 +735,6 @@ function playChannel(ch) {
 function stopPlayback() {
   playToken++;
   if (TV) tvStop();
-  iosStop();
   teardown();
   hideOverlay();
   subOff();
@@ -807,20 +805,8 @@ const onPipDoc = (type, fn, capture = false) => { pipHandlers.push([type, fn, ca
 
 // A frameless always-on-top pop-up (src-tauri/src/main.rs); the web view doesn't create document picture-in-picture windows.
 function togglePip() {
-  if (IOS) { iosPip(); return; }
   if (pipWin) pipWin.close(); else openPipWindow();
 }
-// The iOS app has no other windows: there iOS's own picture-in-picture takes the video (it plays on over other apps)
-function iosPip() {
-  if (!state.current) return;
-  if (document.pictureInPictureElement) { document.exitPictureInPicture().catch(() => {}); return; }
-  if (video.requestPictureInPicture && document.pictureInPictureEnabled !== false) {
-    video.requestPictureInPicture().catch((e) => toast('Picture-in-picture is not available: ' + e.message, 'err'));
-  } else if (video.webkitSupportsPresentationMode && video.webkitSupportsPresentationMode('picture-in-picture')) {
-    video.webkitSetPresentationMode(video.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture');
-  } else toast('Picture-in-picture is not available.', 'err');
-}
-
 async function openPipWindow() {
   if (!state.current) return;
   const w = window.open('about:blank', 'ag-horizon-pip');
