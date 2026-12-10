@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const esbuild = require('esbuild');
+const css = require('lightningcss');
 
 const ROOT = path.resolve(__dirname, '..');
 const out = path.resolve(process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : path.join(__dirname, 'build', 'www'));
@@ -28,7 +29,7 @@ fs.writeFileSync(path.join(out, 'config.xml'), fs.readFileSync(path.join(__dirna
 // The shell first: Samsung's API, what an older browser lacks, the page's server calls and the TV bridge, so tv.js
 // finds window.AGHorizonTV and turns into the TV app.
 const html = path.join(out, 'index.html');
-const shell = ['<script src="$WEBAPIS/webapis/webapis.js"></script>', '<link rel="stylesheet" href="tizen/tizen.css">',
+const shell = ['<script src="$WEBAPIS/webapis/webapis.js"></script>', '<link rel="stylesheet" href="tizen/tizen.css">', '<link rel="stylesheet" href="tizen/legacy.css">',
   '<script src="tizen/polyfills.js"></script>', '<script src="tizen/fflate.js"></script>', '<script src="tizen/tizen-epg.js"></script>',
   '<script src="tizen/tizen-api.js"></script>', '<script src="tizen/tizen-player.js"></script>', '<script src="tizen/tizen-shell.js"></script>'].join('\n');
 let page = fs.readFileSync(html, 'utf8');
@@ -49,4 +50,14 @@ for (const file of walk(out)) {
   fs.writeFileSync(file, code);
   n++;
 }
-console.log(`AG Horizon ${version} for Samsung TVs (Tizen ${tizenVersion}): ${n} scripts for ${TARGET}, in ${path.relative(process.cwd(), out) || '.'}`);
+// The style sheets for a 2021 TV's browser (Tizen 6.0: Chromium 76): inset, :is(), nesting and the like turned into
+// what it knows; aspect-ratio and a flex row's gap, which can't be, have their fallbacks in legacy.css
+let sheets = 0;
+for (const file of walk(out)) {
+  if (!file.endsWith('.css')) continue;
+  const r = css.transform({ filename: file, code: fs.readFileSync(file), targets: { chrome: 76 << 16 }, minify: false });
+  fs.writeFileSync(file, r.code);
+  sheets++;
+}
+
+console.log(`AG Horizon ${version} for Samsung TVs (Tizen ${tizenVersion}): ${n} scripts for ${TARGET}, ${sheets} style sheets for Chromium 76, in ${path.relative(process.cwd(), out) || '.'}`);
