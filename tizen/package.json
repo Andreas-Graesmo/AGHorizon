@@ -1,0 +1,12 @@
+{
+  "name": "ag-horizon-tizen",
+  "private": true,
+  "description": "AG Horizon for Samsung TVs (Tizen): the pages in public/, with the Samsung shell. See README.md.",
+  "scripts": {
+    "build": "node build.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2",
+    "fflate": "0.8.2"
+  }
+}

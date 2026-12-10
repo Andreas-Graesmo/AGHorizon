@@ -21,3 +21,6 @@ src-tauri/binaries/*
 src-tauri/tauri.e2e.json
 e2e-out/
 server-rs/target/
+
+# the Samsung TV app's built files (tizen/build.js)
+tizen/build/

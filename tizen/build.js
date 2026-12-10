@@ -1,0 +1,52 @@
+'use strict';
+/* Builds the Samsung TV app's files into build/www (README.md says how to sign and install them):
+     - public/ as it is, with the Samsung shell (src/) in front of the page's own scripts in index.html;
+     - every script turned into JavaScript a 2019 Samsung TV runs (Tizen 5.0's browser is Chromium 63);
+     - config.xml with the version from package.json, and the icon.
+   node build.js [--out dir] */
+const fs = require('fs');
+const path = require('path');
+const esbuild = require('esbuild');
+
+const ROOT = path.resolve(__dirname, '..');
+const out = path.resolve(process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : path.join(__dirname, 'build', 'www'));
+const TARGET = 'chrome63';
+
+// "3.4.0-beta.10" -> "3.4.0": Tizen takes numbers only
+const version = require(path.join(ROOT, 'package.json')).version;
+const tizenVersion = version.replace(/-.*$/, '');
+
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(out, { recursive: true });
+fs.cpSync(path.join(ROOT, 'public'), out, { recursive: true });
+fs.mkdirSync(path.join(out, 'tizen'), { recursive: true });
+for (const f of fs.readdirSync(path.join(__dirname, 'src'))) fs.copyFileSync(path.join(__dirname, 'src', f), path.join(out, 'tizen', f));
+fs.copyFileSync(path.join(__dirname, 'node_modules', 'fflate', 'umd', 'index.js'), path.join(out, 'tizen', 'fflate.js'));   // .xml.gz guides (tizen-epg.js)
+fs.copyFileSync(path.join(__dirname, 'icon.png'), path.join(out, 'icon.png'));
+fs.writeFileSync(path.join(out, 'config.xml'), fs.readFileSync(path.join(__dirname, 'config.xml'), 'utf8').replace(/version="0\.0\.0"/, `version="${tizenVersion}"`));
+
+// The shell first: Samsung's API, what an older browser lacks, the page's server calls and the TV bridge, so tv.js
+// finds window.AGHorizonTV and turns into the TV app.
+const html = path.join(out, 'index.html');
+const shell = ['<script src="$WEBAPIS/webapis/webapis.js"></script>', '<link rel="stylesheet" href="tizen/tizen.css">',
+  '<script src="tizen/polyfills.js"></script>', '<script src="tizen/fflate.js"></script>', '<script src="tizen/tizen-epg.js"></script>',
+  '<script src="tizen/tizen-api.js"></script>', '<script src="tizen/tizen-player.js"></script>', '<script src="tizen/tizen-shell.js"></script>'].join('\n');
+let page = fs.readFileSync(html, 'utf8');
+if (!page.includes('<script src="js/tv.js"></script>')) throw new Error('index.html: js/tv.js not found');
+page = page.replace('<script src="js/tv.js"></script>', `${shell}\n<script src="js/tv.js"></script>`);
+fs.writeFileSync(html, page);
+
+// \p{L} and \p{N} in a regular expression came with Chromium 64: the letters and digits of the scripts a guide or
+// a playlist is likely to be in, instead (also where the pages match channel names with the guide's: the same here)
+const LETTERS = '0-9A-Za-z\\u00AA\\u00B2\\u00B3\\u00B5\\u00B9\\u00BA\\u00BC-\\u00BE\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u024F\\u0370-\\u03FF\\u0400-\\u052F\\u0590-\\u06FF\\u0900-\\u0DFF\\u0E00-\\u0E7F\\u1E00-\\u1FFF\\u3040-\\u30FF\\u3400-\\u9FFF\\uAC00-\\uD7AF';
+let n = 0;
+const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(path.join(dir, d.name)) : [path.join(dir, d.name)]));
+for (const file of walk(out)) {
+  if (!file.endsWith('.js') || /[\\/](vendor|tizen[\\/]fflate)/.test(file) || /\.min\.js$/.test(file)) continue;
+  let code = fs.readFileSync(file, 'utf8').replace(/\\p\{L\}\\p\{N\}/g, LETTERS);
+  if (/\\p\{/.test(code)) throw new Error(`${path.relative(out, file)}: a \\p{…} this build doesn't know how to replace`);
+  code = esbuild.transformSync(code, { loader: 'js', target: TARGET, charset: 'utf8', legalComments: 'inline' }).code;
+  fs.writeFileSync(file, code);
+  n++;
+}
+console.log(`AG Horizon ${version} for Samsung TVs (Tizen ${tizenVersion}): ${n} scripts for ${TARGET}, in ${path.relative(process.cwd(), out) || '.'}`);
