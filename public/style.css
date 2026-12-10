@@ -1261,10 +1261,6 @@ dialog.prof-pick::backdrop { background: rgba(4, 6, 12, .78); backdrop-filter: b
 /* ───────────────────────────── phones: a tab bar at the bottom (ui.js: More) ───────────────────────────── */
 .nav-more { display: none; }
 .more-sheet[hidden] { display: none; }
-/* the iOS app (mobile.js): no keyboard shortcuts, Multi view, other windows or downloads (picture-in-picture is iOS's own) */
-html.ios #btnKeys, html.ios #btnPalette, html.ios #nav [data-route="multiview"], html.ios #nav [data-route="downloads"],
-html.ios [data-multi], html.ios .multi-btn, html.ios #pMulti, html.ios [data-dl], html.ios .ep-dl, html.ios [data-act="dl-season"], html.ios #pMirror,
-html.ios #btnBrand { display: none !important; }
 /* The app fills the screen (viewport-fit=cover); what is under the clock, the Dynamic Island or the home indicator is
    the safe area's to leave free. On a computer all of it is 0. */
 html { background: var(--nav); }

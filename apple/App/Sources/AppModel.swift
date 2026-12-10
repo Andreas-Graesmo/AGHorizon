@@ -446,7 +446,7 @@ final class AppModel: ObservableObject {
         return Progress(t: t, d: p["d"]?.number ?? 0, watched: (p["w"]?.number ?? 0) != 0)
     }
 
-    /// where to start: where you stopped, unless that was the very start or the end (mobile.js iosPlay)
+    /// where to start: where you stopped, unless that was the very start or the end
     func startAt(_ it: Item) -> Double {
         guard it.isVod, let p = progress(it.uid), !p.watched, p.t > 10, p.d == 0 || p.d - p.t > 20 else { return 0 }
         return p.t

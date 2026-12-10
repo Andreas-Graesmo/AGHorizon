@@ -275,8 +275,7 @@ $('#btnSearch').addEventListener('click', () => { go('search'); $('#topInput').f
   const nav = $('#nav'), more = $('#nav .nav-more');
   if (!more) return;
   const tabs = new Set(['dashboard', 'live', 'series', 'movie']);
-  const iosOnly = new Set(['multiview', 'downloads']);   // no other windows and no downloads in the iOS app (mobile.js)
-  const items = () => $$('#nav .nav-item').filter((b) => b !== more && !b.hidden && !tabs.has(b.dataset.route || b.dataset.mode) && !(IOS && iosOnly.has(b.dataset.route)));
+  const items = () => $$('#nav .nav-item').filter((b) => b !== more && !b.hidden && !tabs.has(b.dataset.route || b.dataset.mode));
   const sheet = document.createElement('div');
   sheet.className = 'more-sheet';
   sheet.hidden = true;
@@ -418,7 +417,6 @@ function layoutPlayer() {
     Object.assign(el.style, { left: innerWidth - w - 18 + 'px', top: innerHeight - h - 18 + 'px', width: w + 'px', height: h + 'px' });
   }
   setMini(!docked, Math.round(innerHeight - el.getBoundingClientRect().top));
-  if (IOS) iosPlace();   // the iPhone app's own player follows the box (mobile.js)
 }
 let layoutFrame = 0;
 const schedLayout = () => { cancelAnimationFrame(layoutFrame); layoutFrame = requestAnimationFrame(layoutPlayer); };
@@ -532,7 +530,7 @@ function cardMenuItems(it, host) {
   const items = [];
   if (kind === 'live') {
     items.push({ label: 'Watch', icon: 'i-play', run: () => openItem(it) });
-    if (!TV && !IOS) items.push({ label: 'Add to Multi view', icon: 'i-multi', run: () => mvAdd(it) });
+    if (!TV) items.push({ label: 'Add to Multi view', icon: 'i-multi', run: () => mvAdd(it) });
   } else if (kind === 'movie' || kind === 'episode') {
     const p = progressOf(it.uid);
     items.push({ label: p && !p.w && p.t > 10 ? 'Resume' : 'Play', icon: 'i-play', run: () => playItem(it) });
@@ -1595,7 +1593,6 @@ function renderSettings() {
         <select data-set="compat">${[['auto', 'Automatic (recommended)'], ['always', 'Always convert'], ['off', 'Off']].map(([v, l]) => `<option value="${v}"${compat === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="set-row"><div><b>Keep HEVC video when converting</b><p class="muted">Only the sound is converted and your graphics card plays the HEVC picture. Much faster, so 4K plays without buffering. Switch off to convert the picture to H.264 as well, if HEVC video shows no picture or stutters.</p></div><label class="switch"><input type="checkbox" data-set="keepHevc"${keepHevc ? ' checked' : ''}><span></span></label></div>`}
       <div class="set-row"><div><b>Play next episode automatically</b></div><label class="switch"><input type="checkbox" data-set="autonext"${autonext ? ' checked' : ''}><span></span></label></div>
-      ${iosBridge() ? `<div class="set-row"><div><b>Play in the app’s own player</b><p class="muted">VLC’s player, for films, series and live TV, with Picture in Picture. It plays mkv files, DTS and Dolby sound, 4K and HDR as they are, with the subtitles inside the file. Switch off to use the phone’s own player.</p></div><label class="switch"><input type="checkbox" data-set="iosVlc"${LS.get('tuner.iosVlc', true) ? ' checked' : ''}><span></span></label></div>` : ''}
       ${TV ? '' : `<div class="set-row"><div><b>Share one connection in Multi view (experimental)</b><p class="muted">Pictures from the same Xtream playlist take turns on one provider connection instead of using one each, and play about 20 seconds behind. It needs a provider that sends a burst of video on every new connection. Switch it off if pictures freeze or skip.</p></div><label class="switch"><input type="checkbox" data-set="mvShare"${LS.get('tuner.mvShare', false) ? ' checked' : ''}><span></span></label></div>
       <div class="set-row"><div><b>Mirror picture: sound plays on</b><p class="muted">Only when you mirror the picture to another monitor or TV (the two-screens button on the player). ${mirrorViaCanvas ? 'On this system the mirror shows the picture only; the sound plays in this window.' : 'Use “Mirror window” when the TV or projector has the speakers; this window is then muted.'}</p></div>${mirrorViaCanvas ? '<span class="muted">This window</span>' : seg('mirrorSound', LS.get('tuner.mirrorSound', 'main'), [['main', 'This window'], ['mirror', 'Mirror window'], ['both', 'Both']])}</div>`}
     </section>`)}
@@ -1686,7 +1683,6 @@ $('#v-settings').addEventListener('change', (e) => {
   const t = e.target;
   if (t.dataset.set === 'compat') LS.set('tuner.compat', t.value);
   else if (t.dataset.set === 'autonext') LS.set('tuner.autonext', t.checked);
-  else if (t.dataset.set === 'iosVlc') LS.set('tuner.iosVlc', t.checked);
   else if (t.dataset.set === 'keepHevc') LS.set('tuner.keepHevc', t.checked);
   else if (t.dataset.set === 'mvShare') LS.set('tuner.mvShare', t.checked);
   else if (t.dataset.set === 'autoUpdate') LS.set('tuner.autoUpdate', t.checked);
@@ -1747,7 +1743,7 @@ function paletteCommands() {
     ['Go to Favorites', 'i-heart', () => go('favorites')],
     ['Go to Recently viewed', 'i-history', () => go('recent')],
     ['Search all playlists', 'i-search', () => { go('search'); setTimeout(() => $('#topInput').focus(), 30); }],
-    ...(IOS ? [] : [['Multi view', 'i-multi', () => go('multiview')]]),
+    ['Multi view', 'i-multi', () => go('multiview')],
     ['Open Settings', 'i-gear', () => go('settings')],
     ['Add a playlist', 'i-plus', () => openPlaylistDialog()],
     ['Switch light / dark theme', 'i-sun', () => $('#btnTheme').click()],

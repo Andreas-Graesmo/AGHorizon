@@ -1046,7 +1046,6 @@ function uiEpgUpdated() {
   epgTimer = setTimeout(() => {
     mvRefreshNames();
     if (TV) tvBanner();
-    if (IOS) iosTitles();   // the iPhone app's own player (mobile.js)
     if (ui.route === 'football' && document.activeElement !== $('#fbInput')) renderFootball();
     if (ui.route === 'dashboard') fbDashRefresh();   // the guide may have a match on now
     if (ui.route !== 'ws' || ws.mode !== 'live') return;
