@@ -70,6 +70,27 @@ final class FootballTests: XCTestCase {
         XCTAssertEqual(Football.search(Football.text("arsenal chelsea"), ix, now: now, all: true).later.count, 1)
     }
 
+    func testScheduleChannels() {
+        let now = 1_795_878_000_000.0, h = 3_600_000.0
+        func ch(_ n: String) -> Item { Item(uid: "p:\(n)", pid: "p", id: n, name: n) }
+        let chs = [ch("Sky Sports Main Event"), ch("Movistar LaLiga"), ch("V Film Family")]
+        let guide: [String: [Programme]] = [
+            "Sky Sports Main Event": [Programme(start: now - h, end: now + h, title: "Premier League: Man Utd v Liverpool")],
+            "Movistar LaLiga": [Programme(start: now + 2 * h, end: now + 4 * h, title: "LaLiga: Real Sociedad v Celta Vigo")],
+            "V Film Family": [Programme(start: now - h, end: now + h, title: "Trolls - sv.tal (2016)")],
+        ]
+        var ix = Football.Index()
+        for c in chs { ix.add(c, guide[c.name], now: now) }
+        func fx(_ a: String, _ b: String, _ at: Double) -> Football.Fixture { Football.Fixture(home: a, away: b, league: "", at: at, score: "") }
+        let evs = [fx("Manchester United", "Liverpool", now - h), fx("Real Sociedad", "Celta Vigo", now + 2 * h),
+                   fx("Brentford", "Fulham", now), fx("Arsenal", "Chelsea", now + 5 * 24 * h)]
+        let found = Football.scheduleChannels(evs, ix, now: now)
+        XCTAssertEqual(found[0]?.map(\.name), ["Sky Sports Main Event"])
+        XCTAssertEqual(found[1]?.map(\.name), ["Movistar LaLiga"])
+        XCTAssertNil(found[2])
+        XCTAssertNil(found[3])   // past what the guide reaches
+    }
+
     func testReplays() {
         let h = 3_600_000.0, t0 = 1_795_867_200_000.0
         func row(_ start: Double, _ mins: Double, _ title: String, _ desc: String = "") -> Football.Row {
