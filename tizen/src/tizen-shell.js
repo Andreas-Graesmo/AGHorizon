@@ -115,6 +115,16 @@
   };
   // the page itself stays where it is: only its parts scroll
   window.addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); });
+  // for now: whether style="…" in the page is applied (Tizen's default security policy dropped it: config.xml), and
+  // whether Samsung's webapis.js (AVPlay) loaded under the app's own policy
+  setTimeout(() => {
+    const t = document.createElement('div');
+    t.innerHTML = '<i style="position:absolute;width:7px"></i>';
+    document.body.appendChild(t);
+    const ok = getComputedStyle(t.firstChild).width === '7px';
+    t.remove();
+    showError(`Styles in the page: ${ok ? 'applied' : 'blocked'} · Samsung webapis: ${window.webapis ? 'loaded' : 'missing'}${window.webapis && webapis.avplay ? ' (AVPlay)' : ''}`);
+  }, 2500);
   setTimeout(() => layoutNote('2 s'), 2000);
   setTimeout(() => layoutNote('10 s'), 10000);
   window.addEventListener('resize', () => { layoutNote('resized'); applyWidth(); });

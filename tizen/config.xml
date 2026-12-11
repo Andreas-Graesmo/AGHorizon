@@ -11,6 +11,10 @@
     <!-- the playlists, guides and streams are on servers of the person's choosing -->
     <access origin="*" subdomains="true"/>
     <tizen:allow-navigation>*</tizen:allow-navigation>
+    <!-- Tizen's default policy allows style sheets from the app's own files only: every style="…" in the page was
+         dropped (the dashboard's picture, the icon sprite's position, …). Styles in the page are allowed; scripts stay
+         the app's own (the page has none inline). Pictures, video and requests go to the servers the person chose. -->
+    <tizen:content-security-policy>default-src 'self' file: data: blob: *; script-src 'self' file:; style-src 'self' 'unsafe-inline'; img-src * file: data: blob:; media-src * file: data: blob:; connect-src * file: data: blob:; font-src 'self' file: data:; worker-src 'self' file: blob:; object-src *</tizen:content-security-policy>
     <tizen:privilege name="http://tizen.org/privilege/internet"/>
     <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
     <tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>
