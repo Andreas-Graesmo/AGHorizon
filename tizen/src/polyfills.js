@@ -22,6 +22,10 @@
   def(Promise, 'allSettled', (ps) => Promise.all([...ps].map((p) => Promise.resolve(p).then((value) => ({ status: 'fulfilled', value }), (reason) => ({ status: 'rejected', reason })))));
   if (!window.queueMicrotask) window.queueMicrotask = (fn) => Promise.resolve().then(fn);
   if (!window.structuredClone) window.structuredClone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  // AbortSignal.timeout (Chromium 103): sync's requests time out with it (without it sync said it couldn't reach the service)
+  if (window.AbortSignal && !AbortSignal.timeout) {
+    AbortSignal.timeout = (ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
+  }
   // Intl.DisplayNames (Chromium 81): the languages' names in English, as the pages show them for sound and subtitles
   if (!window.Intl.DisplayNames) {
     const NAMES = { en: 'English', no: 'Norwegian', nb: 'Norwegian Bokmål', nn: 'Norwegian Nynorsk', sv: 'Swedish', da: 'Danish', fi: 'Finnish', is: 'Icelandic',
@@ -42,6 +46,13 @@
       disconnect() { this.els.clear(); window.removeEventListener('resize', this.tick); clearInterval(this.timer); }
     };
   }
+  // checkVisibility (Chromium 105): drawn at all – not display: none, here or above
+  def(Element.prototype, 'checkVisibility', function checkVisibility(o = {}) {
+    if (!this.getClientRects().length) return false;
+    return !(o.checkVisibilityCSS || o.visibilityProperty) || getComputedStyle(this).visibility === 'visible';
+  });
+  // replaceChildren (Chromium 86)
+  def(Element.prototype, 'replaceChildren', function replaceChildren(...nodes) { while (this.firstChild) this.removeChild(this.firstChild); this.append(...nodes); });
   // Element.prototype.replaceWith / toggleAttribute / closest are older than 63; CSS.escape too.
   def(Element.prototype, 'toggleAttribute', function toggleAttribute(name, force) {
     const on = force === undefined ? !this.hasAttribute(name) : !!force;
