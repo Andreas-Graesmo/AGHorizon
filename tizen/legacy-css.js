@@ -3,6 +3,7 @@
    lightningcss (build.js) has already lowered what it knows how to; these are the rest:
      - :focus-visible (Chromium 86): :focus. On a TV every focus is the remote's.
      - dvh, svh, lvh (Chromium 108): vh.
+     - a <button> as a grid (its icon centred with place-items): a centred flexbox, which this browser lays out.
      - clamp(), min(), max() (Chromium 79): worked out for the TV's page (1120 × 630, Settings › Size › Normal), or,
        where they hold a percentage or a variable, the value that suits a TV.
      - a flex row's gap (Chromium 84): margins between its items, put first in the sheet so the page's own margins
@@ -95,8 +96,8 @@ function gapFallbacks(sheet) {
     if (wrap) rule = `${list(' > *')} { margin-right: ${colGap}; margin-bottom: ${rowGap}; }`;
     else if (column) rule = `${list(' > * + *')} { margin-top: ${rowGap}; }`;
     // a row: between its items; and after an icon that is followed by plain text (a button's icon and its words,
-    // where the words are no element of their own)
-    else rule = `${list(' > * + *')} { margin-left: ${colGap}; }\n${list(' > .ic:only-child')} { margin-right: ${colGap}; }`;
+    // where the words are no element of their own: tizen-shell.js marks such an icon .tz-ict)
+    else rule = `${list(' > * + *')} { margin-left: ${colGap}; }\n${list(' > .ic.tz-ict')} { margin-right: ${colGap}; }`;   // tz-ict: tizen-shell.js
     out.push(r.media ? `${r.media} {\n${rule}\n}` : rule);
   }
   return out;
@@ -169,11 +170,22 @@ function focusRings(sheet) {
   return out.join('\n');
 }
 
+// A button laid out as a grid (display: grid; place-items: center, to put its icon in the middle): this browser lays
+// a <button> out as a flexbox whatever it is told, so the icon sat at its start. As a flexbox, centred, it is the same.
+function gridButtons(sheet) {
+  return sheet.replace(/([^{}]+)\{([^{}]*)\}/g, (all, sel, body) => {
+    if (!/\b(button|[\w-]*btn|nav-item|pc-big|c-remove|fav)\b/.test(sel) || !/place-items\s*:\s*center/.test(body)) return all;
+    const b = body.replace(/(^|;)(\s*)display\s*:\s*(inline-)?grid/, (m, a, sp, inl) => `${a}${sp}display: ${inl ? 'inline-' : ''}flex; justify-content: center; align-items: center`);
+    return b === body ? all : `${sel}{${b}}`;
+  });
+}
+
 module.exports = function legacyCss(sheet) {
   sheet = sheet.replace(/:focus-visible/g, ':focus');
   // dvh, svh, lvh (Chromium 108): vh, which on a TV is the same (a dialog's max-height in dvh alone was dropped)
   sheet = sheet.replace(/(\d)[dsl]vh\b/g, '$1vh');
   sheet = colorMixes(sheet);
+  sheet = gridButtons(sheet);
   sheet = mathFns(sheet);
   sheet = `${sheet}\n${focusRings(sheet)}\n`;
   const gaps = gapFallbacks(sheet);
