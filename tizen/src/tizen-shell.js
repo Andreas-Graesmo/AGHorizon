@@ -41,6 +41,29 @@
   };
   window.tzShowError = showError;
   window.addEventListener('error', (e) => showError(`${e.message} (${String(e.filename || '').split('/').pop()}:${e.lineno})`));
+  // The dashboard's big picture is a CSS background (style="background-image: url(…)"), the one picture in the app
+  // that isn't an <img referrerpolicy="no-referrer">: on the TV it didn't show. It is drawn as such an <img> here.
+  const asImg = (el) => {
+    const m = /url\((['"]?)(.*?)\1\)/.exec(el.style.backgroundImage || '');
+    if (!m || el.querySelector(':scope > img.tz-bg')) return;
+    const img = document.createElement('img');
+    img.className = 'tz-bg';
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    img.style.objectPosition = getComputedStyle(el).backgroundPosition || '50% 50%';
+    img.onerror = () => showError(`A picture didn’t load: ${m[2]}`);
+    img.src = m[2];
+    el.style.backgroundImage = 'none';
+    el.appendChild(img);
+  };
+  new MutationObserver((list) => {
+    for (const r of list) for (const n of r.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      if (n.matches('.hero-img, .hero-poster')) asImg(n);
+      n.querySelectorAll('.hero-img, .hero-poster').forEach(asImg);
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  document.querySelectorAll('.hero-img, .hero-poster').forEach(asImg);
   // sync encrypts with the browser's crypto.subtle: say so if this TV's browser hasn't got it
   if (!(window.crypto && crypto.subtle)) setTimeout(() => showError('This TV’s browser has no crypto.subtle: sync can’t work here'), 3000);
   window.addEventListener('unhandledrejection', (e) => showError(`Promise: ${(e.reason && e.reason.message) || e.reason}`));
