@@ -3,6 +3,7 @@
    lightningcss (build.js) has already lowered what it knows how to; these are the rest:
      - :focus-visible (Chromium 86): :focus. On a TV every focus is the remote's.
      - dvh, svh, lvh (Chromium 108): vh.
+     - :has() (Chromium 105): a field's focus as :focus-within, the rest left out of their rules.
      - a <button> as a grid (its icon centred with place-items): a centred flexbox, which this browser lays out.
      - clamp(), min(), max() (Chromium 79): worked out for the TV's page (1120 × 630, Settings › Size › Normal), or,
        where they hold a percentage or a variable, the value that suits a TV.
@@ -180,12 +181,24 @@ function gridButtons(sheet) {
   });
 }
 
+// :has() (Chromium 105): a field's box that shows its focus becomes :focus-within; the rest are left out of their
+// selector lists (one :has() there made the browser drop the whole rule, the others in the list with it)
+function hasSelectors(sheet) {
+  sheet = sheet.replace(/:has\(\s*input:focus\s*\)/g, ':focus-within').replace(/span:has\(\s*>\s*kbd\s*\)/g, 'span:not(.grow)');
+  return sheet.replace(/([^{}]+)\{([^{}]*)\}/g, (all, sel, body) => {
+    if (!/:has\(/.test(sel) || /^\s*@/.test(sel)) return all;
+    const lead = /^\s*/.exec(sel)[0], keep = selectors(sel).filter((x) => !/:has\(/.test(x));
+    return keep.length ? `${lead}${keep.join(', ')} {${body}}` : '';
+  });
+}
+
 module.exports = function legacyCss(sheet) {
   sheet = sheet.replace(/:focus-visible/g, ':focus');
   // dvh, svh, lvh (Chromium 108): vh, which on a TV is the same (a dialog's max-height in dvh alone was dropped)
   sheet = sheet.replace(/(\d)[dsl]vh\b/g, '$1vh');
   sheet = colorMixes(sheet);
   sheet = gridButtons(sheet);
+  sheet = hasSelectors(sheet);
   sheet = mathFns(sheet);
   sheet = `${sheet}\n${focusRings(sheet)}\n`;
   const gaps = gapFallbacks(sheet);
