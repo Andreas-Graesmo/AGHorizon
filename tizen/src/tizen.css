@@ -55,7 +55,7 @@ html.tz-playing body > *:not(#tzPlayer):not(#toasts) { visibility: hidden !impor
 .tzp-prog, .tzp-seek { clear: both; }
 
 /* the menu of sound or subtitle tracks, as the app's menus */
-.tzp-pick { position: absolute; left: 46px; bottom: 116px; min-width: 320px; max-height: 60vh; overflow: auto; padding: 6px; border-radius: 12px;
+.tzp-pick { position: absolute; left: 46px; bottom: 132px; min-width: 320px; max-width: 560px; max-height: calc(100vh - 250px); overflow: auto; padding: 6px; border-radius: 12px;
   background: #171d2d; border: 1px solid #222a40; box-shadow: 0 12px 40px rgba(0, 0, 0, .6); }
 .tzp-pick[hidden] { display: none; }
 .tzp-pick-t { padding: 8px 14px; color: #8791a8; font-size: 14px; text-transform: uppercase; letter-spacing: .06em; }
