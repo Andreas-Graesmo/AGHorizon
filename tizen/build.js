@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const esbuild = require('esbuild');
 const css = require('lightningcss');
+const legacyCss = require('./legacy-css.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const out = path.resolve(process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : path.join(__dirname, 'build', 'www'));
@@ -30,7 +31,7 @@ fs.writeFileSync(path.join(out, 'config.xml'), fs.readFileSync(path.join(__dirna
 // finds window.AGHorizonTV and turns into the TV app.
 const html = path.join(out, 'index.html');
 const shell = ['<script src="$WEBAPIS/webapis/webapis.js"></script>', '<link rel="stylesheet" href="tizen/tizen.css">', '<link rel="stylesheet" href="tizen/legacy.css">',
-  '<script src="tizen/polyfills.js"></script>', '<script src="tizen/fflate.js"></script>', '<script src="tizen/tizen-epg.js"></script>',
+  '<script src="tizen/polyfills.js"></script>', '<script src="tizen/fflate.js"></script>', '<script src="tizen/tizen-epg-core.js"></script>', '<script src="tizen/tizen-epg.js"></script>',
   '<script src="tizen/tizen-api.js"></script>', '<script src="tizen/tizen-player.js"></script>', '<script src="tizen/tizen-shell.js"></script>'].join('\n');
 let page = fs.readFileSync(html, 'utf8');
 // The logo's tile: a colour of the theme (var()) inside an SVG symbol, which Chromium 76 doesn't resolve there (the
@@ -56,12 +57,13 @@ for (const file of walk(out)) {
   n++;
 }
 // The style sheets for a 2021 TV's browser (Tizen 6.0: Chromium 76): inset, :is(), nesting and the like turned into
-// what it knows; aspect-ratio and a flex row's gap, which can't be, have their fallbacks in legacy.css
+// what it knows; then legacy-css.js (:focus-visible, clamp/min/max, a flex row's gap); aspect-ratio's fallbacks are in
+// src/legacy.css
 let sheets = 0;
 for (const file of walk(out)) {
   if (!file.endsWith('.css')) continue;
   const r = css.transform({ filename: file, code: fs.readFileSync(file), targets: { chrome: 76 << 16 }, minify: false });
-  fs.writeFileSync(file, r.code);
+  fs.writeFileSync(file, legacyCss(r.code.toString()));   // and what lightningcss can't: legacy-css.js
   sheets++;
 }
 

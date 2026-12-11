@@ -45,6 +45,17 @@
     window.CompressionStream = function CompressionStream(format) { return stream((b) => window.fflate[zip[format][0]](b)); };
     window.DecompressionStream = function DecompressionStream(format) { return stream((b) => window.fflate[zip[format][1]](b)); };
   }
+  // :focus-visible in a selector (Chromium 86) throws: matches(), closest() and the querySelectors read it as :focus.
+  // On a TV every focus comes from the remote.
+  if ((() => { try { document.querySelector(':focus-visible'); return false; } catch { return true; } })()) {
+    const fix = (sel) => (typeof sel === 'string' ? sel.replace(/:focus-visible/g, ':focus') : sel);
+    for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
+      for (const name of ['matches', 'closest', 'querySelector', 'querySelectorAll']) {
+        const orig = proto[name];
+        if (orig) proto[name] = function (sel) { return orig.call(this, fix(sel)); };
+      }
+    }
+  }
   // Intl.DisplayNames (Chromium 81): the languages' names in English, as the pages show them for sound and subtitles
   if (!window.Intl.DisplayNames) {
     const NAMES = { en: 'English', no: 'Norwegian', nb: 'Norwegian Bokmål', nn: 'Norwegian Nynorsk', sv: 'Swedish', da: 'Danish', fi: 'Finnish', is: 'Icelandic',
