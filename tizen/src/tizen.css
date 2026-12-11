@@ -18,8 +18,8 @@ dialog[open]:not(.palette):not(.switch-dlg) { top: 50%; bottom: auto; left: 0; r
 /* the dashboard's picture as an <img> (tizen-shell.js) */
 .hero-img > img.tz-bg, .hero-poster > img.tz-bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .hero-poster { overflow: hidden; }
-/* On the TV the app began 21 px down (a line's height of something before it in the page), and Settings was cut off at
-   the bottom: the app is held to the window */
+/* the app held to the window, whatever comes before it in the page (with style="…" dropped, the icon sprite became a
+   line of its own and pushed the app 21 px down) */
 #app { position: fixed; top: 0; left: 0; right: 0; bottom: 0; height: auto !important; }
 
 /* The looks of the Android TV player (and the desktop one): plain white icons that turn the accent colour with the

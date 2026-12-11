@@ -40,7 +40,6 @@
     }
     box.textContent = errors.join('\n');
   };
-  window.tzShowError = showError;
   window.addEventListener('error', (e) => showError(`${e.message} (${String(e.filename || '').split('/').pop()}:${e.lineno})`));
   // An icon followed by words in the same element (a button's icon and its label): marked .tz-ict, so that
   // legacy-css.js's stand-in for a row's gap spaces them, and not an icon alone in its button
@@ -60,7 +59,7 @@
   document.addEventListener('DOMContentLoaded', () => markIn(document.body));
 
   // The dashboard's big picture is a CSS background (style="background-image: url(…)"), the one picture in the app
-  // that isn't an <img referrerpolicy="no-referrer">: on the TV it didn't show. It is drawn as such an <img> here.
+  // that isn't an <img referrerpolicy="no-referrer">: drawn as such an <img> here, as the others are.
   const asImg = (el) => {
     const m = /url\((['"]?)(.*?)\1\)/.exec(el.style.backgroundImage || '');
     if (!m || el.querySelector(':scope > img.tz-bg')) return;
@@ -70,21 +69,6 @@
     img.referrerPolicy = 'no-referrer';
     img.style.objectPosition = getComputedStyle(el).backgroundPosition || '50% 50%';
     img.onerror = () => showError(`A picture didn’t load: ${m[2]}`);
-    // for now: what became of the first one (the TV showed the hero without its picture)
-    if (!asImg.told) {
-      asImg.told = true;
-      img.onload = () => setTimeout(() => {
-        const R = (x) => { const b = x.getBoundingClientRect(); return `${Math.round(b.width)}×${Math.round(b.height)} at ${Math.round(b.left)},${Math.round(b.top)}`; };
-        // the hero is drawn again now and then: the one on the screen now
-        const el = document.querySelector('.hero-img'), img = el && el.querySelector('img.tz-bg');
-        if (!el || !img) { showError(`Hero picture: none on the screen (${el ? 'no <img> in it' : 'no hero'})`); return; }
-        const cs = getComputedStyle(el), hero = el.parentElement, hb = hero.getBoundingClientRect();
-        const top = document.elementFromPoint(Math.round(hb.right - 60), Math.round(hb.top + 60));
-        showError(`Hero picture ${img.naturalWidth}×${img.naturalHeight} ${img.complete ? 'loaded' : 'loading'}: img ${R(img)} · box ${R(el)} ${cs.display} ${cs.position} op ${cs.opacity} vis ${cs.visibility} z ${cs.zIndex}`
-          + ` · hero ${R(hero)} · on top: ${top ? `${top.tagName.toLowerCase()}.${String(top.className && top.className.baseVal != null ? top.className.baseVal : top.className).replace(/ /g, '.')}` : '–'}`
-          + ` · veil: ${getComputedStyle(hero, '::after').backgroundImage.slice(0, 90)}`);
-      }, 1500);
-    }
     img.src = m[2];
     el.style.backgroundImage = 'none';
     el.appendChild(img);
@@ -97,37 +81,9 @@
     }
   }).observe(document.documentElement, { childList: true, subtree: true });
   document.querySelectorAll('.hero-img, .hero-poster').forEach(asImg);
-  // For now: the page's size and where it lies, on the screen (a band above the top bar pushed the page down on the
-  // TV, and Settings below the screen; it doesn't happen elsewhere)
-  const layoutNote = (when) => {
-    const r = (sel) => { const el = document.querySelector(sel); if (!el) return '–'; const b = el.getBoundingClientRect(); return `${Math.round(b.top)}–${Math.round(b.bottom)}`; };
-    const vv = window.visualViewport;
-    showError(`Layout ${when}: window ${innerWidth}×${innerHeight} · html ${document.documentElement.clientWidth}×${document.documentElement.clientHeight} · screen ${screen.width}×${screen.height} (${screen.availWidth}×${screen.availHeight}) · dpr ${Math.round(devicePixelRatio * 100) / 100}`
-      + `${vv ? ` · view ${Math.round(vv.width)}×${Math.round(vv.height)} at ${Math.round(vv.offsetTop)} ×${Math.round(vv.scale * 100) / 100}` : ''} · scroll ${scrollY}/${document.documentElement.scrollTop}/${document.body.scrollTop}`
-      + ` · app ${r('#app')} · top bar ${r('#topbar')} · rail ${r('#nav')}`
-      // what lies before the app in the page, and its height (something there pushed the app 21 px down)
-      + ` · before it: ${[...document.body.childNodes].slice(0, [...document.body.childNodes].indexOf(document.getElementById('app'))).map((n) => {
-        if (n.nodeType === 3) return n.nodeValue.trim() ? `text "${n.nodeValue.trim().slice(0, 20)}"` : '';
-        if (n.nodeType !== 1) return '';
-        const b = n.getBoundingClientRect();
-        return `${n.tagName.toLowerCase()}${n.id ? `#${n.id}` : ''} ${Math.round(b.width)}×${Math.round(b.height)} ${getComputedStyle(n).display}`;
-      }).filter(Boolean).join(', ') || 'nothing'}`);
-  };
   // the page itself stays where it is: only its parts scroll
   window.addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); });
-  // for now: whether style="…" in the page is applied (Tizen's default security policy dropped it: config.xml), and
-  // whether Samsung's webapis.js (AVPlay) loaded under the app's own policy
-  setTimeout(() => {
-    const t = document.createElement('div');
-    t.innerHTML = '<i style="position:absolute;width:7px"></i>';
-    document.body.appendChild(t);
-    const ok = getComputedStyle(t.firstChild).width === '7px';
-    t.remove();
-    showError(`Styles in the page: ${ok ? 'applied' : 'blocked'} · Samsung webapis: ${window.webapis ? 'loaded' : 'missing'}${window.webapis && webapis.avplay ? ' (AVPlay)' : ''}`);
-  }, 2500);
-  setTimeout(() => layoutNote('2 s'), 2000);
-  setTimeout(() => layoutNote('10 s'), 10000);
-  window.addEventListener('resize', () => { layoutNote('resized'); applyWidth(); });
+  window.addEventListener('resize', applyWidth);
   // sync encrypts with the browser's crypto.subtle: say so if this TV's browser hasn't got it
   if (!(window.crypto && crypto.subtle)) setTimeout(() => showError('This TV’s browser has no crypto.subtle: sync can’t work here'), 3000);
   window.addEventListener('unhandledrejection', (e) => showError(`Promise: ${(e.reason && e.reason.message) || e.reason}`));
