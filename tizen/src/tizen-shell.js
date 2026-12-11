@@ -24,18 +24,19 @@
   };
   applyWidth();
 
-  // Errors on the screen for the first minute: there is no console to look at on a TV
-  const errors = [];
+  // Errors on the screen for the first minute and a half: there is no console to look at on a TV. Timed from here, not
+  // from the page's start (performance.now): the TV may start the app in the background long before it is opened.
+  const errors = [], t0 = Date.now();
   const showError = (text) => {
-    if (performance.now() > 60e3 || errors.length > 6) return;
-    errors.push(String(text).slice(0, 200));
+    if (Date.now() - t0 > 90e3 || errors.length > 8) return;
+    errors.push(String(text).slice(0, 600));
     let box = document.getElementById('tzErrors');
     if (!box) {
       box = document.createElement('pre');
       box.id = 'tzErrors';
       box.style.cssText = 'position:fixed;right:8px;top:8px;z-index:99999;max-width:70%;margin:0;padding:8px 10px;background:rgba(160,20,30,.92);color:#fff;font:12px/1.35 monospace;white-space:pre-wrap;border-radius:6px;pointer-events:none';
       (document.body || document.documentElement).appendChild(box);
-      setTimeout(() => box.remove(), 60e3);
+      setTimeout(() => box.remove(), 90e3);
     }
     box.textContent = errors.join('\n');
   };
@@ -69,6 +70,21 @@
     img.referrerPolicy = 'no-referrer';
     img.style.objectPosition = getComputedStyle(el).backgroundPosition || '50% 50%';
     img.onerror = () => showError(`A picture didn’t load: ${m[2]}`);
+    // for now: what became of the first one (the TV showed the hero without its picture)
+    if (!asImg.told) {
+      asImg.told = true;
+      img.onload = () => setTimeout(() => {
+        const R = (x) => { const b = x.getBoundingClientRect(); return `${Math.round(b.width)}×${Math.round(b.height)} at ${Math.round(b.left)},${Math.round(b.top)}`; };
+        // the hero is drawn again now and then: the one on the screen now
+        const el = document.querySelector('.hero-img'), img = el && el.querySelector('img.tz-bg');
+        if (!el || !img) { showError(`Hero picture: none on the screen (${el ? 'no <img> in it' : 'no hero'})`); return; }
+        const cs = getComputedStyle(el), hero = el.parentElement, hb = hero.getBoundingClientRect();
+        const top = document.elementFromPoint(Math.round(hb.right - 60), Math.round(hb.top + 60));
+        showError(`Hero picture ${img.naturalWidth}×${img.naturalHeight} ${img.complete ? 'loaded' : 'loading'}: img ${R(img)} · box ${R(el)} ${cs.display} ${cs.position} op ${cs.opacity} vis ${cs.visibility} z ${cs.zIndex}`
+          + ` · hero ${R(hero)} · on top: ${top ? `${top.tagName.toLowerCase()}.${String(top.className && top.className.baseVal != null ? top.className.baseVal : top.className).replace(/ /g, '.')}` : '–'}`
+          + ` · veil: ${getComputedStyle(hero, '::after').backgroundImage.slice(0, 90)}`);
+      }, 1500);
+    }
     img.src = m[2];
     el.style.backgroundImage = 'none';
     el.appendChild(img);
@@ -88,7 +104,14 @@
     const vv = window.visualViewport;
     showError(`Layout ${when}: window ${innerWidth}×${innerHeight} · html ${document.documentElement.clientWidth}×${document.documentElement.clientHeight} · screen ${screen.width}×${screen.height} (${screen.availWidth}×${screen.availHeight}) · dpr ${Math.round(devicePixelRatio * 100) / 100}`
       + `${vv ? ` · view ${Math.round(vv.width)}×${Math.round(vv.height)} at ${Math.round(vv.offsetTop)} ×${Math.round(vv.scale * 100) / 100}` : ''} · scroll ${scrollY}/${document.documentElement.scrollTop}/${document.body.scrollTop}`
-      + ` · app ${r('#app')} · top bar ${r('#topbar')} · rail ${r('#nav')}`);
+      + ` · app ${r('#app')} · top bar ${r('#topbar')} · rail ${r('#nav')}`
+      // what lies before the app in the page, and its height (something there pushed the app 21 px down)
+      + ` · before it: ${[...document.body.childNodes].slice(0, [...document.body.childNodes].indexOf(document.getElementById('app'))).map((n) => {
+        if (n.nodeType === 3) return n.nodeValue.trim() ? `text "${n.nodeValue.trim().slice(0, 20)}"` : '';
+        if (n.nodeType !== 1) return '';
+        const b = n.getBoundingClientRect();
+        return `${n.tagName.toLowerCase()}${n.id ? `#${n.id}` : ''} ${Math.round(b.width)}×${Math.round(b.height)} ${getComputedStyle(n).display}`;
+      }).filter(Boolean).join(', ') || 'nothing'}`);
   };
   // the page itself stays where it is: only its parts scroll
   window.addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); });
