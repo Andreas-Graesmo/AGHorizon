@@ -41,6 +41,23 @@
   };
   window.tzShowError = showError;
   window.addEventListener('error', (e) => showError(`${e.message} (${String(e.filename || '').split('/').pop()}:${e.lineno})`));
+  // An icon followed by words in the same element (a button's icon and its label): marked .tz-ict, so that
+  // legacy-css.js's stand-in for a row's gap spaces them, and not an icon alone in its button
+  const markIcon = (ic) => {
+    let n = ic.nextSibling;
+    while (n && n.nodeType === 3 && !n.nodeValue.trim()) n = n.nextSibling;
+    const text = !!(n && n.nodeType === 3);
+    if (text !== ic.classList.contains('tz-ict')) ic.classList.toggle('tz-ict', text);
+  };
+  const markIn = (node) => {
+    if (node.nodeType === 3) { const p = node.previousElementSibling || (node.previousSibling && node.previousSibling.previousElementSibling); if (p && p.classList && p.classList.contains('ic')) markIcon(p); return; }
+    if (node.nodeType !== 1) return;
+    if (node.classList.contains('ic')) markIcon(node);
+    node.querySelectorAll('.ic').forEach(markIcon);
+  };
+  new MutationObserver((list) => { for (const r of list) r.addedNodes.forEach(markIn); }).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', () => markIn(document.body));
+
   // The dashboard's big picture is a CSS background (style="background-image: url(…)"), the one picture in the app
   // that isn't an <img referrerpolicy="no-referrer">: on the TV it didn't show. It is drawn as such an <img> here.
   const asImg = (el) => {
