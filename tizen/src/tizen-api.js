@@ -106,6 +106,14 @@
   async function trending() {
     const page = async (type, n) => ((await tmdbGet(`/trending/${type}/week?page=${n}`, 6 * 3600e3)).results || []).map(tmdbItem);
     const [m1, m2, t1, t2] = await Promise.all([page('movie', 1), page('movie', 2), page('tv', 1), page('tv', 2)]);
+    // the dashboard's big picture comes from image.tmdb.org: say so on the screen if this TV can't load it
+    const first = [...m1, ...t1].find((x) => x.backdrop);
+    if (first && !trending.checked) {
+      trending.checked = true;
+      const im = new Image();
+      im.onerror = () => window.tzShowError && window.tzShowError(`TMDB pictures don’t load: ${first.backdrop}`);
+      im.src = first.backdrop;
+    }
     return json(200, { movie: [...m1, ...m2], tv: [...t1, ...t2] });
   }
   async function genres(q) {

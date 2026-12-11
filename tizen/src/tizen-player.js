@@ -72,7 +72,8 @@ const tzPlayer = (() => {
         return av.getTotalTrackInfo().filter((t) => t.type === 'AUDIO' || t.type === 'TEXT').map((t) => {
           let x = {};
           try { x = JSON.parse(t.extra_info || '{}'); } catch { /* none */ }
-          return { type: t.type, index: t.index, lang: String(x.language || x.track_lang || '').toLowerCase(), label: [x.language || x.track_lang, x.channels ? `${x.channels} ch` : '', x.fourCC || ''].filter(Boolean).join(' · ') };
+          const lang = Object.keys(x).filter((k) => /lang/i.test(k)).map((k) => String(x[k] || '').trim()).find(Boolean) || '';
+          return { type: t.type, index: t.index, lang: lang.toLowerCase(), channels: +x.channels || 0 };
         });
       } catch { return []; }
     },
@@ -125,6 +126,10 @@ const tzPlayer = (() => {
     const r = req;
     spin(true);
     try {
+      // a film's track names from the file, read before AVPlay opens it (a provider that allows one connection
+      // would refuse the second one)
+      fileTracks = null;
+      if (!r.live) { const f = await tzMkv.tracks(r.url); if (req !== r) return; fileTracks = f; }
       await engine.open(r.url, r.ua);
       if (req !== r) return;
       if (at > 0) engine.seek(at * 1000);
@@ -224,7 +229,20 @@ const tzPlayer = (() => {
     root.classList.toggle('banner', on && !shown);
     if (on) bannerTimer = setTimeout(() => root.classList.remove('banner'), BANNER_MS);
   }
-  const focus = (el) => { if (el) { root.querySelectorAll('.focus').forEach((x) => x.classList.remove('focus')); el.classList.add('focus'); el.focus && el.focus({ preventScroll: true }); tz.focused = el; } };
+  const focus = (el) => {
+    if (!el) return;
+    root.querySelectorAll('.focus').forEach((x) => x.classList.remove('focus'));
+    el.classList.add('focus');
+    if (el.focus) el.focus({ preventScroll: true });
+    tz.focused = el;
+    // the track list scrolls with the focus (the focus here is a class: the browser doesn't scroll to it)
+    const box = el.parentElement;
+    if (box && box.id === 'tzPick') {
+      const top = el.offsetTop - box.clientTop, bottom = top + el.offsetHeight;
+      if (top < box.scrollTop + 40) box.scrollTop = Math.max(0, top - 40);
+      else if (bottom > box.scrollTop + box.clientHeight - 8) box.scrollTop = bottom - box.clientHeight + 8;
+    }
+  };
   const tz = { focused: null };
 
   /* ── doing things ── */
@@ -238,11 +256,41 @@ const tzPlayer = (() => {
   }
   function skip(ms) { if (!req || req.live || failed) return; pos = Math.max(0, Math.min(dur || Infinity, pos + ms)); engine.seek(pos); tick(); show(); }
 
+  // the tracks with names: the language and name from the file (an MKV: tizen-mkv.js) or what AVPlay tells,
+  // "Subtitles 2" when neither knows
+  const ISO3 = { eng: 'en', nor: 'no', nob: 'nb', nno: 'nn', swe: 'sv', dan: 'da', fin: 'fi', isl: 'is', ice: 'is', deu: 'de', ger: 'de', fra: 'fr', fre: 'fr',
+    spa: 'es', ita: 'it', por: 'pt', nld: 'nl', dut: 'nl', pol: 'pl', ces: 'cs', cze: 'cs', slk: 'sk', slo: 'sk', hun: 'hu', ron: 'ro', rum: 'ro', bul: 'bg',
+    ell: 'el', gre: 'el', tur: 'tr', rus: 'ru', ukr: 'uk', srp: 'sr', hrv: 'hr', bos: 'bs', slv: 'sl', sqi: 'sq', alb: 'sq', mkd: 'mk', mac: 'mk', est: 'et',
+    lav: 'lv', lit: 'lt', ara: 'ar', heb: 'he', fas: 'fa', per: 'fa', urd: 'ur', hin: 'hi', ben: 'bn', pan: 'pa', tam: 'ta', tel: 'te', tha: 'th', vie: 'vi',
+    ind: 'id', msa: 'ms', may: 'ms', fil: 'tl', tgl: 'tl', zho: 'zh', chi: 'zh', jpn: 'ja', kor: 'ko', som: 'so', amh: 'am', swa: 'sw', kur: 'ku', kat: 'ka',
+    geo: 'ka', hye: 'hy', arm: 'hy', aze: 'az' };
+  const iso1 = (code) => { const c = String(code || '').toLowerCase().split(/[-_]/)[0]; return ISO3[c] || (c === 'und' ? '' : c); };
+  const langName = (code) => {
+    const c = iso1(code);
+    if (!c) return '';
+    try { const n = new Intl.DisplayNames(['en'], { type: 'language' }).of(c); return n && n.toLowerCase() !== c ? n : c.toUpperCase(); } catch { return c.toUpperCase(); }
+  };
+  const CH = { 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' };
+  let fileTracks = null;   // the file's own list (tizen-mkv.js), for what plays
+  function named() {
+    const ts = engine.tracks(), seen = { AUDIO: 0, TEXT: 0 };
+    return ts.map((t) => {
+      const n = seen[t.type]++, f = fileTracks && fileTracks[t.type === 'AUDIO' ? 'audio' : 'text'][n];
+      const lang = iso1((f && f.lang) || t.lang);
+      const lname = langName(lang), name = f && f.name && f.name.toLowerCase() !== lname.toLowerCase() ? f.name : '';
+      const parts = [lname && name && !name.toLowerCase().includes(lname.toLowerCase()) ? `${lname} · ${name}` : name || lname];
+      if (f && f.forced && !/forced/i.test(name)) parts.push('forced');
+      if (t.type === 'AUDIO' && t.channels) parts.push(CH[t.channels] || `${t.channels} ch`);
+      const label = parts.filter(Boolean).join(' · ') || `${t.type === 'AUDIO' ? 'Audio' : 'Subtitles'} ${n + 1}`;
+      return { ...t, lang, label };
+    });
+  }
+
   // the tracks wanted from the start: the language the page asked for
   function pickWanted() {
     setTimeout(() => {
       if (!req) return;
-      const ts = engine.tracks();
+      const ts = named();
       const a = req.audioLang && ts.find((t) => t.type === 'AUDIO' && t.lang.startsWith(req.audioLang.slice(0, 2)));
       if (a) engine.select('AUDIO', a.index);
       const s = req.subLang && ts.find((t) => t.type === 'TEXT' && t.lang.startsWith(req.subLang.slice(0, 2)));
@@ -251,7 +299,7 @@ const tzPlayer = (() => {
   }
   // the menu of sound or subtitle tracks
   function pick(type) {
-    const ts = engine.tracks().filter((t) => t.type === type);
+    const ts = named().filter((t) => t.type === type);
     const cur = engine.current()[type];
     const items = type === 'TEXT' ? [{ index: -1, label: 'Off', lang: '' }, ...ts] : ts;
     const menu = $p('tzPick');

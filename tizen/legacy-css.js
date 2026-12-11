@@ -5,7 +5,9 @@
      - clamp(), min(), max() (Chromium 79): worked out for the TV's page (1120 × 630, Settings › Size › Normal), or,
        where they hold a percentage or a variable, the value that suits a TV.
      - a flex row's gap (Chromium 84): margins between its items, put first in the sheet so the page's own margins
-       (margin-left: auto and the like) still win. */
+       (margin-left: auto and the like) still win.
+     - color-mix() (Chromium 111): each mix becomes a variable, var(--cm-N), that src/tizen-colormix.js works out from
+       the theme's colours (and again when the theme or accent changes). */
 
 const W = 1120, H = 630, REM = 16;
 
@@ -98,11 +100,35 @@ function gapFallbacks(sheet) {
   return out;
 }
 
+// color-mix(in srgb, var(--bg) 72%, transparent) -> var(--cm-N); the mixes, to be worked out in the page: [name, a, share of a, b]
+const mixes = new Map();
+function colorMixes(s) {
+  const re = /\bcolor-mix\(/g;
+  let m;
+  while ((m = re.exec(s))) {
+    const a = args(s, m.index + 'color-mix'.length);
+    if (!a || a.list.length !== 3) { re.lastIndex = m.index + 1; continue; }
+    const part = (x) => { const p = /^(.*?)\s+(\d*\.?\d+)%$/.exec(x) || /^(\d*\.?\d+)%\s+(.*)$/.exec(x); return p ? (/%/.test(p[0].split(/\s+/)[0]) ? { c: p[2], p: +p[1] / 100 } : { c: p[1], p: +p[2] / 100 }) : { c: x, p: null }; };
+    const [x, y] = [part(a.list[1]), part(a.list[2])];
+    // what can be known from the root: the theme's variables and plain colours, not an element's own currentColor
+    const known = (c) => /^(var\(--[\w-]+\)|transparent|#[0-9a-f]{3,8}|rgba?\([^()]*\)|[a-z]+)$/i.test(c) && !/^currentcolor$/i.test(c);
+    if (!known(x.c) || !known(y.c)) { re.lastIndex = m.index + 1; continue; }
+    const share = x.p != null ? x.p : y.p != null ? 1 - y.p : 0.5;
+    const key = `${x.c}|${share}|${y.c}`;
+    if (!mixes.has(key)) mixes.set(key, `--cm-${mixes.size + 1}`);
+    s = s.slice(0, m.index) + `var(${mixes.get(key)})` + s.slice(a.end);
+    re.lastIndex = m.index;
+  }
+  return s;
+}
+
 module.exports = function legacyCss(sheet) {
   sheet = sheet.replace(/:focus-visible/g, ':focus');
+  sheet = colorMixes(sheet);
   sheet = mathFns(sheet);
   const gaps = gapFallbacks(sheet);
   // first in the sheet, and only where aspect-ratio (Chromium 88, after flex gap) is missing
   return gaps.length ? `@supports not (aspect-ratio: 1 / 1) {\n${gaps.join('\n')}\n}\n${sheet}` : sheet;
 };
 module.exports.mathFns = mathFns;
+module.exports.mixes = () => [...mixes].map(([key, name]) => { const [a, p, b] = key.split('|'); return [name, a, +p, b]; });

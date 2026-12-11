@@ -37,8 +37,8 @@ fs.writeFileSync(path.join(out, 'config.xml'), fs.readFileSync(path.join(__dirna
 // finds window.AGHorizonTV and turns into the TV app.
 const html = path.join(out, 'index.html');
 const shell = ['<script src="$WEBAPIS/webapis/webapis.js"></script>', '<link rel="stylesheet" href="tizen/tizen.css">', '<link rel="stylesheet" href="tizen/legacy.css">',
-  '<script src="tizen/polyfills.js"></script>', '<script src="tizen/fflate.js"></script>', '<script src="tizen/tizen-epg-core.js"></script>', '<script src="tizen/tizen-epg.js"></script>',
-  '<script src="tizen/tizen-api.js"></script>', '<script src="tizen/tizen-player.js"></script>', '<script src="tizen/tizen-shell.js"></script>'].join('\n');
+  '<script src="tizen/polyfills.js"></script>', '<script src="tizen/tizen-mixes.js"></script>', '<script src="tizen/tizen-colormix.js"></script>', '<script src="tizen/fflate.js"></script>', '<script src="tizen/tizen-epg-core.js"></script>', '<script src="tizen/tizen-epg.js"></script>',
+  '<script src="tizen/tizen-api.js"></script>', '<script src="tizen/tizen-mkv.js"></script>', '<script src="tizen/tizen-player.js"></script>', '<script src="tizen/tizen-shell.js"></script>'].join('\n');
 let page = fs.readFileSync(html, 'utf8');
 // The logo's tile: a colour of the theme (var()) inside an SVG symbol, which Chromium 76 doesn't resolve there (the
 // whole logo came out one colour): the dark theme's own
@@ -63,7 +63,7 @@ for (const file of walk(out)) {
   n++;
 }
 // The style sheets for a 2021 TV's browser (Tizen 6.0: Chromium 76): inset, :is(), nesting and the like turned into
-// what it knows; then legacy-css.js (:focus-visible, clamp/min/max, a flex row's gap); aspect-ratio's fallbacks are in
+// what it knows; then legacy-css.js (:focus-visible, clamp/min/max, a flex row's gap, color-mix); aspect-ratio's fallbacks are in
 // src/legacy.css
 let sheets = 0;
 for (const file of walk(out)) {
@@ -72,5 +72,7 @@ for (const file of walk(out)) {
   fs.writeFileSync(file, legacyCss(r.code.toString()));   // and what lightningcss can't: legacy-css.js
   sheets++;
 }
+// the colour mixes legacy-css.js made into variables, for tizen-colormix.js to work out
+fs.writeFileSync(path.join(out, 'tizen', 'tizen-mixes.js'), `window.tzMixes = ${JSON.stringify(legacyCss.mixes())};\n`);
 
 console.log(`AG Horizon ${version} for Samsung TVs (Tizen ${tizenVersion}, TMDB ${tmdbKey ? 'on' : 'off'}): ${n} scripts for ${TARGET}, ${sheets} style sheets for Chromium 76, in ${path.relative(process.cwd(), out) || '.'}`);
