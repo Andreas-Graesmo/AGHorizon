@@ -25,12 +25,12 @@ const tzPlayer = (() => {
     <div class="tzp-spin" id="tzSpin" hidden></div>
     <div class="tzp-top" id="tzTop"><div><b id="tzTitle"></b><span id="tzSubline"></span></div><span class="tzp-clock" id="tzClock"></span></div>
     <div class="tzp-ctl" id="tzCtl">
-      <button class="tzp-next" id="tzNext" hidden><svg class="ic fill"><use href="#i-play"/></svg>Next episode</button>
+      <button class="tzp-next" id="tzNext" hidden><svg class="ic fill"><use href="#i-play"/></svg><span>Next episode</span></button>
       <div class="tzp-prog" id="tzProg"><b id="tzProgTitle"></b><div class="tzp-bar"><i id="tzProgBar"></i></div><span id="tzProgNext"></span></div>
       <div class="tzp-seek" id="tzSeekRow"><span id="tzPos">0:00</span><div class="tzp-bar tzp-seekbar" id="tzSeek" tabindex="-1"><i id="tzSeekBar"></i><b id="tzSeekThumb"></b></div><span id="tzDur">–:––</span></div>
       <div class="tzp-row">
         <div class="tzp-left"><button id="tzAudio" title="Audio"><svg class="ic"><use href="#i-audio"/></svg></button><button id="tzSubs" title="Subtitles"><svg class="ic"><use href="#i-cc"/></svg></button></div>
-        <div class="tzp-mid"><button id="tzBack" class="tzp-skip">−15</button><button id="tzPlay" class="tzp-play"><svg class="ic fill"><use href="#i-pause"/></svg></button><button id="tzFwd" class="tzp-skip">+15</button></div>
+        <div class="tzp-mid"><button id="tzBack" class="tzp-skip" title="Back 15 seconds"><svg class="ic"><use href="#i-back15"/></svg></button><button id="tzPlay" class="tzp-play"><svg class="ic fill"><use href="#i-pause"/></svg></button><button id="tzFwd" class="tzp-skip" title="Forward 15 seconds"><svg class="ic"><use href="#i-fwd15"/></svg></button></div>
         <div class="tzp-right"><span class="tzp-live" id="tzLive" hidden>● LIVE</span></div>
       </div>
     </div>

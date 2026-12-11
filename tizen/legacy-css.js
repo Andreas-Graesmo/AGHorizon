@@ -51,31 +51,49 @@ function mathFns(s) {
   return s;
 }
 
-// the flex rows with a gap: their items get margins instead
+// The rules of a sheet with the @media they sit in: [{ media: '' | '@media …', sel, body }]
+function rulesOf(sheet, media = '', out = []) {
+  let i = 0;
+  while (i < sheet.length) {
+    const open = sheet.indexOf('{', i);
+    if (open < 0) break;
+    const head = sheet.slice(i, open).replace(/^[\s;}]+/, '').trim();
+    // the block's end, its own braces counted
+    let depth = 0, close = open;
+    for (; close < sheet.length; close++) { if (sheet[close] === '{') depth++; else if (sheet[close] === '}' && --depth === 0) break; }
+    const inner = sheet.slice(open + 1, close);
+    if (/^@media/.test(head)) rulesOf(inner, head, out);
+    else if (!head.startsWith('@')) out.push({ media, sel: head, body: inner });   // @supports, @keyframes, @font-face: not rows
+    i = close + 1;
+  }
+  return out;
+}
+
+// the flex rows with a gap: their items get margins instead, in the same @media as the gap
 function gapFallbacks(sheet) {
+  const rules = rulesOf(sheet);
   const flexSel = new Set();
-  const rules = [];
-  const RULE = /([^{}@;]+)\{([^{}]*)\}/g;
-  let m;
-  while ((m = RULE.exec(sheet))) {
-    const sel = m[1].trim(), body = m[2];
-    if (!sel || sel.startsWith('@') || /^(from|to|\d+%)$/.test(sel)) continue;
-    const display = /(?:^|;)\s*display\s*:\s*([a-z-]+)/.exec(body);
-    for (const one of sel.split(',').map((x) => x.trim())) if (display && /flex/.test(display[1])) flexSel.add(one);
-    rules.push({ sel, body, display: display && display[1] });
+  for (const r of rules) {
+    const d = /(?:^|;)\s*display\s*:\s*([a-z-]+)/.exec(r.body);
+    r.display = d && d[1];
+    if (r.display && /flex/.test(r.display)) for (const one of r.sel.split(',')) flexSel.add(one.trim());
   }
   const out = [];
   for (const r of rules) {
     const gap = /(?:^|;)\s*gap\s*:\s*([^;]+)/.exec(r.body);
     if (!gap || (r.display && !/flex/.test(r.display))) continue;
-    const sels = r.sel.split(',').map((x) => x.trim()).filter((x) => r.display ? true : flexSel.has(x));
+    const sels = r.sel.split(',').map((x) => x.trim()).filter((x) => (r.display ? true : flexSel.has(x)));
     if (!sels.length) continue;
     const [rowGap, colGap = rowGap] = gap[1].trim().split(/\s+/);
     const column = /flex-direction\s*:\s*column/.test(r.body), wrap = /flex-wrap\s*:\s*wrap/.test(r.body);
-    const kids = sels.map((x) => `${x} > *`).join(', '), next = sels.map((x) => `${x} > * + *`).join(', ');
-    if (wrap) out.push(`${kids} { margin-right: ${colGap}; margin-bottom: ${rowGap}; }`);
-    else if (column) out.push(`${next} { margin-top: ${rowGap}; }`);
-    else out.push(`${next} { margin-left: ${colGap}; }`);
+    const list = (suffix) => sels.map((x) => `${x}${suffix}`).join(', ');
+    let rule;
+    if (wrap) rule = `${list(' > *')} { margin-right: ${colGap}; margin-bottom: ${rowGap}; }`;
+    else if (column) rule = `${list(' > * + *')} { margin-top: ${rowGap}; }`;
+    // a row: between its items; and after an icon that is followed by plain text (a button's icon and its words,
+    // where the words are no element of their own)
+    else rule = `${list(' > * + *')} { margin-left: ${colGap}; }\n${list(' > .ic:only-child')} { margin-right: ${colGap}; }`;
+    out.push(r.media ? `${r.media} {\n${rule}\n}` : rule);
   }
   return out;
 }
