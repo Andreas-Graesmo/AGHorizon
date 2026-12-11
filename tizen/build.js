@@ -25,6 +25,12 @@ fs.mkdirSync(path.join(out, 'tizen'), { recursive: true });
 for (const f of fs.readdirSync(path.join(__dirname, 'src'))) fs.copyFileSync(path.join(__dirname, 'src', f), path.join(out, 'tizen', f));
 fs.copyFileSync(path.join(__dirname, 'node_modules', 'fflate', 'umd', 'index.js'), path.join(out, 'tizen', 'fflate.js'));   // .xml.gz guides (tizen-epg.js)
 fs.copyFileSync(path.join(__dirname, 'icon.png'), path.join(out, 'icon.png'));
+// TMDB's key (Trending, Top rated, cast photos), as the other apps have it: the environment's TMDB_API_KEY (the
+// repository secret, on GitHub Actions). Without it those say they aren't available.
+const tmdbKey = String(process.env.TMDB_API_KEY || '').trim();
+if (tmdbKey && !/^[A-Za-z0-9._-]+$/.test(tmdbKey)) throw new Error('TMDB_API_KEY: unexpected characters');
+const api = path.join(out, 'tizen', 'tizen-api.js');
+fs.writeFileSync(api, fs.readFileSync(api, 'utf8').replace("'__AGH_TMDB_KEY__'", JSON.stringify(tmdbKey)));
 fs.writeFileSync(path.join(out, 'config.xml'), fs.readFileSync(path.join(__dirname, 'config.xml'), 'utf8').replace(/version="0\.0\.0"/, `version="${tizenVersion}"`));
 
 // The shell first: Samsung's API, what an older browser lacks, the page's server calls and the TV bridge, so tv.js
@@ -67,4 +73,4 @@ for (const file of walk(out)) {
   sheets++;
 }
 
-console.log(`AG Horizon ${version} for Samsung TVs (Tizen ${tizenVersion}): ${n} scripts for ${TARGET}, ${sheets} style sheets for Chromium 76, in ${path.relative(process.cwd(), out) || '.'}`);
+console.log(`AG Horizon ${version} for Samsung TVs (Tizen ${tizenVersion}, TMDB ${tmdbKey ? 'on' : 'off'}): ${n} scripts for ${TARGET}, ${sheets} style sheets for Chromium 76, in ${path.relative(process.cwd(), out) || '.'}`);

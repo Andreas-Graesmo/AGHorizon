@@ -24,6 +24,8 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}   # Trending, Top rated and cast photos, as in the other apps
       # every script must parse in a 2019 TV's browser: build.js turned them into Chromium 63's JavaScript
       - name: Check the scripts parse
         run: for f in $(find tizen/build/www -name '*.js'); do node --check "$f" || exit 1; done
