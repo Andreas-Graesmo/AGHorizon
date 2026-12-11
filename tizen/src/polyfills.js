@@ -26,6 +26,25 @@
   if (window.AbortSignal && !AbortSignal.timeout) {
     AbortSignal.timeout = (ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
   }
+  // CompressionStream / DecompressionStream (Chromium 80): sync packs its data with them. Built on fflate (loaded next,
+  // also for .gz guides): the whole of it at the end, which for sync's few hundred kilobytes is no matter.
+  if (!window.CompressionStream && window.TransformStream) {
+    const stream = (pack) => {
+      const parts = [];
+      return new TransformStream({
+        transform(chunk) { parts.push(chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)); },
+        flush(ctrl) {
+          const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+          let at = 0;
+          for (const p of parts) { all.set(p, at); at += p.length; }
+          ctrl.enqueue(pack(all));
+        },
+      });
+    };
+    const zip = { gzip: ['gzipSync', 'gunzipSync'], deflate: ['zlibSync', 'unzlibSync'], 'deflate-raw': ['deflateSync', 'inflateSync'] };
+    window.CompressionStream = function CompressionStream(format) { return stream((b) => window.fflate[zip[format][0]](b)); };
+    window.DecompressionStream = function DecompressionStream(format) { return stream((b) => window.fflate[zip[format][1]](b)); };
+  }
   // Intl.DisplayNames (Chromium 81): the languages' names in English, as the pages show them for sound and subtitles
   if (!window.Intl.DisplayNames) {
     const NAMES = { en: 'English', no: 'Norwegian', nb: 'Norwegian Bokmål', nn: 'Norwegian Nynorsk', sv: 'Swedish', da: 'Danish', fi: 'Finnish', is: 'Icelandic',
