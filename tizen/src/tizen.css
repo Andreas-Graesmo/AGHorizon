@@ -7,6 +7,13 @@ html.tz-playing body > *:not(#tzPlayer):not(#toasts) { visibility: hidden !impor
 .tzp #tzAv, .tzp video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: transparent; }
 .tzp video { background: #000; }
 
+/* the dashboard's picture as an <img> (tizen-shell.js) */
+.hero-img > img.tz-bg, .hero-poster > img.tz-bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.hero-poster { overflow: hidden; }
+/* 100vh on the TV is a little taller than the screen (the Settings button was cut off at the bottom): the page's height
+   is the window's */
+#app { height: 100% !important; }
+
 /* The looks of the Android TV player (and the desktop one): plain white icons that turn the accent colour with the
    focus, a white play / pause disc, a thin white bar that turns the accent colour while it has the focus.
    top: what plays, and the time; at the bottom the controls. Shown with OK (.shown); the top alone on changing channel (.banner) */
