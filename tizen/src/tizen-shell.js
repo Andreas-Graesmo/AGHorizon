@@ -40,6 +40,8 @@
     box.textContent = errors.join('\n');
   };
   window.addEventListener('error', (e) => showError(`${e.message} (${String(e.filename || '').split('/').pop()}:${e.lineno})`));
+  // sync encrypts with the browser's crypto.subtle: say so if this TV's browser hasn't got it
+  if (!(window.crypto && crypto.subtle)) setTimeout(() => showError('This TV’s browser has no crypto.subtle: sync can’t work here'), 3000);
   window.addEventListener('unhandledrejection', (e) => showError(`Promise: ${(e.reason && e.reason.message) || e.reason}`));
 
   window.AGHorizonTV = {
