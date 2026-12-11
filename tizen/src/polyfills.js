@@ -22,6 +22,16 @@
   def(Promise, 'allSettled', (ps) => Promise.all([...ps].map((p) => Promise.resolve(p).then((value) => ({ status: 'fulfilled', value }), (reason) => ({ status: 'rejected', reason })))));
   if (!window.queueMicrotask) window.queueMicrotask = (fn) => Promise.resolve().then(fn);
   if (!window.structuredClone) window.structuredClone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+  // Intl.DisplayNames (Chromium 81): the languages' names in English, as the pages show them for sound and subtitles
+  if (!window.Intl.DisplayNames) {
+    const NAMES = { en: 'English', no: 'Norwegian', nb: 'Norwegian Bokmål', nn: 'Norwegian Nynorsk', sv: 'Swedish', da: 'Danish', fi: 'Finnish', is: 'Icelandic',
+      de: 'German', fr: 'French', es: 'Spanish', it: 'Italian', pt: 'Portuguese', nl: 'Dutch', pl: 'Polish', cs: 'Czech', sk: 'Slovak', hu: 'Hungarian',
+      ro: 'Romanian', bg: 'Bulgarian', el: 'Greek', tr: 'Turkish', ru: 'Russian', uk: 'Ukrainian', sr: 'Serbian', hr: 'Croatian', bs: 'Bosnian', sl: 'Slovenian',
+      sq: 'Albanian', mk: 'Macedonian', et: 'Estonian', lv: 'Latvian', lt: 'Lithuanian', ar: 'Arabic', he: 'Hebrew', fa: 'Persian', ur: 'Urdu', hi: 'Hindi',
+      bn: 'Bangla', pa: 'Punjabi', ta: 'Tamil', te: 'Telugu', th: 'Thai', vi: 'Vietnamese', id: 'Indonesian', ms: 'Malay', tl: 'Filipino', zh: 'Chinese',
+      ja: 'Japanese', ko: 'Korean', so: 'Somali', am: 'Amharic', sw: 'Swahili', ku: 'Kurdish', ka: 'Georgian', hy: 'Armenian', az: 'Azerbaijani' };
+    window.Intl.DisplayNames = class { of(code) { const c = String(code || '').toLowerCase().split(/[-_]/)[0]; return NAMES[c] || code; } };
+  }
   // ResizeObserver came with Chromium 64: told on every resize of the window and every second, which is enough to
   // place the player and the guide
   if (!window.ResizeObserver) {

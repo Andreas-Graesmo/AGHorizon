@@ -351,13 +351,26 @@ function tvScopeKey(scope) {
   return `ws|${ws.pid}|${ws.mode}|${ws.lv}|${ws.detail ? ws.detail.uid : ''}|${ws.mode === 'live' ? $('#wsLive').dataset.view : ''}`;
 }
 
+// A browser without :is() (a 2021 Samsung TV's): what is around #views is looked through part by part instead
+const TV_HAS_IS = (() => { try { document.querySelector(':is(html)'); return true; } catch { return false; } })();
+function tvAround(id, sel) {
+  const out = [];
+  for (let n = document.getElementById(id); n && n.parentElement; n = n.parentElement) {
+    for (const s of n.parentElement.children) {
+      if (s === n) continue;
+      if (s.matches(sel)) out.push(s);
+      out.push(...s.querySelectorAll(sel));
+    }
+  }
+  return out;
+}
 function tvItems(scope) {
   const out = [];
   // the page: only the view that is showing, and what is around the views (top bar, menu rail); the hidden views can
   // hold thousands of buttons, and this runs on every press of the remote
-  const all = scope === document.body
-    ? [...document.querySelectorAll(`:is(${TV_ITEMS}):not(#views *)`), ...document.querySelectorAll(`#views > .view:not([hidden]) :is(${TV_ITEMS})`)]
-    : scope.querySelectorAll(TV_ITEMS);
+  const all = scope !== document.body ? scope.querySelectorAll(TV_ITEMS)
+    : TV_HAS_IS ? [...document.querySelectorAll(`:is(${TV_ITEMS}):not(#views *)`), ...document.querySelectorAll(`#views > .view:not([hidden]) :is(${TV_ITEMS})`)]
+    : [...tvAround('views', TV_ITEMS), ...[...document.querySelectorAll('#views > .view:not([hidden])')].flatMap((v) => [...v.querySelectorAll(TV_ITEMS)])];
   for (const el of all) {
     if (scope === document.body && el.closest('dialog, #menu, #player')) continue;
     if (el.id === 'liveList') continue;   // the channel list as a whole (it scrolls with the keyboard on a computer): its rows are the items
