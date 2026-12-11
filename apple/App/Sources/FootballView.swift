@@ -34,6 +34,35 @@ final class FootballIndex: ObservableObject {
         if let l = await source.fixtures(t) { fx[t.id] = l }
     }
 
+    /// Schedule: a league's matches on a day (0 today, 1 tomorrow…), or your teams' ("mine"), sorted by kick-off
+    func schedule(_ league: String, day: Int, teams: [Football.Team]) async throws -> [Football.Fixture] {
+        let cal = Calendar.current
+        let start = cal.date(byAdding: .day, value: day, to: cal.startOfDay(for: Date()))!
+        let from = start.timeIntervalSince1970 * 1000, to = cal.date(byAdding: .day, value: 1, to: start)!.timeIntervalSince1970 * 1000
+        var all: [Football.Fixture] = []
+        if league == "mine" {
+            for t in teams {
+                if fx[t.id] == nil { await loadFixtures(t) }
+                all += (fx[t.id] ?? []).filter { $0.at >= from && $0.at < to }
+            }
+        } else {
+            let f = DateFormatter()
+            f.calendar = Calendar(identifier: .gregorian)
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "yyyy-MM-dd"
+            all = try await source.day(league: league, date: f.string(from: start))
+        }
+        var seen = Set<String>()
+        return all.filter { seen.insert("\($0.home)|\($0.away)|\($0.at)").inserted }.sorted { $0.at < $1.at }
+    }
+
+    /// the channels showing each match (by its place in the list), from the guide
+    func scheduleChannels(_ evs: [Football.Fixture]) async -> [Int: [Item]] {
+        guard let index else { return [:] }
+        let now = AppModel.now
+        return await Task.detached(priority: .userInitiated) { Football.scheduleChannels(evs, index, now: now) }.value
+    }
+
     /// these teams' matches on now, one row each (with its team): the match itself, not a replay or a show
     func liveRows(_ teams: [Football.Team]) -> [(row: Football.Row, team: Football.Team)] {
         guard let index else { return [] }
@@ -68,6 +97,13 @@ struct FootballView: View {
     private var fx: [String: [Football.Fixture]] { football.fx }
     @State private var choosing = false
     @State private var showReplays = false
+    @State private var scheduling = false
+
+    /// with no teams: the league last picked in the Schedule, else the Premier League
+    private var todayLeague: String {
+        let l = model.store.get("tuner.fbSchedLeague")?.string ?? ""
+        return l.isEmpty || l == "mine" ? "4328" : l
+    }
 
     private var teams: [Football.Team] { model.footballTeams.compactMap(Football.team) }
 
@@ -75,11 +111,21 @@ struct FootballView: View {
         List {
             if teams.isEmpty {
                 Section {
-                    Text("Pick the teams you follow: their matches are found in the TV guide and among your channels.")
-                        .foregroundStyle(Theme.muted)
-                    Button { choosing = true } label: { Label("Pick teams", systemImage: "plus") }
+                    Text("Pick your teams").font(.ag(15, .semibold))
+                    Text("Choose the teams you follow, and their matches show here: what’s on now, what’s coming up, and the channels showing them.")
+                        .font(.ag(13)).foregroundStyle(Theme.muted)
+                    HStack(spacing: 10) {
+                        Button { choosing = true } label: { Label("Pick your teams", systemImage: "plus") }.buttonStyle(.agAccent)
+                        Button { scheduling = true } label: { Label("Schedule", systemImage: "calendar") }.buttonStyle(.agGhost)
+                    }
+                    .padding(.vertical, 4)
                 }
                 .listRowBackground(Theme.panel)
+                // so the page is of use from the start: today's matches of a league
+                let league = todayLeague
+                ScheduleDay(league: league, day: 0,
+                            title: "Today · \(Football.scheduleLeagues.first { $0.id == league }?.name ?? "")",
+                            empty: "No \(Football.scheduleLeagues.first { $0.id == league }?.name ?? "") matches today.")
             } else {
                 Section {
                     Picker("Show", selection: $shown) {
@@ -88,6 +134,11 @@ struct FootballView: View {
                     }
                     .pickerStyle(.menu)
                     if let t = Football.team(shown) { fixtureLine(t) }
+                    HStack(spacing: 10) {
+                        Button { scheduling = true } label: { Label("Schedule", systemImage: "calendar") }.buttonStyle(.agGhost)
+                        Button { choosing = true } label: { Label("Your teams", systemImage: "person.2") }.buttonStyle(.agGhost)
+                    }
+                    .padding(.vertical, 4)
                 }
                 .listRowBackground(Theme.panel)
                 if index == nil {
@@ -109,6 +160,7 @@ struct FootballView: View {
             }
         }
         .sheet(isPresented: $choosing) { TeamPicker() }
+        .sheet(isPresented: $scheduling) { ScheduleSheet() }
         .onAppear {
             if shown.isEmpty || (shown != "*" && !model.footballTeams.contains(shown)) {
                 let last = model.store.get("tuner.fbTeam")?.string ?? ""
@@ -118,8 +170,10 @@ struct FootballView: View {
         .onChange(of: shown) { model.store.set("tuner.fbTeam", .string($0)) }
         .task(id: FootballIndex.key(model)) { await football.refresh(model) }
         .task(id: shown) {
-            guard let t = Football.team(shown), fx[t.id] == nil else { return }
-            await football.loadFixtures(t)
+            // all live now: every team's fixtures, which tell a live match from a replay
+            for t in shown == "*" ? teams : [Football.team(shown)].compactMap({ $0 }) where fx[t.id] == nil {
+                await football.loadFixtures(t)
+            }
         }
     }
 
@@ -176,15 +230,17 @@ struct FootballView: View {
         }
     }
 
+    /// your teams' matches on now, together (football.js fbAllLiveHtml): the matches themselves, not replays or shows
     @ViewBuilder private var allLive: some View {
         let now = AppModel.now
-        let found = Football.search({ $0.isMatch }, index!, now: now)
-        let rows = Football.splitReplays(Football.group(found.now)).main.filter(\.isLiveMatch)
+        let rows = football.liveRows(teams)
         if rows.isEmpty {
-            Section { Text("No live football in the TV guide just now.").foregroundStyle(Theme.muted) }
+            Section { Text("None of your teams is playing right now.").foregroundStyle(Theme.muted) }
             .listRowBackground(Theme.panel)
         } else {
-            Section("On now") { ForEach(Array(rows.enumerated()), id: \.offset) { _, r in row(r, now: now) } }
+            Section("Live now · " + teams.map(\.name).joined(separator: ", ")) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, r in row(r.row, now: now) }
+            }
             .listRowBackground(Theme.panel)
         }
     }
@@ -362,5 +418,155 @@ struct LiveFootballRow: View {
         .padding(12)
         .frame(width: 250, alignment: .leading)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// Schedule (football.js fbSchedDialog): a league's matches, or your teams', today and the next 6 days, from
+/// TheSportsDB; those the TV guide has get their channels, to watch from here
+struct ScheduleSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var league = ""
+    @State private var day = 0
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Picker("League", selection: Binding(get: { league }, set: {
+                        league = $0
+                        model.store.set("tuner.fbSchedLeague", .string($0))
+                    })) {
+                        ForEach(Football.scheduleLeagues.indices, id: \.self) { i in
+                            Text(Football.scheduleLeagues[i].name).tag(Football.scheduleLeagues[i].id)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(0..<7, id: \.self) { n in Chip(dayName(n), on: n == day) { day = n } }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+                .listRowBackground(Theme.panel)
+                if !league.isEmpty {
+                    ScheduleDay(league: league, day: day, title: "", withLeague: league == "mine",
+                                empty: league == "mine"
+                                    ? (model.footballTeams.isEmpty ? "Pick your teams in Settings › Football." : "None of your teams plays that day.")
+                                    : "No matches that day.")
+                    .id("\(league)|\(day)")
+                }
+            }
+            .agForm()
+            .navigationTitle("Schedule")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onAppear {
+                guard league.isEmpty else { return }
+                let l = model.store.get("tuner.fbSchedLeague")?.string ?? ""
+                league = Football.scheduleLeagues.contains { $0.id == l } ? l : (model.footballTeams.isEmpty ? "4328" : "mine")
+            }
+        }
+    }
+
+    private func dayName(_ n: Int) -> String {
+        if n == 0 { return "Today" }
+        if n == 1 { return "Tomorrow" }
+        let d = Calendar.current.date(byAdding: .day, value: n, to: Date())!
+        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    }
+}
+
+/// one day of a league's matches: kick-off (or LIVE), the teams and the score, a reminder for one not started, and
+/// the channels showing it
+struct ScheduleDay: View {
+    var league: String
+    var day: Int
+    var title: String
+    var withLeague = false
+    var empty: String
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var player: PlayerController
+    @EnvironmentObject private var reminders: Reminders
+    @EnvironmentObject private var football: FootballIndex
+    @State private var evs: [Football.Fixture]?
+    @State private var chans: [Int: [Item]] = [:]
+    @State private var note = "Loading the schedule…"
+
+    var body: some View {
+        Section {
+            if let evs, !evs.isEmpty {
+                ForEach(Array(evs.enumerated()), id: \.offset) { i, ev in row(ev, chs: chans[i] ?? []) }
+            } else {
+                Text(evs == nil ? note : empty).foregroundStyle(Theme.muted)
+            }
+        } header: {
+            if !title.isEmpty { Text(title) }
+        }
+        .listRowBackground(Theme.panel)
+        .task(id: "\(league)|\(day)") { await load() }
+    }
+
+    private func load() async {
+        let teams = model.footballTeams.compactMap(Football.team)
+        while !Task.isCancelled {
+            do {
+                let list = try await football.schedule(league, day: day, teams: teams)
+                evs = list
+                await football.refresh(model)   // the guide, made ready to search
+                chans = await football.scheduleChannels(list)
+                return
+            } catch is Football.Busy {
+                // TheSportsDB's free key: too many requests this minute. Asked again in a while.
+                note = "TheSportsDB is busy right now. Trying again in a moment…"
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+            } catch {
+                note = "The schedule could not be loaded (\(error.localizedDescription))."
+                return
+            }
+        }
+    }
+
+    private func row(_ ev: Football.Fixture, chs: [Item]) -> some View {
+        let now = AppModel.now
+        let live = ev.score.isEmpty && ev.at <= now && now < ev.at + 2 * 3_600_000
+        let rem = reminders.match(home: ev.home, away: ev.away, at: ev.at, channel: chs.first)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                if live {
+                    HStack(spacing: 5) { Circle().fill(Theme.red).frame(width: 7, height: 7); Text("LIVE").font(.ag(12, .bold)).foregroundStyle(Theme.red) }
+                } else {
+                    Text(Look.shared.time(Date(timeIntervalSince1970: ev.at / 1000))).font(.ag(13, .bold)).monospacedDigit()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text("\(ev.home) – \(ev.away)").font(.ag(14, .semibold))
+                        if !ev.score.isEmpty { Text(ev.score).font(.ag(13, .bold)).monospacedDigit().foregroundStyle(Theme.accent) }
+                    }
+                    if withLeague && !ev.league.isEmpty { Text(ev.league).font(.ag(12)).foregroundStyle(Theme.muted) }
+                }
+                Spacer(minLength: 4)
+                if ev.at > now && ev.score.isEmpty {
+                    Button { _ = reminders.toggle(rem) } label: {
+                        Image(systemName: reminders.has(rem.key) ? "bell.fill" : "bell")
+                            .foregroundStyle(reminders.has(rem.key) ? Theme.accent : Theme.muted)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(reminders.has(rem.key) ? "Reminder set" : "Remind me")
+                }
+            }
+            if !chs.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(chs.prefix(4), id: \.uid) { ch in
+                            Chip(ch.name, on: false) { player.play(ch, channels: chs) }
+                        }
+                        if chs.count > 4 { Text("+\(chs.count - 4)").font(.ag(12)).foregroundStyle(Theme.muted) }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
     }
 }

@@ -296,7 +296,7 @@ public enum Football {
         return (merged.map(\.row), info.filter { !main.contains($0.i) }.map(\.r))
     }
 
-    private static func atKickoff(_ p: Programme, _ at: Double) -> Bool {
+    static func atKickoff(_ p: Programme, _ at: Double) -> Bool {
         p.start <= at + 20 * 60_000 && p.start >= at - 3 * 3_600_000 && p.end >= at + 60 * 60_000
     }
 
@@ -366,6 +366,46 @@ public enum Football {
         return (next, last)
     }
 
+    // MARK: the schedule
+
+    /// The Schedule's leagues (football.js FB_SCHED_LEAGUES): TheSportsDB's league ids; "mine" is your teams' matches
+    public static let scheduleLeagues: [(id: String, name: String)] = [
+        ("mine", "Your teams"), ("4328", "Premier League"), ("4329", "Championship"), ("4358", "Eliteserien"),
+        ("4335", "La Liga"), ("4332", "Serie A"), ("4331", "Bundesliga"), ("4334", "Ligue 1"), ("4480", "Champions League"),
+        ("4481", "Europa League"), ("5071", "Conference League"), ("4482", "FA Cup"),
+    ]
+
+    /// words in a club's name that say nothing on their own ("Real", "City"…)
+    static let generic: Set<String> = ["real", "club", "city", "united", "town", "sporting", "athletic", "atletico", "fc", "cf", "ac", "sc",
+                                       "deportivo", "calcio", "olympique", "borussia", "stade", "racing", "union", "rovers", "wanderers",
+                                       "albion", "hotspur"]
+
+    /// a side of a match in the guide: one of our teams by all its names, else its own name's telling words
+    public static func sideTest(_ name: String) -> (Doc) -> Bool {
+        if let t = teams.first(where: { matches($0, name) }) { return { matches(t, $0) } }
+        let n = norm(name)
+        let words = n.split(separator: " ").map(String.init).filter { $0.count >= 4 && !generic.contains($0) }
+        let all = " \(n) "
+        return { d in d.t.contains(all) || words.contains { d.t.contains(" \($0) ") } }
+    }
+
+    /// The channels showing each match at its kick-off, both sides named, from the guide's football programmes: by the
+    /// match's place in the list. Only what the guide reaches (the next two days).
+    public static func scheduleChannels(_ evs: [Fixture], _ index: Index, now: Double) -> [Int: [Item]] {
+        let want = evs.enumerated().filter { $0.element.at > 0 && $0.element.at <= now + 48 * 3_600_000 && $0.element.at + 3 * 3_600_000 >= now }
+            .map { (i: $0.offset, at: $0.element.at, a: sideTest($0.element.home), b: sideTest($0.element.away)) }
+        guard !want.isEmpty else { return [:] }
+        var out: [Int: [Item]] = [:]
+        for k in index.sport {
+            let h = index.progs[k]
+            guard h.p.end > now else { continue }
+            for x in want where atKickoff(h.p, x.at) && x.a(h.doc) && x.b(h.doc) {
+                if !(out[x.i] ?? []).contains(where: { $0.uid == h.ch.uid }) { out[x.i, default: []].append(h.ch) }
+            }
+        }
+        return out
+    }
+
     /// TheSportsDB's name for a team, where it differs from ours
     static let tsdbNames = ["brighton": "Brighton and Hove Albion", "athletic": "Athletic Bilbao", "inter": "Inter Milan", "psg": "Paris SG",
                             "atletico": "Atletico Madrid"]
@@ -402,6 +442,9 @@ public enum Football {
         return Fixture(home: s("strHomeTeam"), away: s("strAwayTeam"), league: s("strLeague"), at: kickoff(e),
                        score: !h.isEmpty && !a.isEmpty ? "\(h)-\(a)" : "")
     }
+
+    /// TheSportsDB asks to wait a moment
+    public struct Busy: Error {}
 
     /// a team's matches from TheSportsDB (the free key): the next ones and the last results
     public actor Fixtures {
@@ -457,6 +500,30 @@ public enum Football {
                 return kept[team.id]?.list   // TheSportsDB busy or away: what it gave last time
             }
         }
+
+        /// A league's matches on a day ("2026-12-11", TheSportsDB's UTC day): kept an hour, a day long past a day.
+        /// Throws `Busy` when TheSportsDB asks to wait (its free key allows only so many requests a minute).
+        public func day(league: String, date: String) async throws -> [Fixture] {
+            let k = "\(league)|\(date)"
+            if let d = days[k], Date().timeIntervalSince(d.at) < d.ttl { return d.list }
+            do {
+                guard let u = URL(string: "\(base)/\(key)/eventsday.php?d=\(date)&l=\(league)") else { throw URLError(.badURL) }
+                let (data, r) = try await URLSession.shared.data(from: u)
+                let status = (r as? HTTPURLResponse)?.statusCode ?? 0
+                if status == 429 { throw Busy() }
+                guard (200..<300).contains(status) else { throw URLError(.badServerResponse) }
+                let list = (try JSONDecoder().decode(JSON.self, from: data))["events"]?.array?.map(Football.fixture) ?? []
+                let past = (list.map(\.at).max() ?? 0) + 2 * 86_400_000 < Date().timeIntervalSince1970 * 1000 && !list.isEmpty
+                days[k] = (Date(), past ? 86400 : 3600, list)
+                if days.count > 100, let old = days.min(by: { $0.value.at < $1.value.at })?.key { days[old] = nil }
+                return list
+            } catch {
+                if let d = days[k] { return d.list }   // as it was last time, rather than nothing
+                throw error
+            }
+        }
+
+        private var days: [String: (at: Date, ttl: TimeInterval, list: [Fixture])] = [:]
 
         private func foldName(_ s: String) -> String {
             String(String.UnicodeScalarView(s.decomposedStringWithCanonicalMapping.unicodeScalars.filter { !(0x300...0x36F).contains($0.value) }))
