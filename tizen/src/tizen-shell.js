@@ -64,6 +64,18 @@
     }
   }).observe(document.documentElement, { childList: true, subtree: true });
   document.querySelectorAll('.hero-img, .hero-poster').forEach(asImg);
+  // For now: the page's size and where it lies, on the screen (a band above the top bar pushed the page down on the
+  // TV, and Settings below the screen; it doesn't happen elsewhere)
+  const layoutNote = (when) => {
+    const r = (sel) => { const el = document.querySelector(sel); if (!el) return '–'; const b = el.getBoundingClientRect(); return `${Math.round(b.top)}–${Math.round(b.bottom)}`; };
+    const vv = window.visualViewport;
+    showError(`Layout ${when}: window ${innerWidth}×${innerHeight} · html ${document.documentElement.clientWidth}×${document.documentElement.clientHeight} · screen ${screen.width}×${screen.height} (${screen.availWidth}×${screen.availHeight}) · dpr ${Math.round(devicePixelRatio * 100) / 100}`
+      + `${vv ? ` · view ${Math.round(vv.width)}×${Math.round(vv.height)} at ${Math.round(vv.offsetTop)} ×${Math.round(vv.scale * 100) / 100}` : ''} · scroll ${scrollY}/${document.documentElement.scrollTop}/${document.body.scrollTop}`
+      + ` · app ${r('#app')} · top bar ${r('#topbar')} · rail ${r('#nav')}`);
+  };
+  setTimeout(() => layoutNote('2 s'), 2000);
+  setTimeout(() => layoutNote('10 s'), 10000);
+  window.addEventListener('resize', () => { layoutNote('resized'); applyWidth(); });
   // sync encrypts with the browser's crypto.subtle: say so if this TV's browser hasn't got it
   if (!(window.crypto && crypto.subtle)) setTimeout(() => showError('This TV’s browser has no crypto.subtle: sync can’t work here'), 3000);
   window.addEventListener('unhandledrejection', (e) => showError(`Promise: ${(e.reason && e.reason.message) || e.reason}`));
