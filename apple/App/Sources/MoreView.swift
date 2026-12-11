@@ -475,11 +475,17 @@ struct AboutPane: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var discover: Discover
 
+    /// the commit this copy was built from (set by CI), to tell builds apart
+    private static var build: String {
+        let b = Bundle.main.infoDictionary?["AGHBuild"] as? String ?? ""
+        return b.isEmpty ? "" : "\nBuild \(b)"
+    }
+
     var body: some View {
         ScrollView {
             SetCard {
                 SetRow(title: "AG Horizon " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""),
-                       sub: "Live TV, movies and series from your own playlists.", first: true)
+                       sub: "Live TV, movies and series from your own playlists." + Self.build, first: true)
                 SetRow(title: "Recently viewed", sub: "What you watched, newest first. Your progress and favorites stay.") {
                     Button("Clear Recently viewed") { model.clearRecent() }
                         .buttonStyle(.agGhost).disabled(model.recent.isEmpty)

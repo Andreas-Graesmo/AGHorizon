@@ -135,7 +135,7 @@ jobs:
         run: |
           xcodebuild -project AGHorizon.xcodeproj -scheme AGHorizon -configuration Release -sdk iphoneos \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" CODE_SIGNING_ALLOWED=NO \
-            TMDB_API_KEY="$TMDB_API_KEY" OPENSUBTITLES_API_KEY="$OPENSUBTITLES_API_KEY" build \
+            TMDB_API_KEY="$TMDB_API_KEY" OPENSUBTITLES_API_KEY="$OPENSUBTITLES_API_KEY" AGH_BUILD="${GITHUB_SHA::7}" build \
             | grep -E 'error:|BUILD (SUCCEEDED|FAILED)' ; [ "${PIPESTATUS[0]}" = 0 ]
           app="$RUNNER_TEMP/dev/Build/Products/Release-iphoneos/AG Horizon.app"
           # the keys are in the app's Info.plist: say whether they got there, never what they are

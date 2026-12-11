@@ -49,6 +49,7 @@ targets:
         # the app's keys for TMDB and OpenSubtitles: the repository secrets, given to xcodebuild by the CI (empty without)
         AGHTMDBKey: $(TMDB_API_KEY)
         AGHOpenSubtitlesKey: $(OPENSUBTITLES_API_KEY)
+        AGHBuild: $(AGH_BUILD)
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
