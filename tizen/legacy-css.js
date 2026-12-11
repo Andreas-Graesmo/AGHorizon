@@ -2,6 +2,7 @@
 /* What a 2021 Samsung TV's browser (Tizen 6.0: Chromium 76) can't read in the style sheets, made into what it can.
    lightningcss (build.js) has already lowered what it knows how to; these are the rest:
      - :focus-visible (Chromium 86): :focus. On a TV every focus is the remote's.
+     - dvh, svh, lvh (Chromium 108): vh.
      - clamp(), min(), max() (Chromium 79): worked out for the TV's page (1120 × 630, Settings › Size › Normal), or,
        where they hold a percentage or a variable, the value that suits a TV.
      - a flex row's gap (Chromium 84): margins between its items, put first in the sheet so the page's own margins
@@ -170,6 +171,8 @@ function focusRings(sheet) {
 
 module.exports = function legacyCss(sheet) {
   sheet = sheet.replace(/:focus-visible/g, ':focus');
+  // dvh, svh, lvh (Chromium 108): vh, which on a TV is the same (a dialog's max-height in dvh alone was dropped)
+  sheet = sheet.replace(/(\d)[dsl]vh\b/g, '$1vh');
   sheet = colorMixes(sheet);
   sheet = mathFns(sheet);
   sheet = `${sheet}\n${focusRings(sheet)}\n`;
