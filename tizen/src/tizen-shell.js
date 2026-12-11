@@ -33,7 +33,7 @@
     if (!box) {
       box = document.createElement('pre');
       box.id = 'tzErrors';
-      box.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99999;max-width:70%;margin:0;padding:8px 10px;background:rgba(160,20,30,.92);color:#fff;font:12px/1.35 monospace;white-space:pre-wrap;border-radius:6px;pointer-events:none';
+      box.style.cssText = 'position:fixed;right:8px;top:8px;z-index:99999;max-width:70%;margin:0;padding:8px 10px;background:rgba(160,20,30,.92);color:#fff;font:12px/1.35 monospace;white-space:pre-wrap;border-radius:6px;pointer-events:none';
       (document.body || document.documentElement).appendChild(box);
       setTimeout(() => box.remove(), 60e3);
     }
@@ -73,6 +73,8 @@
       + `${vv ? ` · view ${Math.round(vv.width)}×${Math.round(vv.height)} at ${Math.round(vv.offsetTop)} ×${Math.round(vv.scale * 100) / 100}` : ''} · scroll ${scrollY}/${document.documentElement.scrollTop}/${document.body.scrollTop}`
       + ` · app ${r('#app')} · top bar ${r('#topbar')} · rail ${r('#nav')}`);
   };
+  // the page itself stays where it is: only its parts scroll
+  window.addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); });
   setTimeout(() => layoutNote('2 s'), 2000);
   setTimeout(() => layoutNote('10 s'), 10000);
   window.addEventListener('resize', () => { layoutNote('resized'); applyWidth(); });
