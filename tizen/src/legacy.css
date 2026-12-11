@@ -1,6 +1,6 @@
-/* Samsung TVs from before 2022 (Tizen 6.0 and older: Chromium 76 and older) lack aspect-ratio and the gap of a flex
-   row; build.js lowers the rest (inset, :is(), …) itself. Where aspect-ratio is missing (Chromium < 88, which also lacks
-   flex gap), the boxes get their height the old way, and the main rows their spacing from margins. */
+/* Samsung TVs from before 2022 (Tizen 6.0 and older: Chromium 76 and older) lack aspect-ratio; build.js lowers the
+   rest (inset, :is(), clamp(), a flex row's gap: legacy-css.js). Where aspect-ratio is missing the boxes get their
+   height the old way. */
 @supports not (aspect-ratio: 1 / 1) {
   /* posters 2:3, channel tiles 5:4, episode stills 16:9: the box is as tall as its padding, the picture lies over it */
   .poster-card .c-img { display: block; height: 0; padding-top: 150%; }
@@ -12,12 +12,4 @@
   .ep-thumb { height: 0; padding-top: 56.25%; }
   .hero-poster { width: 22vw; }
 
-  /* flex rows: the space between their items */
-  .rail-row > * + * { margin-left: 14px; }
-  .cast-row > * + * { margin-left: 18px; }
-  .fb-mc-chs > *, .hero-act > *, .g-acts > *, .tr-genres > *, .fb-days > * { margin: 0 8px 8px 0; }
-  .set-row > * + * { margin-left: 14px; }
-  .seg > * + * { margin-left: 4px; }
-  #topbar > * + * { margin-left: 8px; }
-  .chan-card .cc-live > * + * { margin-left: 8px; }
 }
