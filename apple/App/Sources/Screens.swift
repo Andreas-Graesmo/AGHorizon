@@ -37,6 +37,7 @@ enum Screens {
         case "languages": router.go(.settings, pane: .languages)
         case "dashboard": router.go(.settings, pane: .dashboard)
         case "football-settings": router.go(.settings, pane: .football)
+        case "reminders": router.go(.reminders)
         case "light":   // kept: so it goes last
             Look.shared.set("theme", "light")
             router.tab = .home

@@ -101,7 +101,7 @@ jobs:
           sleep 2
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 --cellularBars 4 || true
           mkdir -p "$RUNNER_TEMP/shots"
-          for s in home live series movies series-page movie-page more guide search playlists settings sync languages dashboard football-settings light; do
+          for s in home live series movies series-page movie-page more guide search playlists settings sync languages dashboard football-settings reminders light; do
             xcrun simctl terminate "$UDID" app.aghorizon.swift 2>/dev/null || true
             SIMCTL_CHILD_AGH_DEMO=http://127.0.0.1:8765/list.m3u SIMCTL_CHILD_AGH_SCREEN=$s xcrun simctl launch "$UDID" app.aghorizon.swift >/dev/null
             sleep 14

@@ -2,8 +2,8 @@ import AGHorizonKit
 import SwiftUI
 import UserNotifications
 
-/// Reminders (reminders.js): "Remind me" on a programme that hasn't started, or on a match. Two minutes before it
-/// starts the phone says so – a notification, also while the app is closed – and Watch plays the channel. Kept under
+/// Reminders (reminders.js): "Remind me" on a programme that hasn't started, or on a match. A few minutes before it
+/// starts (2 by default; set on the Reminders page), and if wanted again when it starts, the phone says so – a notification, also while the app is closed – and Watch plays the channel. Kept under
 /// tuner.reminders (per profile) until the programme has ended.
 @MainActor
 final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
@@ -17,7 +17,17 @@ final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDeleg
         var id: String { key }
     }
 
-    static let ahead: Double = 2 * 60_000   // the notice comes this long before the start
+    static let leads = [2, 5, 10, 15]
+
+    /// how many minutes before the start the notice comes (this device's setting)
+    @Published var lead: Int = UserDefaults.standard.object(forKey: "agh.remindLead") as? Int ?? 2 {
+        didSet { UserDefaults.standard.set(lead, forKey: "agh.remindLead"); save(); reschedule() }
+    }
+    /// a second notice when it starts
+    @Published var atStart: Bool = UserDefaults.standard.bool(forKey: "agh.remindAtStart") {
+        didSet { UserDefaults.standard.set(atStart, forKey: "agh.remindAtStart"); reschedule() }
+    }
+    private var ahead: Double { Double(lead) * 60_000 }
 
     private let model: AppModel
     @Published private(set) var list: [Reminder] = []
@@ -53,7 +63,7 @@ final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDeleg
     private func save() {
         model.store.set("tuner.reminders", .array(list.map { r -> JSON in
             ["key": .string(r.key), "title": .string(r.title), "start": .number(r.start), "end": .number(r.end),
-             "ch": r.ch ?? .null, "what": .string(r.what), "fired": .bool(AppModel.now >= r.start - Self.ahead)]
+             "ch": r.ch ?? .null, "what": .string(r.what), "fired": .bool(AppModel.now >= r.start - ahead)]
         }))
     }
 
@@ -62,7 +72,7 @@ final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDeleg
     func toggle(_ r: Reminder) -> Bool {
         if has(r.key) {
             list.removeAll { $0.key == r.key }
-            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [r.key])
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [r.key, Self.startID(r.key)])
             save()
             notice = "Reminder removed: \(r.title)"
             return false
@@ -71,10 +81,10 @@ final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDeleg
         list.sort { $0.start < $1.start }
         save()
         let chName = r.ch?["name"]?.string.map { " on \($0)" } ?? ""
-        notice = "We’ll remind you at \(clock(r.start - Self.ahead)) · \(r.title)\(chName)"
+        notice = "We’ll remind you at \(clock(r.start - ahead)) · \(r.title)\(chName)"
         Task {
             let ok = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
-            if ok { schedule(r) } else { notice = "Notifications are off for AG Horizon: turn them on in the phone's Settings" }
+            if ok { schedule(r, late: true) } else { notice = "Notifications are off for AG Horizon: turn them on in the phone's Settings" }
         }
         return true
     }
@@ -90,28 +100,41 @@ final class Reminders: NSObject, ObservableObject, UNUserNotificationCenterDeleg
                         ch: channel.map { .object(AppModel.snap($0)) }, what: "match")
     }
 
-    private func schedule(_ r: Reminder) {
+    private static func startID(_ key: String) -> String { key + "|start" }
+
+    /// the notice before the start (late: right away if that time has passed) and, if wanted, the one at the start
+    private func schedule(_ r: Reminder, late: Bool = false) {
+        let chName = r.ch?["name"]?.string.map { " on \($0)" } ?? ""
+        let now = AppModel.now
+        if late || r.start - ahead > now {
+            notify(r, id: r.key, at: r.start - ahead, body: "Starts at \(clock(r.start))\(chName)")
+        }
+        if atStart, r.start > now + 1000 {
+            notify(r, id: Self.startID(r.key), at: r.start, body: "Starting now\(chName)")
+        }
+    }
+
+    private func notify(_ r: Reminder, id: String, at: Double, body: String) {
         let c = UNMutableNotificationContent()
         c.title = r.title
-        let chName = r.ch?["name"]?.string.map { " on \($0)" } ?? ""
-        c.body = "Starts at \(clock(r.start))\(chName)"
+        c.body = body
         c.sound = .default
         c.userInfo = ["key": r.key]
-        let fire = Date(timeIntervalSince1970: (r.start - Self.ahead) / 1000)
+        let fire = Date(timeIntervalSince1970: at / 1000)
         let trigger: UNNotificationTrigger = fire.timeIntervalSinceNow > 1
             ? UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: fire), repeats: false)
             : UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: r.key, content: c, trigger: trigger))
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: trigger))
     }
 
     private func reschedule() {
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
-        let now = AppModel.now
         Task {
+            let now = AppModel.now
             let s = await center.notificationSettings()
             guard s.authorizationStatus == .authorized else { return }
-            for r in list where r.start - Self.ahead > now { schedule(r) }
+            for r in list where r.start > now { schedule(r) }
         }
     }
 
@@ -144,6 +167,16 @@ struct RemindersView: View {
 
     var body: some View {
         List {
+            Section {
+                Picker("Notify me", selection: $reminders.lead) {
+                    ForEach(Reminders.leads, id: \.self) { Text("\($0) minutes before").tag($0) }
+                }
+                .pickerStyle(.menu).tint(Theme.accent)
+                Toggle("Again when it starts", isOn: $reminders.atStart).tint(Theme.accent)
+            } footer: {
+                Text("A notification on this phone, also while the app is closed.")
+            }
+            .listRowBackground(Theme.panel)
             Section {
                 if reminders.list.isEmpty {
                     Text("No reminders. Tap a programme that hasn’t started in the TV guide, or a match on the Football page.")
