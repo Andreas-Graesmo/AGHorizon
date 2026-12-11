@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 /// Settings › Sync (sync.js syncSettingsCard)
 struct SyncView: View {
     @EnvironmentObject private var sync: SyncService
+    @EnvironmentObject private var discover: Discover
+    @State private var copied = false
     @State private var mode = "cloud"
     @State private var joining = false
     @State private var typed = ""
@@ -135,7 +137,17 @@ struct SyncView: View {
                     .textSelection(.enabled).agInput()
                 HStack(spacing: 10) {
                     Button(showCode ? "Hide" : "Show") { showCode.toggle() }.buttonStyle(.agGhost)
-                    Button("Copy") { UIPasteboard.general.string = sync.code }.buttonStyle(.agGhost)
+                    Button(copied ? "Copied" : "Copy") {
+                        UIPasteboard.general.string = sync.code
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        discover.notice = "Sync code copied"
+                        copied = true
+                        Task {
+                            try? await Task.sleep(nanoseconds: 2_000_000_000)
+                            copied = false
+                        }
+                    }
+                    .buttonStyle(.agGhost)
                 }
             }
         }
