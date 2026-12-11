@@ -8,9 +8,10 @@ The same pages as the other apps (`public/`), with a Samsung shell in front of t
   with controls like the Android TV app's.
 - **tizen-api.js**, **tizen-epg.js** – there is no server beside the app, so the pages' `/api/…` requests are answered
   in the page: playlists and guides are fetched directly, the guide is read here, football fixtures come from
-  TheSportsDB. Not on a TV: downloads, ffmpeg conversion, OpenSubtitles and (for now) TMDB.
-- **polyfills.js** – what a 2019 TV's browser (Chromium 63) lacks. `build.js` also turns every script into JavaScript
-  that browser runs.
+  TheSportsDB, Trending / Top rated and details from TMDB (with the key the build is given in `TMDB_API_KEY`; the
+  repository secret of the same name on GitHub Actions). Not on a TV: downloads, ffmpeg conversion and OpenSubtitles.
+- **polyfills.js**, **legacy.css**, **../legacy-css.js** – what a 2019–2021 TV's browser (Chromium 63–76) lacks.
+  `build.js` also turns every script and style sheet into what that browser runs.
 
 For TVs from 2019 on (Tizen 5.0 and newer).
 
@@ -45,4 +46,10 @@ A Samsung TV only installs an app signed with a certificate made for that TV. Th
    tizen install -n "tizen/build/www/AG Horizon.wgt" -t <the TV's name in Device Manager>
    ```
 
-AG Horizon is then among the TV's apps. A new version is installed the same way (step 5).
+With VS Code instead of Tizen Studio: the **Tizen** extension, its **TV** SDK, a Samsung certificate profile made
+in it, and the TV connected in its device list; then open `tizen/build/www` and use **Build Project** and
+**Run Project**.
+
+AG Horizon is then among the TV's apps. A new version is installed the same way (step 5), over the old one: what is
+saved in the app (playlists, logins, settings) stays, as long as it is signed with the same certificate profile.
+Uninstalling the app first, or signing with another certificate, starts it empty.
