@@ -28,7 +28,7 @@ An IPTV player for Windows, macOS, Linux, **Android TV**, **iPhone and iPad**, a
 | Linux | `AG-Horizon-<version>.AppImage` |
 | Android TV | `AG-Horizon-TV-<version>.apk` |
 | iPhone and iPad | `AG-Horizon-iOS-<version>-unsigned.ipa` |
-| Samsung TV | not a download: built for your own TV, see [Samsung TV](#samsung-tv) |
+| Samsung TV | not a download: put on your own TV, see the [Samsung TV guide](https://andreas-graesmo.github.io/AGHorizon/samsung.html) |
 
 On computers and Android TV the app then updates itself (**Settings › About & updates**). On an iPhone or a Samsung TV
 you install a new version the same way as the first; your playlists and settings are kept.
@@ -83,7 +83,7 @@ certificate made for that TV, so you build it into your own TV once with Samsung
    TV, and AG Horizon is then among the TV's apps.
 
 A new version installs the same way, signed with the same certificate profile: your playlists and settings stay.
-More in [tizen/README.md](tizen/README.md).
+**[The full guide, step by step](https://andreas-graesmo.github.io/AGHorizon/samsung.html)**, with what to do when something goes wrong. How the app is built: [tizen/README.md](tizen/README.md).
 
 ## Football
 

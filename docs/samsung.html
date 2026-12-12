@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Samsung TV – AG Horizon</title>
+  <meta name="description" content="How to put AG Horizon on your Samsung TV, step by step: developer mode, a certificate for your TV, and the app installed from your computer.">
+  <meta name="theme-color" content="#0b1220">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="./" aria-label="AG Horizon home"><img src="icon.svg" alt="" width="32" height="32"><span>AG Horizon</span></a>
+      <nav class="nav-links" aria-label="Main"><a href="./#faq">FAQ</a><a href="./#download">Download</a></nav>
+    </div>
+  </header>
+
+  <main class="legal wrap narrow">
+    <p class="eyebrow">Samsung TV</p>
+    <h1>AG Horizon on your Samsung TV.</h1>
+    <p class="lede-s">AG Horizon isn’t in Samsung’s app store, and a Samsung TV only installs apps signed with a certificate made for that TV. So you put it on your own TV yourself, from a computer, with Samsung’s free tools. It takes about half an hour the first time; after that a new version is a couple of clicks.</p>
+    <p class="fine">For Samsung TVs from 2019 on (Tizen 5.0 and newer). Tried on a 2021 model. You need a Windows, Mac or Linux computer on the same network as the TV, and a Samsung account.</p>
+
+    <h2>1. Turn on developer mode on the TV</h2>
+    <ol>
+      <li>On the computer, find its IP address on your home network: on Windows run <code>ipconfig</code> in a command prompt and look for <em>IPv4 Address</em> (for example <code>192.168.1.20</code>); on a Mac, <em>System Settings › Wi-Fi (or Network) › Details</em>.</li>
+      <li>On the TV, open <b>Apps</b> (the Apps panel in the home row).</li>
+      <li>With Apps open, type <b>1 2 3 4 5</b>. A remote without number keys: press its <b>123</b> (or ⋯) button for the on-screen number pad, or plug a <b>USB keyboard</b> into the TV and type the numbers on it.</li>
+      <li>In the <b>Developer mode</b> window that opens, switch it <b>On</b>, enter the computer’s IP address and choose <b>OK</b>.</li>
+      <li><b>Restart the TV</b>: hold the remote’s power button until the TV turns off and on again (switching it off normally only puts it to sleep). Back in Apps, a <b>Developer mode</b> label shows at the top.</li>
+      <li>Find the TV’s own IP address: <b>Settings › General › Network › Network Status › IP Settings</b>. You need it in step 3.</li>
+    </ol>
+
+    <h2>2. Install Samsung’s tools on the computer</h2>
+    <ol>
+      <li>Install <a href="https://code.visualstudio.com">Visual Studio Code</a>.</li>
+      <li>In VS Code, open <b>Extensions</b> and install Samsung’s <b>Tizen</b> extension.</li>
+      <li>The extension then offers to install the <b>Tizen SDK</b>: accept, and in its package manager install the <b>TV</b> extension (the newest <em>TV</em> entry is fine) and the <b>Samsung Certificate Extension</b>. This downloads a few hundred megabytes.</li>
+    </ol>
+    <p>Samsung’s older <b>Tizen Studio</b> works the same way, if you already have it: the same steps are under <em>Tools › Device Manager</em> and <em>Tools › Certificate Manager</em>.</p>
+
+    <h2>3. Connect the computer to the TV</h2>
+    <ol>
+      <li>Open the extension’s <b>Device Manager</b> (in VS Code: the Tizen panel, or <em>Ctrl/⌘ Shift P</em> and type <em>Tizen</em>).</li>
+      <li>Add a remote device with the <b>TV’s IP address</b> (port <code>26101</code>) and <b>Connect</b>. The TV shows up as connected.</li>
+    </ol>
+    <p>If it won’t connect: the TV and computer must be on the same network, developer mode must be on with <em>this</em> computer’s IP address, and the TV must have been restarted after you turned it on.</p>
+
+    <h2>4. Make a certificate for your TV</h2>
+    <ol>
+      <li>Open the extension’s <b>Certificate Manager</b> and create a new certificate profile of the <b>Samsung</b> kind, for <b>TV</b>.</li>
+      <li>Give the profile a name (for example <code>AGHorizon</code>) and make a new <b>author certificate</b>: a name and a password you choose. Keep the password.</li>
+      <li>Sign in with your <b>Samsung account</b> when asked.</li>
+      <li>Make the <b>distributor certificate</b> with the <b>Public</b> privilege. Your connected TV is added to it (its <em>DUID</em>) by itself; that is what lets this TV install the app.</li>
+    </ol>
+    <p>Keep this profile and its password. Every new version must be signed with the same profile, or the TV won’t install it over the old one.</p>
+
+    <h2>5. Get the app</h2>
+    <ol>
+      <li>Open <a href="https://github.com/Andreas-Graesmo/AGHorizon/actions/workflows/tizen.yml">GitHub › Actions › Samsung TV</a> (you need to be signed in to GitHub) and open the newest green run.</li>
+      <li>Under <b>Artifacts</b>, download <b>AG-Horizon-Tizen</b> and unzip it into a folder of its own.</li>
+    </ol>
+    <p>Or build it from the source: <code>cd tizen</code>, <code>npm ci</code>, <code>npm run build</code>; the app is then in <code>tizen/build/www</code>.</p>
+
+    <h2>6. Install it on the TV</h2>
+    <ol>
+      <li>In VS Code, <b>File › Open Folder</b> and open the unzipped folder (the one with <code>config.xml</code> in it).</li>
+      <li>Make sure your certificate profile is the active one, then choose <b>Build Project</b>: it signs the app into a <code>.wgt</code> file.</li>
+      <li>Choose <b>Run Project</b> (or install the <code>.wgt</code> on the connected TV). The app starts on the TV, and <b>AG Horizon</b> is then among the TV’s apps.</li>
+      <li>Add your playlist in the app, as on any other device.</li>
+    </ol>
+
+    <h2>A new version</h2>
+    <p>Download the newest build (step 5), open it in VS Code, and <b>Build Project</b> and <b>Run Project</b> again with the same certificate profile. It installs over the old one: your playlists, logins, favorites and settings stay. Uninstalling the app first, or signing with another profile, starts it empty. With <b>Settings › Sync</b> turned on, history, where you stopped and favorites come back by themselves (playlists and logins are never synced).</p>
+
+    <h2>If something goes wrong</h2>
+    <ul>
+      <li><b>“Install failed” mentioning the certificate or DUID</b>: the distributor certificate doesn’t include this TV. Connect the TV first (step 3), then make the certificate again (step 4), and build again.</li>
+      <li><b>Typing 1 2 3 4 5 does nothing</b>: Apps must be open and in focus. Use the on-screen number pad or a USB keyboard if the remote has no number keys; the Samsung SmartThings phone app’s remote doesn’t always work for this.</li>
+      <li><b>Can’t connect to the TV</b>: check the IP addresses (computer in step 1, TV in step 3), that both are on the same network, and restart the TV once more.</li>
+      <li><b>The app won’t start any more</b>: check that developer mode is still on (step 1); if it was turned off, turn it on again and install as in step 6.</li>
+      <li><b>A red box with error text</b> in the corner during the first minute: take a photo and <a href="https://github.com/Andreas-Graesmo/AGHorizon/issues">report it on GitHub</a>.</li>
+    </ul>
+
+    <p class="back"><a class="btn btn-ghost" href="./#download">← Back to downloads</a></p>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-in">
+      <a class="brand" href="./"><img src="icon.svg" alt="" width="26" height="26"><span>AG Horizon</span></a>
+      <nav aria-label="Footer"><a href="https://github.com/Andreas-Graesmo/AGHorizon">GitHub</a><a href="privacy.html">Privacy</a></nav>
+    </div>
+  </footer>
+</body>
+</html>

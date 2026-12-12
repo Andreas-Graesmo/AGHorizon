@@ -224,6 +224,8 @@ html.lb-open { overflow: hidden; }
 .legal p, .legal li { color: #c3cbdc; }
 .legal p + p { margin-top: 12px; }
 .legal ul { padding-left: 20px; margin: 10px 0; display: grid; gap: 6px; }
+.legal ol { padding-left: 22px; margin: 10px 0; display: grid; gap: 8px; }
+.legal code { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: color-mix(in srgb, var(--panel) 80%, transparent); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
 .legal b { color: var(--text); }
 .legal a:not(.btn) { color: var(--accent); }
 .legal .back { margin-top: 44px; }
