@@ -32,7 +32,8 @@ A Samsung TV only installs an app signed with a certificate made for that TV. Th
 
 1. **On the PC:** install [Tizen Studio](https://developer.tizen.org/development/tizen-studio/download) and, in its
    Package Manager, the **TV Extensions** and **Samsung Certificate Extension**.
-2. **On the TV:** open **Apps**, press **1 2 3 4 5** on the remote, switch **Developer mode** on, and type the PC's IP
+2. **On the TV:** open **Apps**, press **1 2 3 4 5** on the remote (on a remote without number keys: the on-screen number
+   pad, or a USB keyboard), switch **Developer mode** on, and type the PC's IP
    address. Restart the TV (hold the power button until it turns off and on).
 3. **Connect:** Tizen Studio › Tools › **Device Manager** › Remote Device Manager › **+** › the TV's IP address › Connect.
 4. **Certificate:** Tools › **Certificate Manager** › **+** › Samsung › TV › make an author certificate and a
