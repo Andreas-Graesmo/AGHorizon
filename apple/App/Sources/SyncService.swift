@@ -99,7 +99,23 @@ final class SyncService: ObservableObject {
     private func saveDB(_ db: SyncDB) { model?.store.encode("tuner.syncdb", db) }
 
     var on: Bool { cfg.on }
-    var deviceName: String { UIDevice.current.name }
+    /// how this device shows in the others' list: the name given to it in Settings › Sync (kept on this device only),
+    /// else the device's own. iOS 16 and later tell an app only "iPhone" or "iPad" there.
+    var deviceName: String {
+        let own = (model?.store.get("tuner.syncName")?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return own.isEmpty ? UIDevice.current.name : own
+    }
+
+    /// a new name for this device: shown here at once, and to the others with the sync that starts now
+    func rename(_ name: String) async {
+        let n = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        model?.store.set("tuner.syncName", .string(n))
+        if cfg.devices[cfg.device] != nil {
+            cfg.devices[cfg.device]?.name = deviceName
+            save()
+        }
+        await cycle(full: true)
+    }
 
     // MARK: when
 

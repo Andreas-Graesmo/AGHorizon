@@ -1,5 +1,6 @@
 import AGHorizonKit
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// Settings › Sync (sync.js syncSettingsCard)
@@ -14,6 +15,7 @@ struct SyncView: View {
     @State private var showCode = false
     @State private var choosingFolder = false
     @State private var confirm: Confirm?
+    @State private var name = ""
 
     enum Confirm: Identifiable {
         case newCode, off, delete
@@ -185,6 +187,17 @@ struct SyncView: View {
                     .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
             }
+        }
+        SetRow(title: "This device’s name", sub: "How it shows in the list of devices on your others.") {
+            HStack(spacing: 10) {
+                TextField(UIDevice.current.name, text: $name)
+                    .textInputAutocapitalization(.words).autocorrectionDisabled().submitLabel(.done)
+                    .onSubmit { run { await sync.rename(name) } }
+                    .font(.ag(15)).agInput()
+                Button("Save") { run { await sync.rename(name) } }
+                    .buttonStyle(.agGhost).disabled(name.trimmingCharacters(in: .whitespaces) == sync.deviceName)
+            }
+            .onAppear { name = sync.deviceName }
         }
         SetRow(title: "Stop or start over", sub: "A new code shuts out every device that only knows the old one.") {
             FlowLayout(spacing: 8) {
