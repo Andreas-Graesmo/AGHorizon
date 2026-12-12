@@ -83,7 +83,7 @@ the app (no violence, no purchases, no ads, no user-to-user chat).
 
 **Price:** free. **In-app purchases / ads:** none.
 
-**Privacy policy:** https://andreas-graesmo.github.io/AGHorizon/privacy.html
+**Privacy policy:** https://andreas-graesmo.github.io/AGHorizon/privacy.html (Korean: https://andreas-graesmo.github.io/AGHorizon/privacy-ko.html, live once `test` is merged into `main`)
 
 **Support:** https://github.com/Andreas-Graesmo/AGHorizon/issues, and the e-mail address on the privacy page.
 
