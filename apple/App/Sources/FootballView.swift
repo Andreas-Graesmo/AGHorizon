@@ -9,29 +9,81 @@ import SwiftUI
 final class FootballIndex: ObservableObject {
     @Published private(set) var index: Football.Index?
     @Published private(set) var fx: [String: [Football.Fixture]] = [:]
+    /// each followed team's matches in the guide, worked out away from the screen (searching the whole guide for a
+    /// team is slow with a big playlist, and it was done while drawing the page: nothing could be pressed meanwhile)
+    @Published private(set) var views: [String: TeamMatches] = [:]
     private var key = ""
+    private var teams: [Football.Team] = []
+    private var job: Task<Void, Never>?
     private let source = Football.Fixtures()
 
+    struct TeamMatches: Sendable {
+        var channels: [Item]             // channels named after a match
+        var main: [Football.Row]         // the matches (on now and later)
+        var replays: [Football.Row]      // replays and shows
+        var live: [Football.Row]         // the matches on now, not a replay or a show
+    }
+
+    /// cheap: it is worked out each time a page using it is drawn
     static func key(_ model: AppModel) -> String {
-        "\(model.shown(.live).count)|\(model.guides.values.map(\.channelCount).reduce(0, +))|\(model.short.count)"
+        let hidden = model.hiddenCats.map { "\($0.key)=\($0.value.count)" }.sorted().joined(separator: ",")
+        return "\(model.list(.live).count)|\(hidden)|\(model.guides.values.map(\.channelCount).reduce(0, +))|\(model.short.count)"
     }
 
     func refresh(_ model: AppModel) async {
         let k = Self.key(model)
         guard key != k else { return }
         key = k
-        let chans = model.shown(.live)
-        let progs = chans.map { model.programmes($0) }
+        let chans = model.shown(.live), guides = model.guides, short = model.short
         let now = AppModel.now
+        // each channel's programmes, as AppModel.programmes finds them, looked up off the main thread too
         index = await Task.detached(priority: .userInitiated) { () -> Football.Index in
             var ix = Football.Index()
-            for (c, p) in zip(chans, progs) { ix.add(c, p, now: now) }
+            for c in chans {
+                var p = guides[c.pid]?.programmes(for: c)
+                if p == nil, let l = short[c.uid], !l.isEmpty { p = l }
+                ix.add(c, p, now: now)
+            }
             return ix
         }.value
+        recompute()
+    }
+
+    /// the teams whose matches are worked out (every team followed)
+    func follow(_ list: [Football.Team]) {
+        guard list.map(\.id) != teams.map(\.id) else { return }
+        teams = list
+        recompute()
+    }
+
+    /// the teams' matches again: when the guide, a team's fixtures or the time changed
+    func recompute() {
+        guard let index, !teams.isEmpty else { return }
+        let teams = self.teams, fx = self.fx, now = AppModel.now
+        job?.cancel()
+        job = Task { [weak self] in
+            let out = await Task.detached(priority: .userInitiated) { () -> [String: TeamMatches] in
+                var out: [String: TeamMatches] = [:]
+                for t in teams {
+                    let found = Football.search({ Football.matches(t, $0) }, index, now: now)
+                    let fixtures = fx[t.id] ?? []
+                    let split = Football.splitTeam(Football.group(found.now + found.later), t, fixtures: fixtures, now: now)
+                    let live = Football.splitTeam(Football.group(found.now), t, fixtures: fixtures, now: now).main
+                        .filter { $0.p.start <= now && $0.p.end > now && $0.isLiveMatch }
+                    out[t.id] = TeamMatches(channels: found.channels, main: split.main, replays: split.replays, live: live)
+                }
+                return out
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.views = out
+        }
     }
 
     func loadFixtures(_ t: Football.Team) async {
-        if let l = await source.fixtures(t) { fx[t.id] = l }
+        if let l = await source.fixtures(t) {
+            fx[t.id] = l
+            recompute()
+        }
     }
 
     /// Schedule: a league's matches on a day (0 today, 1 tomorrow…), or your teams' ("mine"), sorted by kick-off
@@ -63,16 +115,12 @@ final class FootballIndex: ObservableObject {
         return await Task.detached(priority: .userInitiated) { Football.scheduleChannels(evs, index, now: now) }.value
     }
 
-    /// these teams' matches on now, one row each (with its team): the match itself, not a replay or a show
+    /// these teams' matches on now, one row each (with its team): the match itself, not a replay or a show.
+    /// Only puts together what recompute() found: cheap enough to call while drawing.
     func liveRows(_ teams: [Football.Team]) -> [(row: Football.Row, team: Football.Team)] {
-        guard let index else { return [] }
-        let now = AppModel.now
         var out: [(row: Football.Row, team: Football.Team)] = []
         for t in teams {
-            let r = Football.search({ Football.matches(t, $0) }, index, now: now)
-            let live = Football.splitTeam(Football.group(r.now), t, fixtures: fx[t.id] ?? [], now: now).main
-                .filter { $0.p.start <= now && $0.p.end > now && $0.isLiveMatch }
-            for m in live {
+            for m in views[t.id]?.live ?? [] {
                 let uids = Set(m.chs.map(\.uid))
                 let shown = out.contains { (o: (row: Football.Row, team: Football.Team)) -> Bool in
                     o.row.p == m.p || o.row.chs.contains { uids.contains($0.uid) }
@@ -169,6 +217,14 @@ struct FootballView: View {
         }
         .onChange(of: shown) { model.store.set("tuner.fbTeam", .string($0)) }
         .task(id: FootballIndex.key(model)) { await football.refresh(model) }
+        .task(id: model.footballTeams.joined(separator: ",")) {
+            football.follow(teams)
+            // what is on now moves on: the matches again every minute while the page is open
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                football.recompute()
+            }
+        }
         .task(id: shown) {
             // all live now: every team's fixtures, which tell a live match from a replay
             for t in shown == "*" ? teams : [Football.team(shown)].compactMap({ $0 }) where fx[t.id] == nil {
@@ -202,28 +258,34 @@ struct FootballView: View {
 
     @ViewBuilder private func teamRows(_ t: Football.Team) -> some View {
         let now = AppModel.now
-        let found = Football.search({ Football.matches(t, $0) }, index!, now: now)
-        let split = Football.splitTeam(Football.group(found.now + found.later), t, fixtures: fx[t.id] ?? [], now: now)
-        if split.main.isEmpty && found.channels.isEmpty {
+        if let v = football.views[t.id] { teamRows(t, v, now: now) }
+        else {
+            Section { HStack { ProgressView(); Text("Finding \(t.name)’s matches…").foregroundStyle(Theme.muted) } }
+            .listRowBackground(Theme.panel)
+        }
+    }
+
+    @ViewBuilder private func teamRows(_ t: Football.Team, _ v: FootballIndex.TeamMatches, now: Double) -> some View {
+        if v.main.isEmpty && v.channels.isEmpty {
             Section { Text("No match of \(t.name) in the TV guide just now.").foregroundStyle(Theme.muted) }
             .listRowBackground(Theme.panel)
         }
-        if !split.main.isEmpty {
-            Section("Matches") { ForEach(Array(split.main.enumerated()), id: \.offset) { _, r in row(r, now: now) } }
+        if !v.main.isEmpty {
+            Section("Matches") { ForEach(Array(v.main.enumerated()), id: \.offset) { _, r in row(r, now: now) } }
             .listRowBackground(Theme.panel)
         }
-        if !found.channels.isEmpty {
+        if !v.channels.isEmpty {
             Section("Match channels") {
-                ForEach(found.channels, id: \.uid) { ch in
-                    Button { player.play(ch, channels: found.channels) } label: { ChannelRow(item: ch) }.buttonStyle(.plain)
+                ForEach(v.channels, id: \.uid) { ch in
+                    Button { player.play(ch, channels: v.channels) } label: { ChannelRow(item: ch) }.buttonStyle(.plain)
                 }
             }
             .listRowBackground(Theme.panel)
         }
-        if !split.replays.isEmpty {
+        if !v.replays.isEmpty {
             Section {
-                DisclosureGroup("Replays and shows (\(split.replays.count))", isExpanded: $showReplays) {
-                    ForEach(Array(split.replays.enumerated()), id: \.offset) { _, r in row(r, now: now) }
+                DisclosureGroup("Replays and shows (\(v.replays.count))", isExpanded: $showReplays) {
+                    ForEach(Array(v.replays.enumerated()), id: \.offset) { _, r in row(r, now: now) }
                 }
             }
             .listRowBackground(Theme.panel)
@@ -234,7 +296,10 @@ struct FootballView: View {
     @ViewBuilder private var allLive: some View {
         let now = AppModel.now
         let rows = football.liveRows(teams)
-        if rows.isEmpty {
+        if football.views.isEmpty {
+            Section { HStack { ProgressView(); Text("Finding your teams’ matches…").foregroundStyle(Theme.muted) } }
+            .listRowBackground(Theme.panel)
+        } else if rows.isEmpty {
             Section { Text("None of your teams is playing right now.").foregroundStyle(Theme.muted) }
             .listRowBackground(Theme.panel)
         } else {
@@ -388,6 +453,7 @@ struct LiveFootballRow: View {
         }
         .task(id: FootballIndex.key(model)) {
             guard !teams.isEmpty else { return }
+            football.follow(model.footballTeams.compactMap(Football.team))
             await football.refresh(model)
         }
         .task(id: teams.map(\.id).joined(separator: ",")) {
