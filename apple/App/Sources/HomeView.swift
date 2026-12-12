@@ -258,7 +258,7 @@ struct HeroCarousel: View {
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         .frame(height: height)
-        .overlay(alignment: .bottomTrailing) { dots(i).padding(.trailing, 30).padding(.bottom, 60) }
+        .overlay(alignment: .bottomTrailing) { dots(i).padding(.trailing, 30).padding(.bottom, dark ? 60 : 84) }
         .onChange(of: index) { k in
             changed = Date()
             guard n > 1, k == 0 || k == n + 1 else { return }
@@ -321,14 +321,16 @@ struct HeroCarousel: View {
             // the web app's veil: the corner the text sits in, and a short fade at the bottom into the page's colour
             // (the picture shows to the left edge). On a light palette the corner is darkened all the same and the
             // text stays white (only white reads well on most pictures); the fade to the light page is shorter.
-            EllipticalGradient(stops: [.init(color: veil.opacity(dark ? 0.82 : 0.74), location: 0), .init(color: veil.opacity(dark ? 0.5 : 0.44), location: 0.45),
+            // (light: the dark corner sits a little higher, and a longer, gentle fade into the page, so no hard edge)
+            EllipticalGradient(stops: [.init(color: veil.opacity(dark ? 0.82 : 0.62), location: 0), .init(color: veil.opacity(dark ? 0.5 : 0.36), location: 0.45),
                                        .init(color: veil.opacity(0), location: 1)],
-                               center: .bottomLeading, startRadiusFraction: 0, endRadiusFraction: 0.78)
+                               center: dark ? .bottomLeading : UnitPoint(x: 0, y: 0.78), startRadiusFraction: 0, endRadiusFraction: dark ? 0.78 : 0.7)
             if dark {
                 LinearGradient(stops: [.init(color: Theme.bg, location: 0.02), .init(color: Theme.bg.opacity(0.4), location: 0.2),
                                        .init(color: Theme.bg.opacity(0), location: 0.4)], startPoint: .bottom, endPoint: .top)
             } else {
-                LinearGradient(stops: [.init(color: Theme.bg, location: 0), .init(color: Theme.bg.opacity(0), location: 0.13)],
+                LinearGradient(stops: [.init(color: Theme.bg, location: 0), .init(color: Theme.bg.opacity(0.82), location: 0.07),
+                                       .init(color: Theme.bg.opacity(0.45), location: 0.15), .init(color: Theme.bg.opacity(0), location: 0.26)],
                                startPoint: .bottom, endPoint: .top)
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -345,8 +347,8 @@ struct HeroCarousel: View {
                 NavigationLink(value: s.it) { Label("Details", systemImage: "info.circle") }
                     .buttonStyle(.agWhite).padding(.top, 18)
             }
-            .shadow(color: .black.opacity(dark ? 0 : 0.35), radius: 7, y: 1)
-            .padding(.horizontal, 24).padding(.bottom, 60)
+            .shadow(color: .black.opacity(dark ? 0 : 0.4), radius: 7, y: 1)
+            .padding(.horizontal, 24).padding(.bottom, dark ? 60 : 84)
         }
         .frame(height: height)
         .clipped()

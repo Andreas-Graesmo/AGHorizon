@@ -266,9 +266,9 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 /* light theme: the text stays white, as on most pictures only white reads well. The text's corner is darkened as in
    the dark theme, and only a short fade at the very bottom runs into the light page */
 :root[data-theme=light] .hero::after {
-  background: radial-gradient(ellipse 70% 85% at 0% 100%, rgba(8, 10, 16, .74) 0%, rgba(8, 10, 16, .44) 45%, rgba(8, 10, 16, 0) 78%),
-    linear-gradient(0deg, var(--bg) 0%, rgba(8, 10, 16, 0) 10%); }
-:root[data-theme=light] .hero-in { color: #fff; text-shadow: 0 1px 14px rgba(0, 0, 0, .35); padding-bottom: 48px; }
+  background: linear-gradient(0deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 82%, transparent) 7%, color-mix(in srgb, var(--bg) 45%, transparent) 15%, transparent 26%),
+    radial-gradient(ellipse 65% 70% at 0% 78%, rgba(8, 10, 16, .62) 0%, rgba(8, 10, 16, .36) 45%, rgba(8, 10, 16, 0) 80%); }
+:root[data-theme=light] .hero-in { color: #fff; text-shadow: 0 1px 14px rgba(0, 0, 0, .4); padding-bottom: 104px; }
 /* and the first rail starts under the picture: its dark heading doesn't read on it */
 :root[data-theme=light] .dash > .hero + .rail, :root[data-theme=light] .dash > .hero + #dashFb > .rail:first-child,
 :root[data-theme=light] .dash > .hero + #dashFb:empty + .rail { margin-top: 0; }
