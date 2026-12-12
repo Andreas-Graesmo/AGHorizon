@@ -87,8 +87,44 @@ async function tcFeed(v, ms, url, signal) {
     if (!signal.aborted) end(e && e.name === 'QuotaExceededError' ? 'decode' : 'network');
   }
 }
-const curTime = () => (tcState.on && tcState.vod ? tcState.offset + video.currentTime : video.currentTime);
-const durTime = () => (tcState.on && tcState.vod ? tcState.duration : video.duration);
+// Catch-up (a programme from the archive) plays as one stream from where it was asked for: its place in the programme
+// is where that stream starts (catchup.from) plus how far it has played since its first frame (cuZero).
+let cuZero = 0;
+const cuOf = () => state.current && state.current.catchup;
+const curTime = () => {
+  const cu = cuOf();
+  if (cu) return Math.max(0, (cu.from || 0) + video.currentTime - cuZero);
+  return tcState.on && tcState.vod ? tcState.offset + video.currentTime : video.currentTime;
+};
+const durTime = () => {
+  const cu = cuOf();
+  if (cu) return (cu.end - cu.start) / 1000;
+  return tcState.on && tcState.vod ? tcState.duration : video.duration;
+};
+video.addEventListener('loadedmetadata', () => {
+  const cu = cuOf();
+  if (!cu) return;
+  cuZero = video.buffered.length ? video.buffered.start(0) : video.currentTime;
+  if (cu.skip > 1) video.currentTime = cuZero + cu.skip;   // the seconds past the whole minute it was asked from
+});
+// Seek in a catch-up programme: within what has arrived, at once; else the archive is asked again from there
+let cuSeekId = 0;
+async function cuSeek(t) {
+  const c = state.current, cu = cuOf();
+  if (!cu) return;
+  const len = (cu.end - cu.start) / 1000;
+  t = Math.max(0, Math.min(len - 5, t));
+  const v = cuZero + t - (cu.from || 0);
+  const b = video.buffered;
+  for (let i = 0; i < b.length; i++) if (v >= b.start(i) && v <= b.end(i) - 2) { video.currentTime = v; return; }
+  const id = ++cuSeekId;
+  showOverlay('loading', 'Seeking…');
+  try {
+    const next = await catchupItem(liveChannelOf(c), [cu.start, cu.end, cu.title], t);
+    if (id !== cuSeekId || state.current !== c) return;
+    playChannel(next);
+  } catch (e) { toast(`Could not seek: ${e.message}`, 'err'); }
+}
 // HEVC that the GPU can decode is kept as is: re-encoding 4K HEVC is slower than real time on most PCs (a 2017
 // MacBook converted 4K HEVC HDR at half of real time, so those channels stalled). Asked of the MediaSource the player
 // is fed through: on a Mac that is WebKit's (ManagedMediaSource), which gets kept HEVC as fragmented MP4.
@@ -524,11 +560,13 @@ function syncCtl() {
   const c = state.current;
   if (!c) return;
   const vod = isVod(c);
+  const cu = !!c.catchup;   // from the archive: the live look, but it can seek
   playerEl.classList.toggle('is-live', !vod);
+  playerEl.classList.toggle('is-cu', cu);
   playerEl.classList.toggle('paused', video.paused);
   const dur = durTime();
-  const hasDur = vod && isFinite(dur) && dur > 0;
-  $('#pcSeekRow').hidden = !vod;
+  const hasDur = (vod || cu) && isFinite(dur) && dur > 0;
+  $('#pcSeekRow').hidden = !vod && !cu;
   const seek = $('#pcSeek');
   seek.disabled = !hasDur;
   if (!tcSeeking) {
@@ -571,7 +609,8 @@ async function seekTc(t) {
   video.play().catch(() => {});
 }
 function seekTo(t) {
-  if (tcState.on && tcState.vod) seekTc(t);
+  if (cuOf()) cuSeek(t);
+  else if (tcState.on && tcState.vod) seekTc(t);
   else if (isFinite(video.duration)) video.currentTime = Math.max(0, Math.min(video.duration - 1, t));
 }
 $('#pcSeek').addEventListener('input', (e) => { tcSeeking = true; $('#pcCur').textContent = fmtClock(Number(e.target.value)); setFill(e.target, Number(e.target.value) / (Number(e.target.max) || 1)); });
@@ -645,7 +684,7 @@ function liveProgInfo(c) {
     if (k === liveProgKey) return;
     liveProgKey = k;
     el.hidden = false;
-    el.innerHTML = `<div class="lp-now"><b>${esc(c.catchup.title)}</b><span>${esc(fmtDay(c.catchup.start))} ${esc(fmtTime(c.catchup.start))} – ${esc(fmtTime(c.catchup.end))}</span></div><div class="lp-next">Catch-up · from the start</div>`;
+    el.innerHTML = `<div class="lp-now"><b>${esc(c.catchup.title)}</b><span>${esc(fmtDay(c.catchup.start))} ${esc(fmtTime(c.catchup.start))} – ${esc(fmtTime(c.catchup.end))}</span></div><div class="lp-next">Catch-up from the archive</div>`;
     return;
   }
   const { now, next } = nowNext(c);
@@ -766,8 +805,10 @@ function togglePlay() { if (!state.current) return; if (video.paused) video.play
 function toggleMute() { video.muted = !video.muted; osd(video.muted ? 'Muted' : 'Volume ' + Math.round(video.volume * 100) + '%'); }
 function changeVolume(d) { video.muted = false; video.volume = Math.max(0, Math.min(1, Math.round((video.volume + d) * 100) / 100)); osd('Volume ' + Math.round(video.volume * 100) + '%'); }
 function seekBy(sec) {
-  if (!state.current || !isVod(state.current)) return;
-  if (tcState.on && tcState.vod) {
+  if (!state.current) return;
+  if (cuOf()) cuSeek(curTime() + sec);
+  else if (!isVod(state.current)) return;
+  else if (tcState.on && tcState.vod) {
     // skipping back usually lands in what the conversion has already delivered: jump there instead of restarting it.
     // Chromium keeps only a few seconds ahead, so forward needs a restart (landing at the buffer's edge stalls).
     const t = video.currentTime + sec;
@@ -791,7 +832,7 @@ function syncMediaSession() {
   const set = (action, fn) => { try { ms.setActionHandler(action, fn); } catch { /* not supported here */ } };
   set('play', () => video.play().catch(() => {}));
   set('pause', () => video.pause());
-  for (const [action, sec] of [['seekbackward', -15], ['seekforward', 15], ['previoustrack', -15], ['nexttrack', 15]]) set(action, vod ? () => seekBy(sec) : null);
+  for (const [action, sec] of [['seekbackward', -15], ['seekforward', 15], ['previoustrack', -15], ['nexttrack', 15]]) set(action, vod || (state.current && state.current.catchup) ? () => seekBy(sec) : null);
   ms.metadata = state.current && window.MediaMetadata ? new MediaMetadata({ title: state.current.name || '', artist: state.current.seriesName || '' }) : null;
 }
 /* ─────────────────────────── picture-in-picture ─────────────────────────── */

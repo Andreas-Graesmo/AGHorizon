@@ -551,6 +551,9 @@ html.has-mini .view:not(.ws):not(.mv), html.has-mini .grid-scroll, html.has-mini
 .pc-livetime .lp-now span { font-size: 12.5px; opacity: .85; white-space: nowrap; font-variant-numeric: tabular-nums; flex: none; }
 /* live: the shade under the controls reaches up behind the programme line, so it reads on a bright picture */
 .player.is-live:not(.mini) .p-ctl { padding-top: 104px; background: linear-gradient(transparent, rgba(0, 0, 0, .62) 38%, rgba(0, 0, 0, .86)); }
+/* catch-up has the seek bar too: the programme line sits above it */
+.player.is-cu .pc-livetime { bottom: 82px; }
+.player.is-live.is-cu:not(.mini) .p-ctl { padding-top: 128px; }
 .pc-livetime .lp-bar { height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .25); overflow: hidden; }
 .pc-livetime .lp-bar i { display: block; height: 100%; background: var(--accent); }
 .pc-livetime .lp-next { font-size: 12px; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -562,7 +565,7 @@ html.has-mini .view:not(.ws):not(.mv), html.has-mini .grid-scroll, html.has-mini
 #pcVol { flex: none; background: linear-gradient(to right, var(--accent) var(--fill, 100%), rgba(255, 255, 255, .3) var(--fill, 100%)); }
 .pc-skip { margin: 0 6px; }
 .pc-skip .ic { width: 26px; height: 26px; stroke-width: 1.7; }
-.player.is-live .pc-skip { display: none; }   /* live TV can't seek */
+.player.is-live:not(.is-cu) .pc-skip { display: none; }   /* live TV can't seek (a programme from the archive can) */
 .player.mini .pc-skip { margin: 0 2px; }
 .player.mini .pc-skip .ic { width: 20px; height: 20px; }
 /* white at rest; the accent colour under the pointer or the keyboard's focus (#34) */
@@ -580,7 +583,7 @@ html.has-mini .view:not(.ws):not(.mv), html.has-mini .grid-scroll, html.has-mini
 .p-ctl .live-badge.behind:hover i, .p-ctl .live-badge.behind:focus-visible i { background: #fff; }
 .pc-behind { color: #c9cfdc; font: 600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
 .player:not(.is-live) .pc-behind { display: none; }
-.player.is-live #pcSeekRow, .player.is-live .pc-speed { display: none; }
+.player.is-live:not(.is-cu) #pcSeekRow, .player.is-live .pc-speed { display: none; }
 .player:not(.is-live) .live-badge, .player:not(.is-live) .pc-livetime { display: none; }
 .player.mini .pc-vol, .player.mini #pcMute, .player.mini .pc-speed, .player.mini #pPip, .player.mini #pMirror, .player.mini #pSubs, .player.mini #pAudio, .player.mini .pc-livetime, .player.mini #pcSeekRow { display: none; }
 /* Subtitles (Settings › Languages › Subtitles › Appearance, set by subtitles.js). The size goes on the container, not on ::cue:

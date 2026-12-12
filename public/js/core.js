@@ -212,14 +212,19 @@ function tzStamp(ms, tz) {
   return `${g('year')}-${g('month')}-${g('day')}:${g('hour')}-${g('minute')}`;
 }
 // The programme as something to play: the channel, from the programme's start, as long as the programme lasts
-async function catchupItem(ch, prog) {
+// `from`: seconds into the programme to start at (seeking). The archive is asked for by the minute, so it starts at
+// the whole minute before; `skip` is the rest, skipped once it plays.
+async function catchupItem(ch, prog, from = 0) {
   const p = playlistById(ch.pid);
   const tz = await xtTimezone(p);
-  const mins = Math.max(1, Math.ceil((prog[1] - prog[0]) / 60e3));
+  const len = (prog[1] - prog[0]) / 1000;
+  const whole = Math.max(0, Math.min(Math.floor(from / 60) * 60, Math.floor((len - 60) / 60) * 60));
+  const at = prog[0] + whole * 1000;
+  const mins = Math.max(1, Math.ceil((prog[1] - at) / 60e3));
   return {
     ...ch, uid: `${ch.uid}@${prog[0]}`,
-    url: `${normServer(p.server)}/timeshift/${enc(p.username)}/${enc(p.password)}/${mins}/${tzStamp(prog[0], tz)}/${ch.id}.ts`,
-    catchup: { title: prog[2] || 'Untitled', start: prog[0], end: prog[1], chUid: ch.uid },
+    url: `${normServer(p.server)}/timeshift/${enc(p.username)}/${enc(p.password)}/${mins}/${tzStamp(at, tz)}/${ch.id}.ts`,
+    catchup: { title: prog[2] || 'Untitled', start: prog[0], end: prog[1], chUid: ch.uid, from: whole, skip: Math.max(0, from - whole) },
   };
 }
 
