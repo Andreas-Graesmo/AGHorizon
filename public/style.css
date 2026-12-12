@@ -990,6 +990,10 @@ dialog.switch-dlg::backdrop { background: rgba(4, 6, 12, .5); backdrop-filter: b
 .player.in-pip #pFull, .player.in-pip #pMirror, .player.in-pip #pMulti { display: none; }   /* no full screen / mirror picture from there */
 .player.in-pip #pPip { color: var(--accent); }   /* pressing it again brings the player back */
 .player.in-pip .p-mini { display: inline-grid; }   /* Go to this video and Stop at every size of the window, not only while it is small */
+/* catch-up: no Go to this video in the small player (the programme has no page); in picture-in-picture it still
+   brings the app back */
+.player.mini .p-mini.no-open { display: none; }
+.player.in-pip .p-mini.no-open { display: inline-grid; }
 /* the desktop app's picture-in-picture window has no frame: drag it by the title bar (shown on hover) */
 .player.in-pip .p-top { -webkit-app-region: drag; }
 .player.in-pip .p-top button { -webkit-app-region: no-drag; }
