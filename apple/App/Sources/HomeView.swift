@@ -207,28 +207,48 @@ struct HeroCarousel: View {
 
     @EnvironmentObject private var model: AppModel
     var slides: [Slide]
-    @State private var index = 0
-    @State private var paused = false
+    /// the page shown: with more than one slide, page 0 is the last slide again and page n + 1 the first again, so a
+    /// swipe goes round (on reaching one of those, the carousel moves to the real one without a jump you can see)
+    @State private var index = 1
+    @State private var changed = Date()   // when the slide last changed, by hand or by itself
     @State private var info: [String: JSON] = [:]   // uid -> the title's details (its wide picture, plot, genre)
 
     /// the web app on a phone: clamp(280px, 44vh, 400px)
     private let height: CGFloat = min(400, max(280, UIScreen.main.bounds.height * 0.44))
-    private let timer = Timer.publish(every: 8, on: .main, in: .common).autoconnect()
+    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    private var n: Int { slides.count }
+    /// the slide a page shows
+    private func slideAt(_ page: Int) -> Int { n > 1 ? ((page - 1) % n + n) % n : 0 }
 
     var body: some View {
-        let i = index % max(1, slides.count)
+        let i = slideAt(index)
         TabView(selection: $index) {
-            ForEach(Array(slides.enumerated()), id: \.offset) { k, s in
-                slide(s).tag(k)
+            if n > 1 {
+                ForEach(0..<(n + 2), id: \.self) { k in slide(slides[slideAt(k)]).tag(k) }
+            } else if let s = slides.first {
+                slide(s).tag(1)
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         .frame(height: height)
         .overlay(alignment: .bottomTrailing) { dots(i).padding(.trailing, 30).padding(.bottom, 60) }
-        .onReceive(timer) { _ in
-            guard !paused, slides.count > 1 else { return }
-            withAnimation(.easeInOut(duration: 0.5)) { index = (index + 1) % slides.count }
+        .onChange(of: index) { k in
+            changed = Date()
+            guard n > 1, k == 0 || k == n + 1 else { return }
+            // past either end: once the swipe has settled, the same slide's real page, without an animation
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                var t = Transaction()
+                t.disablesAnimations = true
+                withTransaction(t) { index = k == 0 ? n : 1 }
+            }
         }
+        // the next slide 8 s after the last change: a swipe or a tap on a dot starts the 8 s again
+        .onReceive(timer) { now in
+            guard n > 1, now.timeIntervalSince(changed) >= 8 else { return }
+            withAnimation(.easeInOut(duration: 0.5)) { index += 1 }
+        }
+        .onChange(of: n) { _ in index = 1 }
         .task(id: slides.map(\.it.uid).joined()) { await loadInfo() }
     }
 
@@ -301,16 +321,13 @@ struct HeroCarousel: View {
 
     private func dots(_ i: Int) -> some View {
         HStack(spacing: 9) {
-            if slides.count > 1 {
-                Button { paused.toggle() } label: {
-                    Image(systemName: paused ? "play.fill" : "pause.fill").font(.system(size: 10)).foregroundStyle(Theme.text)
-                }
-                .accessibilityLabel(paused ? "Resume slideshow" : "Pause slideshow")
-                .padding(.trailing, 4)
-                ForEach(0..<slides.count, id: \.self) { k in
+            if n > 1 {
+                ForEach(0..<n, id: \.self) { k in
                     SwiftUI.Capsule().fill(k == i ? Theme.text : Theme.text.opacity(0.35))
                         .frame(width: k == i ? 22 : 5, height: 5)
-                        .onTapGesture { withAnimation { index = k } }
+                        .padding(.vertical, 12).contentShape(Rectangle())   // easier to tap than it looks
+                        .onTapGesture { withAnimation { index = k + 1 } }
+                        .accessibilityLabel("Show \(k + 1)")
                 }
             }
         }
