@@ -8,16 +8,18 @@ document.documentElement.classList.add('js');
 function detectOs() {
   const p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '').toLowerCase();
   const ua = navigator.userAgent.toLowerCase();
-  if (/iphone|ipad|android/.test(ua)) return '';          // phones and tablets: no download to offer
+  if (/iphone|ipad/.test(ua) || (p === 'macintel' && navigator.maxTouchPoints > 1)) return 'ios';   // an iPad says it is a Mac
+  if (/android/.test(ua)) return '';                     // Android phones and tablets: no download to offer
   if (p.includes('win') || ua.includes('windows')) return 'win';
   if (p.includes('mac') || ua.includes('mac os')) return 'mac';
   if (p.includes('linux') || ua.includes('linux')) return 'linux';
   return '';
 }
-const OS_NAME = { win: 'Windows', mac: 'macOS', linux: 'Linux' };
-// tv: the Android TV app (no 'your system' for it: a TV's browser isn't where people come from)
+const OS_NAME = { win: 'Windows', mac: 'macOS', linux: 'Linux', ios: 'iPhone and iPad' };
+// tv: the Android TV app (no 'your system' for it: a TV's browser isn't where people come from); ios: the iPhone app
+// (from 3.4 on). Samsung TVs have no file: their card goes to the README's steps.
 // macOS: from 3.x one universal dmg (Apple silicon and Intel); the 2.x releases have an Apple silicon one
-const ASSET = { win: /setup.*\.exe$/i, mac: /(universal|arm64)\.dmg$/i, linux: /\.appimage$/i, tv: /^AG-Horizon-TV-.*\.apk$/i };
+const ASSET = { win: /setup.*\.exe$/i, mac: /(universal|arm64)\.dmg$/i, linux: /\.appimage$/i, tv: /^AG-Horizon-TV-.*\.apk$/i, ios: /^AG-Horizon-iOS-.*\.ipa$/i };
 const os = detectOs();
 
 if (os) {
