@@ -263,11 +263,20 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
      bottom runs into the rows below */
   background: radial-gradient(ellipse 70% 85% at 0% 100%, color-mix(in srgb, var(--bg) 82%, transparent) 0%, color-mix(in srgb, var(--bg) 50%, transparent) 45%, transparent 78%),
     linear-gradient(0deg, var(--bg) 2%, color-mix(in srgb, var(--bg) 40%, transparent) 20%, transparent 40%); }
-/* light theme: a half-light veil over a dark picture turned it a muddy grey. The text's corner is cleanly light, the
-   change to the picture is short, and the picture a touch brighter, so it stays a picture, not a grey wash */
+/* light theme: the text stays white, as on most pictures only white reads well. The text's corner is darkened as in
+   the dark theme, and only a short fade at the very bottom runs into the light page */
 :root[data-theme=light] .hero::after {
-  background: radial-gradient(ellipse 70% 85% at 0% 100%, color-mix(in srgb, var(--bg) 92%, transparent) 0%, color-mix(in srgb, var(--bg) 62%, transparent) 45%, transparent 80%),
-    linear-gradient(0deg, var(--bg) 4%, color-mix(in srgb, var(--bg) 70%, transparent) 18%, transparent 40%); }
+  background: radial-gradient(ellipse 70% 85% at 0% 100%, rgba(8, 10, 16, .74) 0%, rgba(8, 10, 16, .44) 45%, rgba(8, 10, 16, 0) 78%),
+    linear-gradient(0deg, var(--bg) 0%, rgba(8, 10, 16, 0) 10%); }
+:root[data-theme=light] .hero-in { color: #fff; text-shadow: 0 1px 14px rgba(0, 0, 0, .35); padding-bottom: 48px; }
+/* and the first rail starts under the picture: its dark heading doesn't read on it */
+:root[data-theme=light] .dash > .hero + .rail, :root[data-theme=light] .dash > .hero + #dashFb > .rail:first-child,
+:root[data-theme=light] .dash > .hero + #dashFb:empty + .rail { margin-top: 0; }
+:root[data-theme=light] .hero-eyebrow { color: rgba(255, 255, 255, .8); }
+:root[data-theme=light] .hero-meta { color: rgba(255, 255, 255, .88); }
+:root[data-theme=light] .hero-plot { color: rgba(255, 255, 255, .84); }
+:root[data-theme=light] .hero-dots > *::before { background: rgba(255, 255, 255, .45); box-shadow: 0 0 6px rgba(0, 0, 0, .3); }
+:root[data-theme=light] .hero-dots > .on::before, :root[data-theme=light] .hero-dots > button:hover::before { background: #fff; }
 :root[data-theme=light] .hero-img:not(.poster) { filter: brightness(1.1) saturate(1.12); }
 .hero-in { position: relative; z-index: 2; width: 100%; padding: 0 0 76px; }
 .dash > .hero + .rail, .dash > .hero + #dashFb > .rail:first-child, .dash > .hero + #dashFb:empty + .rail { position: relative; z-index: 2; margin-top: -44px; }   /* the first rail overlaps the picture, so content shows without scrolling */

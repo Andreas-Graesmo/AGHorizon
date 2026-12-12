@@ -319,37 +319,49 @@ struct HeroCarousel: View {
                 }
             }
             // the web app's veil: the corner the text sits in, and a short fade at the bottom into the page's colour
-            // (the picture shows to the left edge)
-            EllipticalGradient(stops: [.init(color: Theme.bg.opacity(0.82), location: 0), .init(color: Theme.bg.opacity(0.5), location: 0.45),
-                                       .init(color: Theme.bg.opacity(0), location: 1)],
+            // (the picture shows to the left edge). On a light palette the corner is darkened all the same and the
+            // text stays white (only white reads well on most pictures); the fade to the light page is shorter.
+            EllipticalGradient(stops: [.init(color: veil.opacity(dark ? 0.82 : 0.74), location: 0), .init(color: veil.opacity(dark ? 0.5 : 0.44), location: 0.45),
+                                       .init(color: veil.opacity(0), location: 1)],
                                center: .bottomLeading, startRadiusFraction: 0, endRadiusFraction: 0.78)
-            LinearGradient(stops: [.init(color: Theme.bg, location: 0.02), .init(color: Theme.bg.opacity(0.4), location: 0.2),
-                                   .init(color: Theme.bg.opacity(0), location: 0.4)], startPoint: .bottom, endPoint: .top)
+            if dark {
+                LinearGradient(stops: [.init(color: Theme.bg, location: 0.02), .init(color: Theme.bg.opacity(0.4), location: 0.2),
+                                       .init(color: Theme.bg.opacity(0), location: 0.4)], startPoint: .bottom, endPoint: .top)
+            } else {
+                LinearGradient(stops: [.init(color: Theme.bg, location: 0), .init(color: Theme.bg.opacity(0), location: 0.13)],
+                               startPoint: .bottom, endPoint: .top)
+            }
             VStack(alignment: .leading, spacing: 0) {
-                Eyebrow(text: [kind, s.tag, pl?.name ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).padding(.bottom, 10)
+                Eyebrow(text: [kind, s.tag, pl?.name ?? ""].filter { !$0.isEmpty }.joined(separator: " · "), color: ink).padding(.bottom, 10)
                 Text(s.t?.title.isEmpty == false ? s.t!.title : s.it.name)
-                    .font(.ag(28, .bold)).kerning(-0.5).foregroundStyle(Theme.text).lineLimit(2)
+                    .font(.ag(28, .bold)).kerning(-0.5).foregroundStyle(ink).lineLimit(2)
                 if !meta.isEmpty {
-                    Text(meta.joined(separator: "  ·  ")).font(.ag(13, .semibold)).foregroundStyle(Theme.text.opacity(0.86))
+                    Text(meta.joined(separator: "  ·  ")).font(.ag(13, .semibold)).foregroundStyle(ink.opacity(0.86))
                         .lineLimit(1).padding(.top, 12)
                 }
                 if !plot.isEmpty {
-                    Text(plot).font(.ag(14)).lineSpacing(3).foregroundStyle(Theme.soft).lineLimit(2).padding(.top, 12)
+                    Text(plot).font(.ag(14)).lineSpacing(3).foregroundStyle(ink.opacity(0.82)).lineLimit(2).padding(.top, 12)
                 }
                 NavigationLink(value: s.it) { Label("Details", systemImage: "info.circle") }
                     .buttonStyle(.agWhite).padding(.top, 18)
             }
+            .shadow(color: .black.opacity(dark ? 0 : 0.35), radius: 7, y: 1)
             .padding(.horizontal, 24).padding(.bottom, 60)
         }
         .frame(height: height)
         .clipped()
     }
 
+    /// the text over the picture: white on a light palette too, over a dark corner (see slide)
+    private var dark: Bool { Look.shared.isDark }
+    private var ink: Color { dark ? Theme.text : .white }
+    private var veil: Color { dark ? Theme.bg : Color(hex: "#080a10") }
+
     private func dots(_ i: Int) -> some View {
         HStack(spacing: 9) {
             if n > 1 {
                 ForEach(0..<n, id: \.self) { k in
-                    SwiftUI.Capsule().fill(k == i ? Theme.text : Theme.text.opacity(0.35))
+                    SwiftUI.Capsule().fill(k == i ? ink : ink.opacity(dark ? 0.35 : 0.5))
                         .frame(width: k == i ? 22 : 5, height: 5)
                         .padding(.vertical, 12).contentShape(Rectangle())   // easier to tap than it looks
                         .onTapGesture { withAnimation { index = k + 1 } }
