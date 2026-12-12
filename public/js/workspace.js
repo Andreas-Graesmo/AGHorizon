@@ -673,7 +673,9 @@ function cardHtml(it, o = {}) {
   if (!vod && !sub) { const now = nowNext(it).now; if (now && now[2]) sub = now[2]; }
   const rating = vod && it.rating ? `<span class="badge"><svg class="ic"><use href="#i-star"/></svg>${esc(it.rating)}</span>` : '';
   const fresh = kind === 'series' ? newCount(it.uid) : 0;   // new episodes (newepisodes.js)
-  const tag = o.tag ? `<span class="badge kind">${esc(o.tag)}</span>` : fresh ? `<span class="badge kind new">${fresh} new</span>` : '';
+  // o.fresh: Continue watching's own tag for a show with new episodes (whichever card stands for it there)
+  const tag = o.tag ? `<span class="badge kind">${esc(o.tag)}</span>` : o.fresh ? '<span class="badge kind new">New episodes</span>'
+    : fresh && o.fresh !== 0 ? `<span class="badge kind new">${fresh} new</span>` : '';
   const remove = o.remove ? `<button class="c-remove" data-remove title="${esc(o.remove)}" aria-label="${esc(o.remove)}"><svg class="ic"><use href="#i-x"/></svg></button>` : '';
   return `<div class="card ${vod ? 'poster-card' : 'live-card'}${remove ? ' removable' : ''}" data-uid="${esc(it.uid)}" tabindex="0" role="button" title="${esc(title)}">
     <div class="c-img">${imgHtml(pic, vod)}${rating}${tag}${remove}${vod ? '' : '<button class="multi-btn" data-multi title="Add to Multi view" aria-label="Add to Multi view"><svg class="ic"><use href="#i-multi"/></svg></button>'}${o.fav === false ? '' : `<button class="fav${fav ? ' on' : ''}" data-fav aria-label="Favorite"><svg class="ic"><use href="#${fav ? 'i-heart-fill' : 'i-heart'}"/></svg></button>`}${pct ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>

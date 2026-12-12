@@ -54,6 +54,7 @@ struct DetailView: View {
         do {
             let d = try await model.library.detail(item, p)
             detail = d
+            discover.detailLoaded(item, d)
             if season == 0 {
                 // the season of the episode you watched last, else the first
                 let last = model.recent.first { $0["seriesUid"]?.string == item.uid }

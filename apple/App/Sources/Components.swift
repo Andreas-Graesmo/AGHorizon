@@ -62,17 +62,24 @@ struct PosterCell: View {
             CardImage(url: item.logo, name: item.name, progress: model.progress(item.uid).map { $0.watched ? 0 : $0.fraction } ?? 0)
                 .overlay(alignment: .topTrailing) {
                     let n = discover.newCount(item.uid)
-                    if n > 0 {
-                        Text(n == 1 ? "NEW" : "\(n) NEW").font(.ag(10, .heavy)).kerning(0.4)
-                            .padding(.horizontal, 6).padding(.vertical, 3)
-                            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 6))
-                            .foregroundStyle(Theme.accentInk)
-                            .padding(6)
-                    }
+                    if n > 0 { NewTag(text: n == 1 ? "New" : "\(n) new") }
                 }
             CardTitle(title: item.name, sub: sub)
         }
         .contentShape(Rectangle())
+    }
+}
+
+/// .badge.new: new episodes, on a card's picture
+struct NewTag: View {
+    var text: String
+
+    var body: some View {
+        Text(text.uppercased()).font(.ag(10, .heavy)).kerning(0.4)
+            .padding(.horizontal, 6).padding(.vertical, 3)
+            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 6))
+            .foregroundStyle(Theme.accentInk)
+            .padding(6)
     }
 }
 
@@ -187,17 +194,20 @@ func matches(_ it: Item, _ q: String) -> Bool {
 /// Remove from history where the card is history (the dashboard's Recently watched rows and Recently viewed).
 struct CardMenu: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var discover: Discover
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var router: Router
     var uid: String
     var history = false
     /// a channel's list a swipe goes through, when played from here
     var channels: [Item] = []
+    /// the card's own snapshot, for one that is neither loaded nor kept (Continue watching's next episode)
+    var snap: JSON? = nil
 
     var body: some View {
         // what is loaded, else the card's own record of it (an episode, or a playlist that isn't loaded)
         let loaded = model.item(uid)
-        if let it = loaded ?? model.snapItem(uid) {
+        if let it = loaded ?? model.snapItem(uid) ?? snap.flatMap(AppModel.item(fromSnap:)) {
             switch it.kind {
             case .live:
                 if let ch = loaded {
@@ -220,6 +230,14 @@ struct CardMenu: View {
                 }
             case .series:
                 Button { router.open(it, model: model) } label: { Label("Open", systemImage: "info.circle") }
+            }
+            // new episodes of a series (an episode's: its series'), followed or not
+            let show = it.kind == .series ? it.uid : it.kind == .episode ? it.seriesUid : ""
+            if !show.isEmpty {
+                let on = discover.following(show)
+                Button { discover.setFollowing(show, !on) } label: {
+                    Label(on ? "Stop following new episodes" : "Follow new episodes", systemImage: on ? "bell.slash" : "bell")
+                }
             }
             let fav = it.kind == .episode ? model.seriesOf(it) ?? it : it
             Button { model.toggleFav(fav) } label: {
@@ -259,7 +277,7 @@ struct CardMenu: View {
 
 extension View {
     /// the card's long-press menu
-    func cardMenu(_ uid: String, history: Bool = false, channels: [Item] = []) -> some View {
-        contextMenu { CardMenu(uid: uid, history: history, channels: channels) }
+    func cardMenu(_ uid: String, history: Bool = false, channels: [Item] = [], snap: JSON? = nil) -> some View {
+        contextMenu { CardMenu(uid: uid, history: history, channels: channels, snap: snap) }
     }
 }

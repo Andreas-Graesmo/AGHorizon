@@ -540,6 +540,17 @@ function cardMenuItems(it, host) {
       persistProgress(); renderRoute(ui.route);
     } });
   } else items.push({ label: 'Open', icon: 'i-info', run: () => openItem(it) });
+  // new episodes of a series (an episode's: its series'), followed or not (newepisodes.js)
+  const sUid = kind === 'series' ? it.uid : kind === 'episode' ? it.seriesUid : '';
+  if (sUid && it.pid && !it.dlCard) {
+    const on = neFollowing(sUid);
+    items.push({ label: on ? 'Stop following new episodes' : 'Follow new episodes', icon: 'i-bell', run: () => {
+      neSetFollow(sUid, !on);
+      toast(on ? 'You won’t hear about new episodes of this series.' : 'You’ll hear about new episodes of this series.');
+      if (!on) { const p = playlistById(it.pid); if (p) newEpScan(p); }
+      renderRoute(ui.route);
+    } });
+  }
   const favIt = kind === 'episode' ? playerFavItem(it) : it;   // an episode's heart is its series'
   const fav = state.favs.has(favIt.uid);
   items.push({ label: fav ? 'Remove from favorites' : 'Add to favorites', icon: fav ? 'i-heart-fill' : 'i-heart', run: () => toggleFavItem(favIt) });
@@ -747,8 +758,7 @@ function renderHero() {
 const DASH_ROWS = [
   ['favorites', 'Live now on your favorites', 'Your favorite channels.'],
   ['fav-vod', 'Your favorite series and movies', ''],
-  ['continue', 'Continue watching', 'Movies and episodes you started and haven’t finished.'],
-  ['new-eps', 'New episodes', 'Series you follow (favorites, and those you watch) that got new episodes.'],
+  ['continue', 'Continue watching', 'Movies and episodes you started and haven’t finished, the next episode of the series you watch, and series you follow that got new episodes.'],
   ['football', 'Live football', 'Your teams’ matches while they are on, one card per match with the channels showing it. Only shows during a match.'],
   ['recent-live', 'Recently watched live TV', ''],
   ['recent-series', 'Recently watched series', ''],
@@ -775,7 +785,7 @@ const DASH_RECENT = { live: 'recent-live', episode: 'recent-series', series: 're
 function dashOrder() {
   const rows = dashRows();
   if (!dashAuto()) return rows;
-  const first = ['favorites', 'fav-vod', 'football', 'continue', 'new-eps'];
+  const first = ['favorites', 'fav-vod', 'football', 'continue'];
   const last = new Map();   // recent row -> how long ago it was watched (its place in the history, newest first)
   state.recent.forEach((r, i) => { const id = DASH_RECENT[r.kind]; if (id && !last.has(id) && playlistById(r.pid)) last.set(id, i); });
   const rank = (r) => {
@@ -833,19 +843,47 @@ function renderDashboard() {
   const shows = new Set();
   const recSeries = mine(state.recent).filter((r) => (r.kind === 'episode' || r.kind === 'series') && !shows.has(r.seriesUid || r.uid) && shows.add(r.seriesUid || r.uid));
   const recMovies = mine(state.recent).filter((r) => r.kind === 'movie');
-  // started and not finished: one card per show, the last watched first, with how much is left
+  // Continue watching, one card per show, the latest first: a film or an episode started and not finished (with how
+  // much is left); the next episode of a show whose last watched one is finished; and a followed series with new
+  // episodes, tagged so (newepisodes.js).
+  const cont = [];
   const going = new Set();
-  const cont = mine(state.recent).filter((r) => {
-    if (r.kind !== 'movie' && r.kind !== 'episode') return false;
+  const done = (pr) => pr && (pr.w || (pr.d && pr.t / pr.d > 0.95));
+  for (const r of mine(state.recent)) {
+    const key = r.kind === 'series' ? r.uid : r.seriesUid || r.uid;
+    if (going.has(key) || (r.kind !== 'movie' && r.kind !== 'episode' && r.kind !== 'series')) continue;
     const pr = progressOf(r.uid);
-    if (!pr || pr.w || !pr.d || pr.t < 30 || pr.t / pr.d > 0.95) return false;
-    const key = r.seriesUid || r.uid;
-    return !going.has(key) && going.add(key);
-  });
-  const contCard = (r) => {
-    const pr = progressOf(r.uid), left = Math.max(1, Math.round((pr.d - pr.t) / 60));
-    const ep = r.kind === 'episode' ? `S${String(r.season || 1).padStart(2, '0')}E${String(r.num || 0).padStart(2, '0')} · ` : '';
-    return cardHtml(r, { tag: '', sub: `${ep}${left} min left` });
+    if ((r.kind === 'movie' || r.kind === 'episode') && pr && !pr.w && pr.d && pr.t >= 30 && !done(pr)) {
+      going.add(key);
+      cont.push({ at: r.ts || 0, it: r, left: Math.max(1, Math.round((pr.d - pr.t) / 60)) });
+      continue;
+    }
+    if (r.kind === 'movie') continue;
+    const fresh = newCount(key);
+    const next = r.kind === 'episode' && done(pr) ? neNext(r) : null;
+    const nextIt = next && { pid: r.pid, uid: `${r.pid}:e${next[0]}`, id: next[0], kind: 'episode', name: next[3] || r.name, logo: '', seriesUid: r.seriesUid,
+      seriesName: r.seriesName, seriesLogo: r.seriesLogo, season: next[1], num: next[2] };
+    if (nextIt && done(progressOf(nextIt.uid))) continue;   // watched further on another way: its own entry decides
+    if (!nextIt && !fresh) continue;
+    going.add(key);
+    const rec = newEps[key];
+    cont.push({ at: Math.max(r.ts || 0, fresh ? rec.at : 0), it: nextIt || rec.s || r, next: !!nextIt, fresh });
+  }
+  // followed series with new episodes not in the history (a favorite not watched here)
+  for (const [uid, rec] of Object.entries(newEps)) {
+    if (going.has(uid) || !newCount(uid) || !playlistById(rec.s.pid)) continue;
+    going.add(uid);
+    cont.push({ at: rec.at, it: rec.s, fresh: newCount(uid) });
+  }
+  cont.sort((a, b) => b.at - a.at);
+  const contCard = (c) => {
+    const r = c.it;
+    const ep = r.kind === 'episode' ? `S${String(r.season || 1).padStart(2, '0')}E${String(r.num || 0).padStart(2, '0')}` : '';
+    const o = { tag: '', fresh: c.fresh || 0 };
+    if (c.left) return cardHtml(r, { ...o, sub: `${ep ? `${ep} · ` : ''}${c.left} min left` });
+    if (c.next) return cardHtml(r, { ...o, sub: `Next: ${ep}` });
+    const f = newEps[r.uid].fresh;
+    return cardHtml(r, { ...o, sub: f.length === 1 ? `New: ${epCode(f[0])}` : `${f.length} new episodes` });
   };
   const added = [...allCachedItems().movie].sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, RAIL_MAX);
   const card = (s) => cardHtml(s, { tag: '' });
@@ -853,7 +891,6 @@ function renderDashboard() {
     favorites: () => dashRail('Live now on your favorites', favLive, chanCard, 'favorites'),
     'fav-vod': () => dashRail('Your favorite series and movies', favVod, card, 'favorites'),
     continue: () => dashRail('Continue watching', cont, contCard),
-    'new-eps': () => dashRail('New episodes', newEpItems(), (s) => { const f = newEps[s.uid].fresh; return cardHtml(s, { sub: f.length === 1 ? `New: ${epCode(f[0])}` : `${f.length} new episodes` }); }),
     // filled in afterwards, when the guide has been searched (football.js): it never holds the dashboard up
     football: () => `<div id="dashFb">${typeof fbDashHtml === 'function' ? fbDashHtml() : ''}</div>`,
     'recent-live': () => dashRail('Recently watched live TV', recLive, chanCard, 'recent', 'recent-live'),

@@ -12,8 +12,11 @@ final class Discover: ObservableObject {
     @Published private(set) var trending: [(it: Item, t: TMDBTitle)] = []
     /// the first answer about trending came (or failed): until then Home doesn't fall back to Recently added
     @Published private(set) var trendDone = false
-    /// series uid -> { mod, at, eps: [episode id], fresh: [{ uid, season, num, title }], s: series snapshot }
+    /// series uid -> { mod, at, eps: [episode id], list: [[episode id, season, num, title]] in order,
+    /// fresh: [{ uid, season, num, title }], s: series snapshot }
     @Published private(set) var newEps: [String: JSON] = [:]
+    /// series uid -> 1 followed / 0 not, as set in a card's menu
+    @Published private(set) var neFollow: [String: JSON] = [:]
     /// a short notice at the bottom of the screen ("New episode of …")
     @Published var notice: String?
 
@@ -130,13 +133,34 @@ final class Discover: ObservableObject {
     /// what this profile follows: read again when switching
     func loadProfile() {
         newEps = model.store.get("tuner.newEps")?.object ?? [:]
+        neFollow = model.store.get("tuner.neFollow")?.object ?? [:]
     }
 
     private func saveNewEps() { model.store.set("tuner.newEps", .object(newEps)) }
 
-    func newCount(_ uid: String) -> Int { newEps[uid]?["fresh"]?.array?.count ?? 0 }
+    func newCount(_ uid: String) -> Int { following(uid) ? newEps[uid]?["fresh"]?.array?.count ?? 0 : 0 }
 
-    /// the series followed in a playlist: favorites, and the shows in the history
+    /// followed for new episodes: as set in a card's menu; else your favorite series and the shows in your history
+    func following(_ uid: String) -> Bool {
+        if let on = neFollow[uid]?.number { return on != 0 }
+        return model.isFav(uid) || model.recent.contains { r in
+            (r["kind"]?.string == "series" ? r["uid"]?.string : r["seriesUid"]?.string) == uid
+        }
+    }
+
+    func setFollowing(_ uid: String, _ on: Bool) {
+        neFollow[uid] = .number(on ? 1 : 0)
+        model.store.set("tuner.neFollow", .object(neFollow))
+        if !on, case .object(var o)? = newEps[uid] {
+            o["fresh"] = .array([])
+            newEps[uid] = .object(o)
+            saveNewEps()
+        }
+        if on { Task { await scanNewEpisodes() } }
+    }
+
+    /// The series of a playlist whose episodes are kept track of: those followed, and the shows in the history even
+    /// when not followed (Continue watching needs their next episode)
     private func followed(_ pid: String) -> [String] {
         var out: [String] = []
         func add(_ s: String?) { if let s, !s.isEmpty, !out.contains(s) { out.append(s) } }
@@ -145,11 +169,27 @@ final class Discover: ObservableObject {
             let k = r["kind"]?.string
             if k == "series" { add(r["uid"]?.string) } else if k == "episode" { add(r["seriesUid"]?.string) }
         }
+        for (uid, on) in neFollow where on.number == 1 && uid.hasPrefix(pid + ":") { add(uid) }
         return out
     }
 
-    /// Each followed series whose "last modified" changed has its episodes asked for again, one at a time; episodes not
-    /// seen before are new. The first time a series is followed its episodes are only noted. Xtream only.
+    /// the episode after this one (of a show kept track of), as a snapshot to show and play, or nil
+    func next(after ep: JSON) -> JSON? {
+        guard let show = ep["seriesUid"]?.string, let pid = ep["pid"]?.string,
+              let list = newEps[show]?["list"]?.array, let id = ep["id"]?.string,
+              let i = list.firstIndex(where: { $0[0]?.string == id }), i + 1 < list.count else { return nil }
+        let n = list[i + 1]
+        guard let nid = n[0]?.string else { return nil }
+        var o: [String: JSON] = ["uid": .string("\(pid):e\(nid)"), "pid": .string(pid), "id": .string(nid), "kind": .string("episode"),
+                                 "name": .string(n[3]?.string ?? ""), "seriesUid": .string(show),
+                                 "season": n[1] ?? .number(1), "num": n[2] ?? .number(0)]
+        for k in ["seriesName", "seriesLogo"] { if let v = ep[k] { o[k] = v } }
+        return .object(o)
+    }
+
+    /// Each series kept track of whose "last modified" changed has its episodes asked for again, one at a time;
+    /// episodes not seen before are new (for a series followed). The first time a series is seen its episodes are only
+    /// noted. Xtream only.
     func scanNewEpisodes() async {
         guard !neBusy else { return }
         neBusy = true
@@ -161,19 +201,12 @@ final class Discover: ObservableObject {
             for uid in followed(p.id) {
                 guard let s = byUid[uid] else { continue }
                 let rec = newEps[uid]
-                let due = rec == nil || (s.added != 0 ? rec?["mod"]?.number != s.added
+                // (and once more for a record from before the episode list was kept)
+                let due = rec == nil || rec?["list"] == nil || (s.added != 0 ? rec?["mod"]?.number != s.added
                                                       : AppModel.now - (rec?["at"]?.number ?? 0) > Self.recheck)
                 guard due, let d = try? await model.library.detail(s, p, fresh: true) else { continue }
-                let eps = d.seasons.keys.sorted().flatMap { d.seasons[$0] ?? [] }
-                let had = Set((rec?["eps"]?.array ?? []).compactMap(\.string))
-                let fresh: [JSON] = rec == nil ? [] : eps.filter { !had.contains($0.id) }.map {
-                    ["uid": .string($0.uid), "season": .number(Double($0.season)), "num": .number(Double($0.num)), "title": .string($0.title)]
-                }
-                let all = (rec?["fresh"]?.array ?? []) + fresh
-                newEps[uid] = ["mod": .number(s.added), "at": .number(AppModel.now), "eps": .array(eps.map { .string($0.id) }),
-                               "fresh": .array(Array(all.suffix(20))), "s": .object(AppModel.snap(s))]
+                let fresh = store(s, d, notify: true)
                 if !fresh.isEmpty { found.append((s.name, fresh)) }
-                saveNewEps()
             }
         }
         if let first = found.first {
@@ -181,6 +214,33 @@ final class Discover: ObservableObject {
             notice = fresh.count == 1 ? "New episode of \(name): \(Self.epCode(fresh[0]))" : "\(fresh.count) new episodes of \(name)"
             if found.count > 1 { notice! += " (and \(found.count - 1) more series)" }
         }
+    }
+
+    /// Keep a series' episodes. Those not there last time are new, for a series followed and when `notify` (a scan;
+    /// a series opened has them in view). Returns the new ones.
+    @discardableResult private func store(_ s: Item, _ d: Library.Detail, notify: Bool) -> [JSON] {
+        let eps = d.seasons.keys.sorted().flatMap { (d.seasons[$0] ?? []).sorted { $0.num < $1.num } }
+        guard !eps.isEmpty else { return [] }
+        let rec = newEps[s.uid]
+        let follow = following(s.uid)
+        let had = Set((rec?["eps"]?.array ?? []).compactMap(\.string))
+        let fresh: [JSON] = rec == nil || !follow || !notify ? [] : eps.filter { !had.contains($0.id) }.map {
+            ["uid": .string($0.uid), "season": .number(Double($0.season)), "num": .number(Double($0.num)), "title": .string($0.title)]
+        }
+        let all = follow ? (rec?["fresh"]?.array ?? []) + fresh : []
+        let at = fresh.isEmpty && rec != nil ? rec?["at"]?.number ?? AppModel.now : AppModel.now
+        newEps[s.uid] = ["mod": .number(s.added), "at": .number(at), "eps": .array(eps.map { .string($0.id) }),
+                         "list": .array(eps.map { .array([.string($0.id), .number(Double($0.season)), .number(Double($0.num)), .string($0.title)]) }),
+                         "fresh": .array(Array(all.suffix(20))), "s": .object(AppModel.snap(s))]
+        saveNewEps()
+        return fresh
+    }
+
+    /// a series' page loaded its episodes: kept, when it is one kept track of (so the next episode is known at once)
+    func detailLoaded(_ s: Item, _ d: Library.Detail) {
+        guard s.kind == .series, s.xtream, newEps[s.uid] != nil || followed(s.pid).contains(s.uid) else { return }
+        if let r = newEps[s.uid], r["list"] != nil, s.added != 0, r["mod"]?.number == s.added { return }
+        store(s, d, notify: false)
     }
 
     static func epCode(_ e: JSON) -> String {
@@ -195,14 +255,6 @@ final class Discover: ObservableObject {
             newEps[uid] = .object(o)
         }
         saveNewEps()
-    }
-
-    /// the dashboard's row: the series with new episodes, newest find first
-    var newEpItems: [JSON] {
-        newEps.values
-            .filter { ($0["fresh"]?.array?.isEmpty == false) && model.playlist($0["s"]?["pid"]?.string ?? "") != nil }
-            .sorted { ($0["at"]?.number ?? 0) > ($1["at"]?.number ?? 0) }
-            .compactMap { $0["s"] }
     }
 }
 

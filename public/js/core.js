@@ -37,7 +37,7 @@ function hashStr(s) {
    apart from the others'. The first profile ("main") keeps the plain keys, as before profiles; another one's keys end
    in @<its id>. Everything else (playlists, the app's settings) is the same for everyone on this device. */
 const PROFILE_KEYS = new Set(['tuner.recent', 'tuner.favs', 'tuner.favdata', 'tuner.progress', 'tuner.recentGone', 'tuner.reminders',
-  'tuner.newEps', 'tuner.fbTeams', 'tuner.fbTeamsAt', 'tuner.fbMain', 'tuner.fbTeam', 'tuner.fbTeamLast', 'tuner.fbDash',
+  'tuner.newEps', 'tuner.neFollow', 'tuner.fbTeams', 'tuner.fbTeamsAt', 'tuner.fbMain', 'tuner.fbTeam', 'tuner.fbTeamLast', 'tuner.fbDash',
   'tuner.dashRows', 'tuner.dashAuto', 'tuner.hiddenCats', 'tuner.audioLang', 'tuner.subLang']);
 // Which profile: the one picked last – unless this device starts as a set one (Settings › Profiles › Start as), which
 // it does once per start of the app (not when the page loads again after switching profile).
@@ -324,6 +324,7 @@ async function loadDetail(it) {
     } else {
       const j = await apiJson(xt.api(p, 'get_series_info', `&series_id=${it.id}`), p);
       state.detail[it.uid] = { info: j.info || {}, seasons: buildSeasons(it, p, j) };
+      if (typeof neDetailLoaded === 'function') neDetailLoaded(it, state.detail[it.uid].seasons);   // newepisodes.js
     }
   } catch (e) {
     if (!had) state.detail[it.uid] = { info: {}, error: e.message };

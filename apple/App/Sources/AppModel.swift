@@ -501,8 +501,7 @@ extension AppModel {
     static let dashRows: [(id: String, name: String, about: String)] = [
         ("favorites", "Live now on your favorites", "Your favorite channels."),
         ("fav-vod", "Your favorite series and movies", ""),
-        ("continue", "Continue watching", "Movies and episodes you started and haven’t finished."),
-        ("new-eps", "New episodes", "Series you follow (favorites, and those you watch) that got new episodes."),
+        ("continue", "Continue watching", "Movies and episodes you started and haven’t finished, the next episode of the series you watch, and series you follow that got new episodes."),
         ("football", "Live football", "Your teams’ matches while they are on, one card per match with the channels showing it. Only shows during a match."),
         ("recent-live", "Recently watched live TV", ""),
         ("recent-series", "Recently watched series", ""),
@@ -546,7 +545,7 @@ extension AppModel {
     var dashOrder: [DashRow] {
         let rows = dashRowsSet
         guard dashAuto else { return rows }
-        let first = ["favorites", "fav-vod", "football", "continue", "new-eps"]
+        let first = ["favorites", "fav-vod", "football", "continue"]
         let kinds = ["live": "recent-live", "episode": "recent-series", "series": "recent-series", "movie": "recent-movies"]
         var last: [String: Int] = [:]
         for (i, r) in recent.enumerated() {
