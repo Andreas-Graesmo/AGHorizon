@@ -71,7 +71,8 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
 .btn.ghost { background: var(--panel-3); color: var(--text); }
 .btn.ghost:hover { filter: brightness(1.12); }
 .btn.small { padding: 6px 12px; font-size: 13px; border-radius: 8px; }
-.btn.white { background: #fff; color: #111; }
+.btn.white { background: #fff; color: #111; text-shadow: none; }
+.btn.white:hover { filter: none; background: #dfe3ea; }   /* brightness can't lighten white: a shade darker instead */
 .btn.white small { display: block; font-weight: 500; font-size: 11px; opacity: .7; line-height: 1.1; }
 .btn.on { color: var(--accent); }
 .icon-btn { appearance: none; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 8px; border-radius: 9px; display: inline-grid; place-items: center; line-height: 1; }
