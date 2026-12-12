@@ -23,7 +23,7 @@ npm install
 npm run build
 ```
 
-The app's files are then in `tizen/build/www`. GitHub Actions builds them too, on every push to the `tizen` branch
+The app's files are then in `tizen/build/www`. GitHub Actions builds them too, on every push to `test` and `main` that changes them
 (Actions › Samsung TV › the run › Artifacts › `AG-Horizon-Tizen`).
 
 ## Install on your own TV
