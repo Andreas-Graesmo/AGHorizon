@@ -674,7 +674,9 @@ function cardHtml(it, o = {}) {
   const rating = vod && it.rating ? `<span class="badge"><svg class="ic"><use href="#i-star"/></svg>${esc(it.rating)}</span>` : '';
   const fresh = kind === 'series' ? newCount(it.uid) : 0;   // new episodes (newepisodes.js)
   // o.fresh: Continue watching's own tag for a show with new episodes (whichever card stands for it there)
-  const tag = o.tag ? `<span class="badge kind">${esc(o.tag)}</span>` : o.fresh ? '<span class="badge kind new">New episodes</span>'
+  // beside a rating it says "New ep" when the card is narrow (style.css)
+  const tag = o.tag ? `<span class="badge kind">${esc(o.tag)}</span>`
+    : o.fresh ? `<span class="badge kind new">${rating ? '<span class="ne-long">New episodes</span><span class="ne-short">New ep</span>' : 'New episodes'}</span>`
     : fresh && o.fresh !== 0 ? `<span class="badge kind new">${fresh} new</span>` : '';
   const remove = o.remove ? `<button class="c-remove" data-remove title="${esc(o.remove)}" aria-label="${esc(o.remove)}"><svg class="ic"><use href="#i-x"/></svg></button>` : '';
   return `<div class="card ${vod ? 'poster-card' : 'live-card'}${remove ? ' removable' : ''}" data-uid="${esc(it.uid)}" tabindex="0" role="button" title="${esc(title)}">
