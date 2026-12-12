@@ -2,7 +2,7 @@
 /* Builds the Samsung TV app's files into build/www (README.md says how to sign and install them):
      - public/ as it is, with the Samsung shell (src/) in front of the page's own scripts in index.html;
      - every script turned into JavaScript a 2019 Samsung TV runs (Tizen 5.0's browser is Chromium 63);
-     - config.xml with the version from package.json, and the icon.
+     - config.xml with the version from package.json (as three numbers: tizenVersion below), and the icon.
    node build.js [--out dir] */
 const fs = require('fs');
 const path = require('path');
@@ -16,7 +16,14 @@ const TARGET = 'chrome63';
 
 // "3.4.0-beta.10" -> "3.4.0": Tizen takes numbers only
 const version = require(path.join(ROOT, 'package.json')).version;
-const tizenVersion = version.replace(/-.*$/, '');
+// A TV's version is three numbers only, and each upload to Seller Office needs a higher one than the last: the third
+// holds the patch and the beta (3.4.0-beta.10 → 3.4.10, 3.4.0 → 3.4.99, 3.4.1-beta.2 → 3.4.102), so betas count up
+// and the stable version comes after its betas.
+const tizenVersion = (() => {
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?/.exec(version);
+  if (!m || (m[4] && +m[4] > 98)) throw new Error(`package.json version ${version}: expected x.y.z or x.y.z-beta.n (n up to 98)`);
+  return `${m[1]}.${m[2]}.${+m[3] * 100 + (m[4] ? +m[4] : 99)}`;
+})();
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
