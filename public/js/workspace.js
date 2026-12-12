@@ -687,8 +687,15 @@ const SORTS = {
 const SORT_LABELS = { added: 'Newest', az: 'A – Z', rating: 'Top rated', year: 'Release year', '': 'Provider order' };
 const refineActive = () => ws.refine.rating > 0 || ws.refine.year > 0 || ws.refine.fav;
 
+// The view (category, refine, search, sort) of a list, kept per list: sorting thousands of titles each time the page
+// opened was most of its time on a TV. Not kept for favorites, which change as you go.
+const vodViews = new WeakMap();
 function buildVodView() {
   const q = ws.vq.trim().toLowerCase();
+  const fav = ws.cat === '*fav' || ws.refine.fav;
+  const key = JSON.stringify([ws.cat, ws.sort, ws.refine, q]);
+  let views = vodViews.get(ws.items);
+  if (!fav && views && views.has(key)) { ws.vodView = views.get(key); return; }
   let list = ws.items;
   if (ws.cat === '*fav') list = list.filter((c) => state.favs.has(c.uid));
   else if (ws.cat !== '*') list = list.filter((c) => c.group === ws.cat);
@@ -698,6 +705,10 @@ function buildVodView() {
   if (q) list = list.filter((c) => c.name.toLowerCase().includes(q));
   if (SORTS[ws.sort]) list = [...list].sort(SORTS[ws.sort]);
   ws.vodView = list;
+  if (fav) return;
+  if (!views) vodViews.set(ws.items, (views = new Map()));
+  if (views.size > 30) views.clear();
+  views.set(key, list);
 }
 
 function renderCats() {

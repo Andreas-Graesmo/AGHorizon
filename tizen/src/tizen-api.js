@@ -8,6 +8,9 @@
   const realFetch = window.fetch.bind(window);
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   const fail = (status, error) => json(status, { error });
+  // a big answer handed over as it is: no JSON text made here only to be read back by the page (the guide)
+  const direct = (body) => ({ ok: true, status: 200, statusText: 'OK', headers: new Headers({ 'Content-Type': 'application/json' }),
+    json: async () => body, text: async () => JSON.stringify(body), clone: () => direct(body) });
 
   /* ── TheSportsDB (server-rs/src/fixtures.rs): a team's next and last matches, a league's matches on a day ── */
   const TSDB = 'https://www.thesportsdb.com/api/v1/json/123';
@@ -133,7 +136,7 @@
         if (!/^https?:\/\//i.test(url || '')) return fail(400, 'Invalid URL');
         try { return await realFetch(url); } catch (e) { return fail(502, 'Could not reach the provider'); }
       }
-      case '/api/epg': return json(200, await tzEpg(JSON.parse((init && init.body) || '{}')));
+      case '/api/epg': return direct(await tzEpg(JSON.parse((init && init.body) || '{}')));
       case '/api/fixtures': return fixtures(q);
       case '/api/schedule': return schedule(q);
       case '/api/trending': case '/api/toprated': case '/api/genres': case '/api/tmdb':
