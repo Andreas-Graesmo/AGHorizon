@@ -637,7 +637,7 @@ $('#gOnlyEpg').onchange = () => { guideState.dirty = true; gScroll.scrollTop = 0
 /* ─────────────────────────────── cards (posters / tiles) ─────────────────────────────── */
 function imgHtml(it, vod) {
   return it.logo && /^https?:\/\//i.test(it.logo)
-    ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(it.logo)}" data-i="${esc(vod ? '' : initials(it.name))}" alt="">`
+    ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(it.logo)}" data-i="${esc(vod ? '' : initials(it.name))}" alt="">`
     : vod ? '<svg class="ic ph-film"><use href="#i-film"/></svg>' : `<span class="ph">${esc(initials(it.name))}</span>`;
 }
 
@@ -905,7 +905,7 @@ function renderDetail() {
       const still = pic(e.logo) && e.logo !== (e.seriesLogo || it.logo) ? pic(e.logo) : '';
       const bg = still || pic(e.seriesLogo) || pic(it.logo);
       return `<div class="ep${e.uid === playingUid ? ' playing' : ''}${off ? ' off' : ''}" data-act="ep" data-uid="${esc(e.uid)}"${off ? ' title="Not downloaded"' : ''}>
-          <div class="ep-thumb${still ? '' : ' poster'}">${bg ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(bg)}" alt="" onerror="this.remove()">` : ''}
+          <div class="ep-thumb${still ? '' : ' poster'}">${bg ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(bg)}" alt="" onerror="this.remove()">` : ''}
             <span class="ep-n">${e.num || ''}</span><span class="ep-play"><svg class="ic fill"><use href="#i-play"/></svg></span>${pct || watched ? `<div class="bar"><i style="width:${watched ? 100 : pct}%"></i></div>` : ''}</div>
           <div class="ep-main"><div class="ep-t">${esc(e.title)}</div>${e.plot ? `<div class="ep-p">${esc(e.plot)}</div>` : ''}</div>
           <span class="ep-d">${watched ? '<svg class="ic ep-w" aria-label="Watched"><use href="#i-check"/></svg>' : esc(e.duration || '')}</span>${dlb}
@@ -961,7 +961,7 @@ function renderDetail() {
         </div>
       </div></div>
     </div>
-    ${crew.length ? `<div class="dt-sec dt-cast"><h3>Cast &amp; crew<small>${crew.length}</small></h3><div class="cast-row">${crew.map(([n, r, ph]) => `<div class="cast"><div class="av">${esc(initials(n))}${ph ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(ph)}" alt="">` : ''}</div><b>${esc(n)}</b><small>${esc(r)}</small></div>`).join('')}</div></div>` : ''}
+    ${crew.length ? `<div class="dt-sec dt-cast"><h3>Cast &amp; crew<small>${crew.length}</small></h3><div class="cast-row">${crew.map(([n, r, ph]) => `<div class="cast"><div class="av">${esc(initials(n))}${ph ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(ph)}" alt="">` : ''}</div><b>${esc(n)}</b><small>${esc(r)}</small></div>`).join('')}</div></div>` : ''}
     </div>
     ${seriesBlock ? `<div class="dt-sec">${seriesBlock}</div>` : '<div class="dt-end"></div>'}</div>`;
   box.scrollTop = keep;

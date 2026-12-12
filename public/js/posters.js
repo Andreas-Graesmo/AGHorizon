@@ -66,7 +66,7 @@ function posterShow(it, url) {
   for (const c of document.querySelectorAll(`.poster-card[data-uid="${CSS.escape(it.uid)}"] .c-img`)) {
     const old = c.querySelector('img, .ph-film');
     const img = document.createElement('img');
-    img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; img.alt = ''; img.src = url;
+    img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer'; img.alt = ''; img.src = url;
     img.dataset.poster = '1';
     if (old) old.replaceWith(img); else c.prepend(img);
   }
