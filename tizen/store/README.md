@@ -91,9 +91,15 @@ the app (no violence, no purchases, no ads, no user-to-user chat).
 
 > AG Horizon is a player for the user's own IPTV subscription and ships with no content. To try it, add a free, legal
 > playlist: open the app › Add playlist › M3U URL, and enter
-> `https://iptv-org.github.io/iptv/countries/no.m3u` (public free-to-air channels collected by the iptv-org project).
+> `https://iptv-org.github.io/iptv/countries/us.m3u` (public free-to-air channels collected by the iptv-org project).
 > The guide, Trending and Top rated work without any further set-up. Keys: arrows and OK to move and choose, Back to
 > go back (and to leave the player), CH +/− to change channel while watching, the number keys to pick a channel.
+
+## App Description File
+
+`AG Horizon App Description.pptx`: Samsung's template (v1.42) filled in – UI structure, usage scenario, menus with
+screenshots, key policy, languages. Upload it under Verification Info › App Description File; update its revision
+history when the app changes in a way testers would notice.
 
 ## Checklist
 
