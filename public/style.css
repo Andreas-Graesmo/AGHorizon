@@ -272,11 +272,14 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .hero-meta span + span::before { content: "·"; margin: 0 8px; opacity: .6; }
 .hero-plot { margin-top: 12px; max-width: min(640px, 50%); font-size: 14px; line-height: 1.55; color: color-mix(in srgb, var(--text) 82%, transparent); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .hero-act { display: flex; align-items: center; margin-top: 18px; gap: 10px; }
-.hero-dots { margin-left: auto; display: flex; align-items: center; gap: 9px; margin-right: 6px; }
-.hero-dots button { appearance: none; border: 0; padding: 0; background: color-mix(in srgb, var(--text) 35%, transparent); width: 5px; height: 5px; border-radius: 5px; cursor: pointer; transition: width .2s; }
-.hero-dots button.on { width: 22px; background: var(--text); }
-.hero-dots .hd-pause { background: none; width: auto; height: auto; color: var(--text); display: inline-grid; margin-right: 4px; }
-.hero-dots .hd-pause .ic { width: 12px; height: 12px; }
+.hero-dots { margin-left: auto; display: flex; align-items: center; gap: 6px; margin-right: 6px; }
+/* a slim mark each (::before), in a taller target to click than it looks */
+.hero-dots > * { appearance: none; border: 0; background: none; padding: 0; height: 24px; display: flex; align-items: center; cursor: pointer; }
+.hero-dots > *::before { content: ""; width: 6px; height: 5px; border-radius: 5px; background: color-mix(in srgb, var(--text) 35%, transparent); transition: width .2s, background .2s; }
+.hero-dots > .on::before { width: 22px; background: var(--text); }
+.hero-dots > button:hover::before { background: color-mix(in srgb, var(--text) 70%, transparent); }
+.hero-dots > button.on:hover::before { background: var(--text); }
+html.tv .hero-dots > * { cursor: default; }
 
 /* ── workspace ────────────────────────────────────── */
 .ws-body { flex: 1; min-height: 0; position: relative; }

@@ -613,7 +613,7 @@ function rail(title, items, { route, tagFn, subFn } = {}) {
 }
 
 /* ─────────────────────────────────── dashboard ─────────────────────────────────── */
-const hero = { i: 0, items: [], paused: false, timer: 0, settled: false };   // settled: the first real hero has been shown
+const hero = { i: 0, items: [], at: 0, timer: 0, settled: false };   // at: when the slide last changed   // settled: the first real hero has been shown
 const hasImg = (it) => it.logo && /^https?:\/\//i.test(it.logo);
 function chanCard(it) {
   cardIndex.set(it.uid, it);
@@ -736,7 +736,11 @@ function renderHero() {
       ${meta.length ? `<div class="hero-meta">${meta.map((m) => `<span>${esc(m)}</span>`).join('')}</div>` : ''}
       ${plot ? `<p class="hero-plot">${esc(plot)}</p>` : ''}
       <div class="hero-act"><button class="btn white" data-act="hero-open"><svg class="ic"><use href="#i-info"/></svg>Details</button>
-        <div class="hero-dots"><button class="hd-pause" data-act="hero-pause" aria-label="${hero.paused ? 'Resume' : 'Pause'} slideshow"><svg class="ic fill"><use href="#${hero.paused ? 'i-play' : 'i-pause'}"/></svg></button>${hero.items.map((_, k) => `<button data-act="hero-go" data-k="${k}" class="${k === hero.i % hero.items.length ? 'on' : ''}" aria-label="Show ${k + 1}"></button>`).join('')}</div></div></div>`;
+        ${hero.items.length > 1 ? `<div class="hero-dots">${hero.items.map((_, k) => {
+          const on = k === hero.i % hero.items.length ? ' class="on"' : '';
+          // on a TV only to show where you are: not buttons, so the remote's focus can't land on them
+          return TV ? `<span${on}></span>` : `<button data-act="hero-go" data-k="${k}"${on} aria-label="Show ${k + 1}"></button>`;
+        }).join('')}</div>` : ''}</div></div>`;
 }
 // The dashboard's rows, in the order and with the ones shown that Settings › Dashboard sets: [{ id, on }]. A row this
 // version adds (and the list knows nothing of) goes in at its usual place, on.
@@ -866,7 +870,18 @@ function renderDashboard() {
     ${body.replace(/<div id="dashFb"><\/div>/, '') ? body : '<div id="dashFb"></div><div class="hint-card">Nothing watched yet – open a playlist from the menu above and pick something. Your favorite channels and what you watch appear here.</div>'}
   </div>`;
   renderHero();
-  if (hero.items.length > 1) hero.timer = setInterval(() => { if (ui.route !== 'dashboard') { clearInterval(hero.timer); return; } if (!hero.paused) { hero.i = (hero.i + 1) % hero.items.length; renderHero(); } }, 8000);
+  // the next slide every 8 s: not while the pointer is over the hero (it waits until it leaves), and 8 s after a
+  // slide picked by hand
+  hero.at = Date.now();
+  if (hero.items.length > 1) hero.timer = setInterval(() => {
+    if (ui.route !== 'dashboard') { clearInterval(hero.timer); return; }
+    const box = $('#heroBox');
+    if (box && box.matches(':hover')) { hero.at = Date.now(); return; }
+    if (Date.now() - hero.at < 8000) return;
+    hero.i = (hero.i + 1) % hero.items.length;
+    hero.at = Date.now();
+    renderHero();
+  }, 1000);
 }
 
 /* ─────────────────────────────────── playlists ─────────────────────────────────── */
@@ -1735,8 +1750,7 @@ $('#views').addEventListener('click', (e) => {
       break;
     }
     case 'hero-open': { const c = hero.items[hero.i % hero.items.length]; if (c) openItem(c.it); break; }
-    case 'hero-pause': hero.paused = !hero.paused; renderHero(); break;
-    case 'hero-go': hero.i = Number(a.dataset.k); renderHero(); break;
+    case 'hero-go': hero.i = Number(a.dataset.k); hero.at = Date.now(); renderHero(); break;
     case 'hist-clear': state.recent = []; LS.set('tuner.recent', []); syncHistoryCleared(); renderRoute(ui.route); toast('History cleared'); break;
     case 'favs-clear': askConfirm({ title: 'Remove all favorites?', text: 'This can’t be undone.', ok: 'Remove all', danger: true })
       .then((yes) => { if (yes) { state.favs.clear(); state.favdata = {}; persistFavs(); renderRoute(ui.route); toast('Favorites cleared'); } }); break;
