@@ -272,11 +272,13 @@ struct HeroCarousel: View {
                     }
                 }
             }
-            // the web app's veil: from the left and from the bottom into the page's colour
-            LinearGradient(stops: [.init(color: Theme.bg, location: 0), .init(color: Theme.bg.opacity(0.72), location: 0.28),
-                                   .init(color: Theme.bg.opacity(0), location: 0.6)], startPoint: .leading, endPoint: .trailing)
-            LinearGradient(stops: [.init(color: Theme.bg, location: 0.03), .init(color: Theme.bg.opacity(0.45), location: 0.3),
-                                   .init(color: Theme.bg.opacity(0), location: 0.58)], startPoint: .bottom, endPoint: .top)
+            // the web app's veil: the corner the text sits in, and a short fade at the bottom into the page's colour
+            // (the picture shows to the left edge)
+            EllipticalGradient(stops: [.init(color: Theme.bg.opacity(0.82), location: 0), .init(color: Theme.bg.opacity(0.5), location: 0.45),
+                                       .init(color: Theme.bg.opacity(0), location: 1)],
+                               center: .bottomLeading, startRadiusFraction: 0, endRadiusFraction: 0.78)
+            LinearGradient(stops: [.init(color: Theme.bg, location: 0.02), .init(color: Theme.bg.opacity(0.4), location: 0.2),
+                                   .init(color: Theme.bg.opacity(0), location: 0.4)], startPoint: .bottom, endPoint: .top)
             VStack(alignment: .leading, spacing: 0) {
                 Eyebrow(text: [kind, s.tag, pl?.name ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).padding(.bottom, 10)
                 Text(s.t?.title.isEmpty == false ? s.t!.title : s.it.name)
