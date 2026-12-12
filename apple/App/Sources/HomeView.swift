@@ -72,8 +72,7 @@ struct HomeView: View {
             case "favorites": snapRail("Live now on your favorites", favs.filter { $0["kind"]?.string == "live" }, sub: nil)
             case "fav-vod": snapRail("Your favorite series and movies", favs.filter { ["series", "movie"].contains($0["kind"]?.string ?? "") }, sub: nil)
             case "football": LiveFootballRow()
-            case "continue": snapRail("Continue watching", continuing, sub: continueSub)
-            case "new-eps": newEpisodes
+            case "continue": continueRail
             case "recent-live": snapRail("Recently watched live TV", recent("live"), sub: nil, history: true)
             case "recent-series": snapRail("Recently watched series", recent("series"), sub: nil, history: true)
             case "recent-movies": snapRail("Recently watched movies", recent("movie"), sub: nil, history: true)
@@ -94,24 +93,65 @@ struct HomeView: View {
         }
     }
 
-    /// started and not finished: one card per show, the last watched first
-    private var continuing: [JSON] {
-        var seen = Set<String>()
-        return mine(model.recent).filter { r in
+    /// a card in Continue watching
+    private struct Cont { var snap: JSON; var sub: String; var fresh: Bool; var at: Double }
+
+    /// Continue watching, one card per show, the latest first (ui.js renderDashboard): a film or an episode started
+    /// and not finished, with how much is left; the next episode of a show whose last watched one is finished; and a
+    /// followed series with new episodes, tagged so
+    private var continuing: [Cont] {
+        var out: [Cont] = []
+        var going = Set<String>()
+        func done(_ p: AppModel.Progress?) -> Bool { p.map { $0.watched || ($0.d > 0 && $0.t / $0.d > 0.95) } ?? false }
+        func code(_ j: JSON) -> String { Discover.epCode(j) }
+        for r in mine(model.recent) {
             let k = r["kind"]?.string ?? ""
-            guard k == "movie" || k == "episode", let uid = r["uid"]?.string, let p = model.progress(uid) else { return false }
-            guard !p.watched, p.d > 0, p.t >= 30, p.t / p.d <= 0.95 else { return false }
-            let key = r["seriesUid"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? uid
-            return seen.insert(key).inserted
+            guard k == "movie" || k == "episode" || k == "series", let uid = r["uid"]?.string else { continue }
+            let key = k == "series" ? uid : r["seriesUid"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? uid
+            guard !going.contains(key) else { continue }
+            let p = model.progress(uid)
+            let at = r["ts"]?.number ?? 0
+            let fresh = k == "movie" ? 0 : discover.newCount(key)
+            if k != "series", let p, !p.watched, p.d > 0, p.t >= 30, !done(p) {
+                going.insert(key)
+                let left = max(1, Int(((p.d - p.t) / 60).rounded()))
+                out.append(Cont(snap: r, sub: (k == "episode" ? "\(code(r)) · " : "") + "\(left) min left", fresh: fresh > 0, at: at))
+                continue
+            }
+            if k == "movie" { continue }
+            let next = k == "episode" && done(p) ? discover.next(after: r) : nil
+            if let next, done(model.progress(next["uid"]?.string ?? "")) { continue }   // watched further another way
+            let rec = discover.newEps[key]
+            if let next {
+                going.insert(key)
+                out.append(Cont(snap: next, sub: "Next: \(code(next))", fresh: fresh > 0, at: max(at, fresh > 0 ? rec?["at"]?.number ?? 0 : 0)))
+            } else if fresh > 0, let s = rec?["s"] {
+                going.insert(key)
+                out.append(Cont(snap: s, sub: newSub(key), fresh: true, at: max(at, rec?["at"]?.number ?? 0)))
+            }
         }
+        // followed series with new episodes that aren't in the history (a favorite not watched here)
+        for (uid, rec) in discover.newEps where !going.contains(uid) && discover.newCount(uid) > 0 {
+            guard let s = rec["s"], model.playlist(s["pid"]?.string ?? "") != nil else { continue }
+            out.append(Cont(snap: s, sub: newSub(uid), fresh: true, at: rec["at"]?.number ?? 0))
+        }
+        return out.sorted { $0.at > $1.at }
     }
 
-    private func continueSub(_ r: JSON) -> String {
-        guard let p = model.progress(r["uid"]?.string ?? "") else { return "" }
-        let left = max(1, Int(((p.d - p.t) / 60).rounded()))
-        let ep = r["kind"]?.string == "episode"
-            ? String(format: "S%02dE%02d · ", Int(r["season"]?.number ?? 1), Int(r["num"]?.number ?? 0)) : ""
-        return "\(ep)\(left) min left"
+    private func newSub(_ uid: String) -> String {
+        let fresh = discover.newEps[uid]?["fresh"]?.array ?? []
+        return fresh.count == 1 ? "New: \(Discover.epCode(fresh[0]))" : "\(fresh.count) new episodes"
+    }
+
+    @ViewBuilder private var continueRail: some View {
+        let list = continuing
+        if !list.isEmpty {
+            Rail(title: "Continue watching", count: list.count) {
+                ForEach(Array(list.prefix(20).enumerated()), id: \.offset) { _, c in
+                    SnapCell(snap: c.snap, sub: c.sub, tag: c.fresh ? "New episodes" : "").frame(width: 134)
+                }
+            }
+        }
     }
 
     /// what you watched of a kind; series: one card per show
@@ -140,20 +180,6 @@ struct HomeView: View {
             return (order[a.uid] ?? 0) < (order[b.uid] ?? 0)
         }
         return Array(sorted.prefix(20))
-    }
-
-    @ViewBuilder private var newEpisodes: some View {
-        let list = discover.newEpItems
-        if !list.isEmpty {
-            Rail(title: "New episodes", count: list.count) {
-                ForEach(Array(list.prefix(20).enumerated()), id: \.offset) { _, s in
-                    let uid = s["uid"]?.string ?? ""
-                    let fresh = discover.newEps[uid]?["fresh"]?.array ?? []
-                    SnapCell(snap: s, sub: fresh.count == 1 ? "New: \(Discover.epCode(fresh[0]))" : "\(fresh.count) new episodes")
-                        .frame(width: 134)
-                }
-            }
-        }
     }
 
     @ViewBuilder private func itemRail(_ title: String, _ items: [Item]) -> some View {
@@ -361,6 +387,8 @@ struct SnapCell: View {
     var sub = ""
     /// a Recently watched row or Recently viewed: its menu can take it out
     var history = false
+    /// a tag on the picture (Continue watching: "New episodes")
+    var tag = ""
 
     private var uid: String { snap["uid"]?.string ?? "" }
     private var kind: String { snap["kind"]?.string ?? "live" }
@@ -379,12 +407,13 @@ struct SnapCell: View {
             } else {
                 VStack(spacing: 0) {
                     CardImage(url: logo, name: name, progress: model.progress(uid).map { $0.watched ? 0 : $0.fraction } ?? 0)
+                        .overlay(alignment: .topLeading) { if !tag.isEmpty { NewTag(text: tag) } }
                     CardTitle(title: name, sub: sub)
                 }
             }
         }
         .buttonStyle(.plain)
-        .cardMenu(uid, history: history)
+        .cardMenu(uid, history: history, snap: snap)
     }
 
     private func open() {

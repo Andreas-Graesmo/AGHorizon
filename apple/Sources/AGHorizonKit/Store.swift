@@ -54,7 +54,7 @@ public final class MemorySecrets: SecretStore, @unchecked Sendable {
 public final class Store: @unchecked Sendable {
     public static let profileKeys: Set<String> = [
         "tuner.recent", "tuner.favs", "tuner.favdata", "tuner.progress", "tuner.recentGone", "tuner.reminders",
-        "tuner.newEps", "tuner.fbTeams", "tuner.fbTeamsAt", "tuner.fbMain", "tuner.fbTeam", "tuner.fbTeamLast", "tuner.fbDash",
+        "tuner.newEps", "tuner.neFollow", "tuner.fbTeams", "tuner.fbTeamsAt", "tuner.fbMain", "tuner.fbTeam", "tuner.fbTeamLast", "tuner.fbDash",
         "tuner.dashRows", "tuner.dashAuto", "tuner.hiddenCats", "tuner.audioLang", "tuner.subLang",
     ]
 
