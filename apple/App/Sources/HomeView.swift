@@ -258,7 +258,7 @@ struct HeroCarousel: View {
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         .frame(height: height)
-        .overlay(alignment: .bottomTrailing) { dots(i).padding(.trailing, 30).padding(.bottom, dark ? 60 : 84) }
+        .overlay(alignment: .bottomTrailing) { dots(i).padding(.trailing, 30).padding(.bottom, 60) }
         .onChange(of: index) { k in
             changed = Date()
             guard n > 1, k == 0 || k == n + 1 else { return }
@@ -348,7 +348,7 @@ struct HeroCarousel: View {
                     .buttonStyle(.agWhite).padding(.top, 18)
             }
             .shadow(color: .black.opacity(dark ? 0 : 0.4), radius: 7, y: 1)
-            .padding(.horizontal, 24).padding(.bottom, dark ? 60 : 84)
+            .padding(.horizontal, 24).padding(.bottom, 60)
         }
         .frame(height: height)
         .clipped()
