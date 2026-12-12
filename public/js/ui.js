@@ -437,6 +437,7 @@ function updatePlayerChrome() {
   if (!c) { document.title = 'AG Horizon'; return; }
   $('#pMulti').hidden = isVod(c);
   $('#pSubs').hidden = !isVod(c);
+  $('#pExpand').classList.toggle('no-open', !!c.catchup);   // a programme from the archive has no page of its own to go to
   $('#pTitle').textContent = playerTitle(c);
   const fav = state.favs.has(c.catchup ? c.catchup.chUid : c.uid) || (c.kind === 'episode' && state.favs.has(c.seriesUid));
   $('#pFav').classList.toggle('on', fav);
@@ -466,7 +467,7 @@ $('#pExpand').addEventListener('click', () => {
     closePip();
     window.tunerDesktop.focusWindow();
   }
-  openItem(state.current);
+  if (!state.current.catchup) openItem(state.current);
 });
 $('#pClose').addEventListener('click', stopPlayback);
 
