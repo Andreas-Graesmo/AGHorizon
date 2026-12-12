@@ -58,7 +58,8 @@ for (const file of walk(out)) {
   if (!file.endsWith('.js') || /[\\/](vendor|tizen[\\/]fflate)/.test(file) || /\.min\.js$/.test(file)) continue;
   let code = fs.readFileSync(file, 'utf8').replace(/\\p\{L\}\\p\{N\}/g, LETTERS);
   if (/\\p\{/.test(code)) throw new Error(`${path.relative(out, file)}: a \\p{…} this build doesn't know how to replace`);
-  code = esbuild.transformSync(code, { loader: 'js', target: TARGET, charset: 'utf8', legalComments: 'inline' }).code;
+  // minified: less for the TV to read and compile at every start (top-level names, which the scripts share, are kept)
+  code = esbuild.transformSync(code, { loader: 'js', target: TARGET, charset: 'utf8', legalComments: 'inline', minify: true }).code;
   fs.writeFileSync(file, code);
   n++;
 }
@@ -69,7 +70,9 @@ let sheets = 0;
 for (const file of walk(out)) {
   if (!file.endsWith('.css')) continue;
   const r = css.transform({ filename: file, code: fs.readFileSync(file), targets: { chrome: 76 << 16 }, minify: false });
-  fs.writeFileSync(file, legacyCss(r.code.toString()));   // and what lightningcss can't: legacy-css.js
+  // and what lightningcss can't (legacy-css.js); then minified, in a second pass
+  const lowered = legacyCss(r.code.toString());
+  fs.writeFileSync(file, css.transform({ filename: file, code: Buffer.from(lowered), targets: { chrome: 76 << 16 }, minify: true }).code);
   sheets++;
 }
 // the colour mixes legacy-css.js made into variables, for tizen-colormix.js to work out

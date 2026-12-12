@@ -50,13 +50,12 @@
     if (text !== ic.classList.contains('tz-ict')) ic.classList.toggle('tz-ict', text);
   };
   const markIn = (node) => {
-    if (node.nodeType === 3) { const p = node.previousElementSibling || (node.previousSibling && node.previousSibling.previousElementSibling); if (p && p.classList && p.classList.contains('ic')) markIcon(p); return; }
+    if (node.nodeType === 3) { const p = node.previousElementSibling; if (p && p.classList.contains('ic')) markIcon(p); return; }
     if (node.nodeType !== 1) return;
     if (node.classList.contains('ic')) markIcon(node);
-    node.querySelectorAll('.ic').forEach(markIcon);
+    const ics = node.getElementsByClassName('ic');
+    for (let i = 0; i < ics.length; i++) markIcon(ics[i]);
   };
-  new MutationObserver((list) => { for (const r of list) r.addedNodes.forEach(markIn); }).observe(document.documentElement, { childList: true, subtree: true });
-  document.addEventListener('DOMContentLoaded', () => markIn(document.body));
 
   // The dashboard's big picture is a CSS background (style="background-image: url(…)"), the one picture in the app
   // that isn't an <img referrerpolicy="no-referrer">: drawn as such an <img> here, as the others are.
@@ -73,14 +72,16 @@
     el.style.backgroundImage = 'none';
     el.appendChild(img);
   };
+  const picturesIn = (n) => {
+    if (n.nodeType !== 1) return;
+    if (n.classList.contains('hero-img') || n.classList.contains('hero-poster')) asImg(n);
+    else if (n.id === 'heroBox' || n.classList.contains('dash') || n.id === 'v-dashboard') n.querySelectorAll('.hero-img, .hero-poster').forEach(asImg);
+  };
+  // one watcher for both, over what the page adds (it draws whole lists at a time: kept cheap)
   new MutationObserver((list) => {
-    for (const r of list) for (const n of r.addedNodes) {
-      if (n.nodeType !== 1) continue;
-      if (n.matches('.hero-img, .hero-poster')) asImg(n);
-      n.querySelectorAll('.hero-img, .hero-poster').forEach(asImg);
-    }
+    for (const r of list) for (let i = 0; i < r.addedNodes.length; i++) { const n = r.addedNodes[i]; markIn(n); picturesIn(n); }
   }).observe(document.documentElement, { childList: true, subtree: true });
-  document.querySelectorAll('.hero-img, .hero-poster').forEach(asImg);
+  document.addEventListener('DOMContentLoaded', () => { markIn(document.body); document.querySelectorAll('.hero-img, .hero-poster').forEach(asImg); });
   // the page itself stays where it is: only its parts scroll
   window.addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); });
   window.addEventListener('resize', applyWidth);
