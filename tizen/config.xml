@@ -17,7 +17,6 @@
     <tizen:content-security-policy>default-src 'self' file: data: blob: *; script-src 'self' file:; style-src 'self' 'unsafe-inline'; img-src * file: data: blob:; media-src * file: data: blob:; connect-src * file: data: blob:; font-src 'self' file: data:; worker-src 'self' file: blob:; object-src *</tizen:content-security-policy>
     <tizen:privilege name="http://tizen.org/privilege/internet"/>
     <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
-    <tizen:privilege name="http://developer.samsung.com/privilege/productinfo"/>
     <!-- hwkey-event: the remote's Back key reaches the page (tizen-shell.js) instead of closing the app -->
     <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
 </widget>
