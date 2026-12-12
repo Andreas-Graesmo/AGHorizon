@@ -20,9 +20,19 @@ privileges `internet`, `tv.inputdevice`, `productinfo` (Samsung). Tested on a 20
 
 ## Pictures
 
-- Icon: `../icon.png` (512 × 512, square, no transparency). If the form asks for other sizes, they are made from it.
-- Screenshots, 1920 × 1080, with the fictional demo catalogue (no real channels or films):
-  `1-dashboard.png`, `2-live-tv.png`, `3-tv-guide.png`, `4-movies.png`, `5-series.png`.
+What goes in which field of Seller Office's form (all within its size limits; `make-pictures.js` draws them again):
+
+| Field | File | Size |
+|---|---|---|
+| Icon images › 1920×1080 › Logo asset with transparency | `icon-logo-1920x1080.png` | 1920 × 1080, PNG with transparency, 24 KB |
+| Icon images › 1920×1080 › Background image | `icon-background-1920x1080.jpg` | 1920 × 1080, JPG, 26 KB |
+| Icon images › 512×423 full colour asset | `icon-512x423.png` | 512 × 423, PNG, 71 KB |
+| Background image (the app's page in the TV's store) | `detail-background-1920x1080.jpg` | 1920 × 1080, JPG, 113 KB; the left 40 % is dark for Samsung's text |
+| Screenshot images 1–5 | `1-dashboard.jpg`, `2-live-tv.jpg`, `3-tv-guide.jpg`, `4-movies.jpg`, `5-series.jpg` | 1920 × 1080, JPG, 120–270 KB |
+
+The screenshots show the fictional demo catalogue (no real channels or films). Screenshot 3 may not show on every TV
+model (Seller Office says so), so the guide is there and not one of the first two. The app's own icon in the package is
+`../icon.png` (512 × 512).
 
 ## Texts
 
