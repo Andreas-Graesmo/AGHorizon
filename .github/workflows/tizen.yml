@@ -5,7 +5,7 @@ name: Samsung TV
 
 on:
   push:
-    branches: [tizen]
+    branches: [test, main]
     paths: ['tizen/**', 'public/**', 'package.json', '.github/workflows/tizen.yml']
   workflow_dispatch:
 
