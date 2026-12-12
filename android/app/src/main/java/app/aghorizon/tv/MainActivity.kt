@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.os.Build
+import android.provider.Settings
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -244,6 +245,12 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    /** The TV's own name, as set in its settings (Device Preferences › About › Device name), or "" */
+    private fun deviceName(): String = runCatching {
+        val n = if (Build.VERSION.SDK_INT >= 25) Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME) else null
+        (n ?: Settings.Secure.getString(contentResolver, "bluetooth_name") ?: "").trim()
+    }.getOrDefault("")
+
     /* ─────────────────────── what the pages can ask the shell (window.AGHorizonTV) ─────────────────────── */
 
     private inner class Bridge {
@@ -254,6 +261,7 @@ class MainActivity : Activity() {
             .put("android", Build.VERSION.RELEASE)
             .put("sdk", Build.VERSION.SDK_INT)
             .put("device", listOf(Build.MANUFACTURER, Build.MODEL).filter { !it.isNullOrBlank() }.joinToString(" "))
+            .put("name", deviceName())   // the name given to the TV in its settings ("Living room TV"), for Sync
             .put("width", prefs.getInt("cssWidth", CSS_WIDTH))
             .toString()
 

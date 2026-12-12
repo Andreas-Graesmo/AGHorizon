@@ -15,7 +15,7 @@ word on sizes and fields: where they ask for something not here, it is quick to 
    in `package.json` for every new upload.
 
 Package facts for the form: application ID `AGHorizon1.AGHorizon`, package `AGHorizon1`, required Tizen version 5.0,
-privileges `internet` and `tv.inputdevice` (nothing else). Tested on a 2021 TV (Tizen 6.0); 2019–2020 models
+privileges `internet`, `tv.inputdevice` and `productinfo` (the TV's model, to name it in Sync). Tested on a 2021 TV (Tizen 6.0); 2019–2020 models
 (Tizen 5.0–5.5) have older browsers and haven't been tried, so a first beta is safest offered to 2021 and newer models.
 
 ## Pictures

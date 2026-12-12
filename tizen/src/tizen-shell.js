@@ -89,8 +89,14 @@
   if (!(window.crypto && crypto.subtle)) setTimeout(() => showError('This TV’s browser has no crypto.subtle: sync can’t work here'), 3000);
   window.addEventListener('unhandledrejection', (e) => showError(`Promise: ${(e.reason && e.reason.message) || e.reason}`));
 
+  // the TV's model (UE55AU7105…), for Sync's list of devices: Samsung's product info, else Tizen's own
+  const model = (() => {
+    try { const m = window.webapis && webapis.productinfo && (webapis.productinfo.getRealModel() || webapis.productinfo.getModel()); if (m) return String(m).trim(); } catch { /* no privilege, or an older TV */ }
+    try { const m = tz && tz.systeminfo && tz.systeminfo.getCapability('http://tizen.org/system/model_name'); if (m) return String(m).trim(); } catch { /* not on a TV */ }
+    return '';
+  })();
   window.AGHorizonTV = {
-    info: () => JSON.stringify({ version, android: '', sdk: 0, device: 'Samsung TV', platform: 'tizen', width }),
+    info: () => JSON.stringify({ version, android: '', sdk: 0, device: model ? `Samsung ${model}` : 'Samsung TV', platform: 'tizen', width }),
     ready: () => {},
     exit: () => { try { tz.application.getCurrentApplication().exit(); } catch { window.close(); } },
     setWidth: (w) => { width = Number(w) || 1120; try { localStorage.setItem('tizen.width', String(width)); } catch { /* full */ } applyWidth(); },
