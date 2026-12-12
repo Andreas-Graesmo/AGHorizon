@@ -178,3 +178,12 @@ Each release also carries `ui.json`, `AG-Horizon-UI-<version>.tar.gz` and its `.
 - **Channels** work as for the installers: Stable takes the latest release's `ui.json`, Test the newest published release's.
 - A full update to a version the app already has this way is not offered.
 
+
+## 10. iPhone
+
+The same tag also builds the iPhone app (`apple/`): the *Release* workflow's `ios` job adds
+`AG-Horizon-iOS-<version>-unsigned.ipa` to the draft release. It is unsigned: people install it with
+[Sideloadly](https://sideloadly.io) and their own Apple account, which signs it (for 7 days with a free account, after
+which Sideloadly installs it again). It doesn't update itself. The *Apple (Swift)* workflow builds the same file on every
+push that touches `apple/`, to try before a release. A test version is published even if the iPhone build failed: the
+desktop and Android TV apps don't wait for it.
