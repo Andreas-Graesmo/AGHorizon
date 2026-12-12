@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AG Horizon on Samsung TVs (Tizen 5.0 and newer: 2019 on). The pages are public/'s, with the Samsung shell in
+     front of them (build.js). version is set by build.js from package.json. -->
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://github.com/Andreas-Graesmo/AGHorizon" version="0.0.0" viewmodes="maximized">
+    <tizen:application id="AGHorizon1.AGHorizon" package="AGHorizon1" required_version="5.0"/>
+    <tizen:profile name="tv-samsung"/>
+    <name>AG Horizon</name>
+    <icon src="icon.png"/>
+    <content src="index.html"/>
+    <feature name="http://tizen.org/feature/screen.size.all"/>
+    <!-- the playlists, guides and streams are on servers of the person's choosing -->
+    <access origin="*" subdomains="true"/>
+    <tizen:allow-navigation>*</tizen:allow-navigation>
+    <!-- Tizen's default policy allows style sheets from the app's own files only: every style="…" in the page was
+         dropped (the dashboard's picture, the icon sprite's position, …). Styles in the page are allowed; scripts stay
+         the app's own (the page has none inline). Pictures, video and requests go to the servers the person chose. -->
+    <tizen:content-security-policy>default-src 'self' file: data: blob: *; script-src 'self' file:; style-src 'self' 'unsafe-inline'; img-src * file: data: blob:; media-src * file: data: blob:; connect-src * file: data: blob:; font-src 'self' file: data:; worker-src 'self' file: blob:; object-src *</tizen:content-security-policy>
+    <tizen:privilege name="http://tizen.org/privilege/internet"/>
+    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+    <!-- hwkey-event: the remote's Back key reaches the page (tizen-shell.js) instead of closing the app -->
+    <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+</widget>

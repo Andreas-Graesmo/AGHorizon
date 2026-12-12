@@ -546,7 +546,7 @@ const isHiddenItem = (it) => it.kind !== 'episode' && !!it.pid && catsHidden(it.
 const shownOnly = (list) => (Object.keys(hiddenCats).length ? list.filter((it) => !isHiddenItem(it)) : list);
 const logoHtml = (ch) =>
   ch.logo && /^https?:\/\//i.test(ch.logo)
-    ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(ch.logo)}" data-i="${esc(initials(ch.name))}" alt="">`
+    ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(ch.logo)}" data-i="${esc(initials(ch.name))}" alt="">`
     : `<span>${esc(initials(ch.name))}</span>`;
 function logoFailed(e) {
   if (e.target.tagName !== 'IMG' || !e.target.dataset.i) return;

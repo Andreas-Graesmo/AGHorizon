@@ -1,0 +1,15 @@
+/* Samsung TVs from before 2022 (Tizen 6.0 and older: Chromium 76 and older) lack aspect-ratio; build.js lowers the
+   rest (inset, :is(), clamp(), a flex row's gap: legacy-css.js). Where aspect-ratio is missing the boxes get their
+   height the old way. */
+@supports not (aspect-ratio: 1 / 1) {
+  /* posters 2:3, channel tiles 5:4, episode stills 16:9: the box is as tall as its padding, the picture lies over it */
+  .poster-card .c-img { display: block; height: 0; padding-top: 150%; }
+  .live-card .c-img { display: block; height: 0; padding: 80% 0 0; }
+  .c-img > img, .dt-poster > img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+  .live-card .c-img > img { top: 14px; left: 14px; width: calc(100% - 28px); height: calc(100% - 28px); }
+  .c-img > .ph-film, .c-img > .ph, .live-card .c-img > span { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+  .dt-poster { position: relative; height: 0; padding-top: 150%; }
+  .ep-thumb { height: 0; padding-top: 56.25%; }
+  .hero-poster { width: 22vw; }
+
+}

@@ -640,7 +640,7 @@ $('#gOnlyEpg').onchange = () => { guideState.dirty = true; gScroll.scrollTop = 0
 /* ─────────────────────────────── cards (posters / tiles) ─────────────────────────────── */
 function imgHtml(it, vod) {
   return it.logo && /^https?:\/\//i.test(it.logo)
-    ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(it.logo)}" data-i="${esc(vod ? '' : initials(it.name))}" alt="">`
+    ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(it.logo)}" data-i="${esc(vod ? '' : initials(it.name))}" alt="">`
     : vod ? '<svg class="ic ph-film"><use href="#i-film"/></svg>' : `<span class="ph">${esc(initials(it.name))}</span>`;
 }
 
@@ -690,8 +690,15 @@ const SORTS = {
 const SORT_LABELS = { added: 'Newest', az: 'A – Z', rating: 'Top rated', year: 'Release year', '': 'Provider order' };
 const refineActive = () => ws.refine.rating > 0 || ws.refine.year > 0 || ws.refine.fav;
 
+// The view (category, refine, search, sort) of a list, kept per list: sorting thousands of titles each time the page
+// opened was most of its time on a TV. Not kept for favorites, which change as you go.
+const vodViews = new WeakMap();
 function buildVodView() {
   const q = ws.vq.trim().toLowerCase();
+  const fav = ws.cat === '*fav' || ws.refine.fav;
+  const key = JSON.stringify([ws.cat, ws.sort, ws.refine, q]);
+  let views = vodViews.get(ws.items);
+  if (!fav && views && views.has(key)) { ws.vodView = views.get(key); return; }
   let list = ws.items;
   if (ws.cat === '*fav') list = list.filter((c) => state.favs.has(c.uid));
   else if (ws.cat !== '*') list = list.filter((c) => c.group === ws.cat);
@@ -701,6 +708,10 @@ function buildVodView() {
   if (q) list = list.filter((c) => c.name.toLowerCase().includes(q));
   if (SORTS[ws.sort]) list = [...list].sort(SORTS[ws.sort]);
   ws.vodView = list;
+  if (fav) return;
+  if (!views) vodViews.set(ws.items, (views = new Map()));
+  if (views.size > 30) views.clear();
+  views.set(key, list);
 }
 
 function renderCats() {
@@ -898,7 +909,7 @@ function renderDetail() {
       const still = pic(e.logo) && e.logo !== (e.seriesLogo || it.logo) ? pic(e.logo) : '';
       const bg = still || pic(e.seriesLogo) || pic(it.logo);
       return `<div class="ep${e.uid === playingUid ? ' playing' : ''}${off ? ' off' : ''}" data-act="ep" data-uid="${esc(e.uid)}"${off ? ' title="Not downloaded"' : ''}>
-          <div class="ep-thumb${still ? '' : ' poster'}">${bg ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(bg)}" alt="" onerror="this.remove()">` : ''}
+          <div class="ep-thumb${still ? '' : ' poster'}">${bg ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(bg)}" alt="" onerror="this.remove()">` : ''}
             <span class="ep-n">${e.num || ''}</span><span class="ep-play"><svg class="ic fill"><use href="#i-play"/></svg></span>${pct || watched ? `<div class="bar"><i style="width:${watched ? 100 : pct}%"></i></div>` : ''}</div>
           <div class="ep-main"><div class="ep-t">${esc(e.title)}</div>${e.plot ? `<div class="ep-p">${esc(e.plot)}</div>` : ''}</div>
           <span class="ep-d">${watched ? '<svg class="ic ep-w" aria-label="Watched"><use href="#i-check"/></svg>' : esc(e.duration || '')}</span>${dlb}
@@ -954,7 +965,7 @@ function renderDetail() {
         </div>
       </div></div>
     </div>
-    ${crew.length ? `<div class="dt-sec dt-cast"><h3>Cast &amp; crew<small>${crew.length}</small></h3><div class="cast-row">${crew.map(([n, r, ph]) => `<div class="cast"><div class="av">${esc(initials(n))}${ph ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(ph)}" alt="">` : ''}</div><b>${esc(n)}</b><small>${esc(r)}</small></div>`).join('')}</div></div>` : ''}
+    ${crew.length ? `<div class="dt-sec dt-cast"><h3>Cast &amp; crew<small>${crew.length}</small></h3><div class="cast-row">${crew.map(([n, r, ph]) => `<div class="cast"><div class="av">${esc(initials(n))}${ph ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(ph)}" alt="">` : ''}</div><b>${esc(n)}</b><small>${esc(r)}</small></div>`).join('')}</div></div>` : ''}
     </div>
     ${seriesBlock ? `<div class="dt-sec">${seriesBlock}</div>` : '<div class="dt-end"></div>'}</div>`;
   box.scrollTop = keep;
