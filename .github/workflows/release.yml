@@ -1,4 +1,5 @@
-# The release build: the desktop app (Tauri) for Windows, macOS and Linux, and the Android TV app.
+# The release build: the desktop app (Tauri) for Windows, macOS and Linux, the Android TV app, and the iPhone app
+# (unsigned, for Sideloadly).
 name: Release
 
 on:
@@ -258,6 +259,65 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
 
+  # The iPhone app (apple/), as apple.yml builds it for real iPhones: unsigned, to install with Sideloadly (a free
+  # Apple account signs it for 7 days). AG-Horizon-iOS-<version>-unsigned.ipa
+  ios:
+    needs: draft
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Xcode 26
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"
+          else echo "::warning::no Xcode 26 on this runner: the player's controls are built without Liquid Glass"; fi
+          xcodebuild -version
+      - run: brew install xcodegen
+      # VLC's player (apple/scripts/vlckit.sh)
+      - uses: actions/cache@v4
+        with:
+          path: apple/App/VLCKit
+          key: mobilevlckit-${{ hashFiles('apple/scripts/vlckit.sh') }}
+      - name: VLC's player (VLCKit)
+        run: |
+          for i in 1 2 3; do bash apple/scripts/vlckit.sh && break; sleep 15; done
+          ls apple/App/VLCKit/VLCKit.xcframework
+      - name: The Xcode project (XcodeGen)
+        working-directory: apple/App
+        run: xcodegen generate
+      - name: Build for iPhone (unsigned)
+        working-directory: apple/App
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+        run: |
+          xcodebuild -project AGHorizon.xcodeproj -scheme AGHorizon -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" CODE_SIGNING_ALLOWED=NO \
+            TMDB_API_KEY="$TMDB_API_KEY" OPENSUBTITLES_API_KEY="$OPENSUBTITLES_API_KEY" AGH_BUILD="${GITHUB_SHA::7}" build \
+            | grep -E 'error:|BUILD (SUCCEEDED|FAILED)' ; [ "${PIPESTATUS[0]}" = 0 ]
+          app="$RUNNER_TEMP/dev/Build/Products/Release-iphoneos/AG Horizon.app"
+          # the keys are in the app's Info.plist: say whether they got there, never what they are
+          for k in TMDB_API_KEY:AGHTMDBKey OPENSUBTITLES_API_KEY:AGHOpenSubtitlesKey; do
+            v=$(printenv "${k%%:*}" || true); got=$(/usr/libexec/PlistBuddy -c "Print :${k#*:}" "$app/Info.plist" 2>/dev/null || true)
+            if [ -z "$v" ]; then echo "::warning::${k%%:*}: no repository secret, the app is built without it"
+            elif [ "$got" = "$v" ]; then echo "${k%%:*}: built in"
+            else echo "::error::${k%%:*}: set, but not in the app"; exit 1; fi
+          done
+          ipa="AG-Horizon-iOS-${GITHUB_REF_NAME#v}-unsigned.ipa"
+          rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"
+          rm -rf "$RUNNER_TEMP/ipa/Payload/AG Horizon.app/_CodeSignature"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$ipa" Payload)
+          du -h "$RUNNER_TEMP/ipa/$ipa"
+          echo "IPA=$RUNNER_TEMP/ipa/$ipa" >> "$GITHUB_ENV"
+      - name: Add it to the draft release
+        run: gh release upload "$GITHUB_REF_NAME" "$IPA" --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+
   # The interface update (server-rs/src/ui_update.rs): the pages alone, signed with the release key like the
   # installers. An app whose native parts are the same as this release's takes only this (a few hundred kB) instead
   # of the installer. ui.json goes up last: an app that finds it finds the package too.
@@ -291,10 +351,11 @@ jobs:
 
   # Test versions (a tag with a dash, e.g. v2.5.0-beta.1). Their draft is always marked as a pre-release, even when a
   # build failed, so publishing it by hand can't make it GitHub's "latest release" (which every installed app takes).
-  # Once the desktop and Android TV builds are done, it is published by itself:
+  # Once the desktop and Android TV builds are done, it is published by itself (after the iPhone build has added its file
+  # or failed: a failed iPhone build doesn't hold the others back):
   # only apps on the Test update channel pick it up. Stable versions stay drafts until you press Publish.
   publish-test:
-    needs: [tauri, latest-json, android-tv, ui]
+    needs: [tauri, latest-json, android-tv, ui, ios]
     if: ${{ !cancelled() && contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     env:
