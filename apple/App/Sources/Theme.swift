@@ -186,9 +186,10 @@ struct CountPill: View {
 /// .hero-eyebrow / .dt-eyebrow: "MOVIE · RECENTLY ADDED · DEMO"
 struct Eyebrow: View {
     var text: String
+    var color = Theme.text
 
     var body: some View {
-        Text(text.uppercased()).font(.ag(10.5, .heavy)).kerning(1).foregroundStyle(Theme.text.opacity(0.78)).lineLimit(1)
+        Text(text.uppercased()).font(.ag(10.5, .heavy)).kerning(1).foregroundStyle(color.opacity(0.78)).lineLimit(1)
     }
 }
 
