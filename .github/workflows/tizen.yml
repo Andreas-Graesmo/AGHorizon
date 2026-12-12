@@ -1,0 +1,36 @@
+# The Samsung TV app's files (tizen/README.md): built on every push to the tizen branch, and kept as the run's
+# artifact "AG-Horizon-Tizen". They are signed and installed from a computer with Tizen Studio (a Samsung TV only
+# takes an app signed for it), so nothing is published.
+name: Samsung TV
+
+on:
+  push:
+    branches: [tizen]
+    paths: ['tizen/**', 'public/**', 'package.json', '.github/workflows/tizen.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      - name: Build
+        working-directory: tizen
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}   # Trending, Top rated and cast photos, as in the other apps
+      # every script must parse in a 2019 TV's browser: build.js turned them into Chromium 63's JavaScript
+      - name: Check the scripts parse
+        run: for f in $(find tizen/build/www -name '*.js'); do node --check "$f" || exit 1; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AG-Horizon-Tizen
+          path: tizen/build/www
+          if-no-files-found: error

@@ -783,6 +783,22 @@ function dashOrder() {
   return [...rows].sort((a, b) => rank(a) - rank(b));
 }
 
+// The hero's movies and series come from the playlist used last, loaded when the app starts (boot.js). A playlist
+// added since (or one whose lists didn't load then) gets them here, once per session, with the hero's spinner meanwhile.
+const heroLists = { asked: new Set(), busy: false };
+function heroListsLoad() {
+  if (state.heroWait || heroLists.busy) return heroLists.busy;   // at start, boot.js is loading them
+  const p = playlistById(LS.get('tuner.lastPid', '')) || state.playlists[0];
+  if (!p || heroLists.asked.has(p.id) || (state.cache[`${p.id}:movie`] && state.cache[`${p.id}:series`])) return false;
+  heroLists.asked.add(p.id);
+  heroLists.busy = true;
+  Promise.all(['movie', 'series'].map((m) => loadItems(p, m).catch(() => {}))).then(() => {
+    heroLists.busy = false;
+    if (ui.route === 'dashboard') renderDashboard();
+  });
+  return true;
+}
+
 function renderDashboard() {
   const el = $('#v-dashboard');
   clearInterval(hero.timer);
@@ -800,8 +816,9 @@ function renderDashboard() {
   // Trending with its length check. Otherwise a fallback, like the film watched last, flashes first. Only the first time.
   // At most 6 s: a provider or TMDB that hangs doesn't keep the spinner.
   if (!hero.deadline) { hero.deadline = Date.now() + 6000; setTimeout(() => { if (!hero.settled && ui.route === 'dashboard') renderDashboard(); }, 6100); }
-  const heroWait = !hero.settled && Date.now() < hero.deadline && (state.heroWait || !trend.done || trendChecking);
-  if (!heroWait) hero.settled = true;
+  const listsBusy = heroListsLoad();
+  const heroWait = (!hero.settled && Date.now() < hero.deadline && (state.heroWait || !trend.done || trendChecking)) || (listsBusy && !hero.items.length);
+  if (!heroWait && !listsBusy) hero.settled = true;
   const mine = (list) => list.filter((r) => playlistById(r.pid));
   const live = (list) => mine(list).filter((r) => r.kind === 'live');
   const favLive = live(Object.values(state.favdata).reverse());

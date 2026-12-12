@@ -1,0 +1,107 @@
+/* The Samsung TV player (tizen-player.js). AVPlay draws the picture on the TV's video plane, behind the page: while
+   it plays the page is see-through, and only the player's controls (and the app's notices) show over the picture. */
+html.tz-playing, html.tz-playing body { background: transparent !important; }
+html.tz-playing body > *:not(#tzPlayer):not(#toasts) { visibility: hidden !important; }
+.tzp { position: fixed; inset: 0; z-index: 900; color: #fff; font-size: 16px; }
+.tzp[hidden] { display: none; }
+.tzp #tzAv, .tzp video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: transparent; }
+.tzp video { background: #000; }
+
+/* The page never scrolls as a whole (its parts do): on this browser a modal dialog is placed in the page, not on the
+   screen, and the focus moving through it scrolled the page away. Dialogs are held on the screen, in its middle. */
+html, body { overflow: hidden !important; }
+dialog[open] { position: fixed; }
+/* Add playlist on a TV's 630-high page: the buttons stay at the dialog's foot while the fields scroll */
+#plForm .form-actions { position: -webkit-sticky; position: sticky; bottom: -18px; z-index: 2; margin: 0 -18px -18px; padding: 12px 18px 18px; background: var(--panel); border-top: 1px solid var(--line); }
+dialog[open]:not(.palette):not(.switch-dlg) { top: 50%; bottom: auto; left: 0; right: 0; margin: 0 auto; transform: translateY(-50%); }
+
+/* What a TV's graphics draw slowly, made plain: blurs (behind an open dialog, a poster as a backdrop), the focused
+   card's wide soft shadow and its animation, and rows that snap into place after the remote has moved them. */
+dialog::backdrop { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html.tv .card:focus .c-img:not(#tz) { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--accent); }
+html.tv .c-img { transition: none; }
+html.tv .rail-row, html.tv .rail-row .card, html.tv .fb-mcard, html.tv .chan-card { scroll-snap-type: none; scroll-snap-align: none; }
+html.tv .hero-img.poster { filter: none; opacity: .3; top: 0; right: 0; bottom: 0; left: 0; }
+html.tv .ep-thumb.poster img { filter: brightness(.45); }
+html.tv .dt-bg.blur::before { filter: brightness(.35); }
+/* the dashboard's picture on a layer of its own: scrolling the dashboard doesn't draw it again */
+.hero-img { will-change: transform; }
+
+/* the dashboard's picture as an <img> (tizen-shell.js) */
+.hero-img > img.tz-bg, .hero-poster > img.tz-bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.hero-poster { overflow: hidden; }
+/* the app held to the window, whatever comes before it in the page (with style="…" dropped, the icon sprite became a
+   line of its own and pushed the app 21 px down) */
+#app { position: fixed; top: 0; left: 0; right: 0; bottom: 0; height: auto !important; }
+
+/* The looks of the Android TV player (and the desktop one): plain white icons that turn the accent colour with the
+   focus, a white play / pause disc, a thin white bar that turns the accent colour while it has the focus.
+   top: what plays, and the time; at the bottom the controls. Shown with OK (.shown); the top alone on changing channel (.banner) */
+.tzp-top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: flex-start; justify-content: space-between; padding: 26px 56px 50px;
+  background: linear-gradient(rgba(0, 0, 0, .65), transparent); opacity: 0; transition: opacity .2s; }
+.tzp-top b { display: block; font-size: 23px; font-weight: 600; line-height: 1.25; }
+.tzp-top span { display: block; margin-top: 3px; color: #c9cfdb; font-size: 17px; }
+.tzp-top .tzp-clock { margin: 0 0 0 28px; color: #fff; font-size: 21px; font-weight: 600; }
+.tzp-ctl { position: absolute; left: 0; right: 0; bottom: 0; padding: 74px 46px 22px; background: linear-gradient(transparent, rgba(0, 0, 0, .82)); opacity: 0; transition: opacity .2s; }
+.tzp.shown .tzp-top, .tzp.shown .tzp-ctl, .tzp.banner .tzp-top { opacity: 1; }
+
+.tzp-bar { position: relative; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .25); }
+.tzp-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: #fff; }
+.tzp-prog { margin: 0 10px 8px; }
+.tzp-prog b { display: block; font-size: 18px; font-weight: 600; margin-bottom: 8px; }
+.tzp-prog span { display: block; margin-top: 7px; color: #c9cfdb; font-size: 16px; }
+.tzp-prog .tzp-bar i { background: var(--accent, #ff7a59); }
+.tzp-seek { display: flex; align-items: center; height: 32px; }
+.tzp-seek > span { min-width: 66px; text-align: center; font-family: monospace; font-size: 17px; color: #f1f3f8; }
+.tzp-seekbar { flex: 1; margin: 0 26px; }
+.tzp-seekbar b { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.tzp-seekbar.focus i, .tzp-seekbar.focus b { background: var(--accent, #ff7a59); }
+.tzp-seekbar.focus b { transform: scale(1.8); }
+
+.tzp-row { position: relative; display: flex; align-items: center; justify-content: center; min-height: 76px; margin-top: 4px; }
+.tzp-left { position: absolute; left: 0; top: 50%; transform: translateY(-50%); display: flex; }
+.tzp-right { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; }
+.tzp-mid { display: flex; align-items: center; }
+.tzp button { -webkit-appearance: none; appearance: none; border: 0; padding: 0; background: transparent; color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+  border-radius: 50%; width: 60px; height: 60px; display: flex; align-items: center; justify-content: center; margin: 0 2px; transition: color .12s, background .12s; }
+.tzp button .ic { width: 30px; height: 30px; stroke-width: 1.9; vertical-align: 0; }
+.tzp button.focus { color: var(--accent, #ff7a59); }
+.tzp .tzp-skip { width: 64px; height: 64px; }
+.tzp .tzp-skip .ic { width: 40px; height: 40px; stroke-width: 1.7; }
+.tzp .tzp-play { width: 74px; height: 74px; margin: 0 22px; background: #fff; color: #0b0f19; box-shadow: 0 4px 14px rgba(0, 0, 0, .45); }
+.tzp .tzp-play .ic { width: 30px; height: 30px; }
+.tzp .tzp-play.focus { background: var(--accent, #ff7a59); color: var(--accent-ink, #06142b); }
+.tzp-live { background: #ff5a63; border-radius: 5px; padding: 3px 11px; font-size: 15px; font-weight: 900; letter-spacing: .05em; }
+
+/* "Next episode" in the credits: above the bar, at its right end; a white pill, the accent colour with the focus */
+.tzp .tzp-next { position: relative; display: flex; width: auto; height: auto; float: right; margin: 0 10px 12px 0; padding: 10px 18px; border-radius: 10px; background: #fff; color: #10131a; font-size: 17px; }
+.tzp .tzp-next[hidden] { display: none; }
+.tzp .tzp-next .ic { width: 18px; height: 18px; margin-right: 9px; }
+.tzp .tzp-next.focus { background: var(--accent, #ff7a59); color: var(--accent-ink, #06142b); }
+.tzp-ctl::after { content: ""; display: block; clear: both; }
+.tzp-prog, .tzp-seek { clear: both; }
+
+/* the menu of sound or subtitle tracks, as the app's menus */
+.tzp-pick { position: absolute; left: 46px; bottom: 132px; min-width: 320px; max-width: 560px; max-height: calc(100vh - 250px); overflow: auto; padding: 6px; border-radius: 12px;
+  background: #171d2d; border: 1px solid #222a40; box-shadow: 0 12px 40px rgba(0, 0, 0, .6); }
+.tzp-pick[hidden] { display: none; }
+.tzp-pick-t { padding: 8px 14px; color: #8791a8; font-size: 14px; text-transform: uppercase; letter-spacing: .06em; }
+.tzp-pick p { padding: 8px 14px; margin: 0; color: #e7eaf3; }
+.tzp .tzp-pick button { display: block; width: 100%; height: auto; min-height: 46px; margin: 0; padding: 0 20px 0 14px; border: 2px solid transparent; border-radius: 8px;
+  text-align: left; font-size: 17px; font-weight: 500; color: #e7eaf3; }
+.tzp .tzp-pick button.on::before { content: "✓  "; }
+.tzp .tzp-pick button.focus { background: #283049; border-color: var(--accent, #ff7a59); color: #fff; }
+
+.tzp-sub { position: absolute; left: 10%; right: 10%; bottom: 9%; text-align: center; font-size: 34px; line-height: 1.3; text-shadow: 0 2px 4px #000, 0 0 8px #000; white-space: pre-line; }
+.tzp-sub[hidden] { display: none; }
+.tzp.shown .tzp-sub { bottom: 30%; }
+.tzp-msg { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 10px; background: rgba(0, 0, 0, .7); }
+.tzp-msg[hidden] { display: none; }
+.tzp-msg b { font-size: 26px; }
+.tzp-msg span { max-width: 700px; color: rgba(255, 255, 255, .85); }
+.tzp-msg small { color: rgba(255, 255, 255, .6); }
+.tzp-spin { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border: 4px solid rgba(255, 255, 255, .25); border-top-color: #fff; border-radius: 50%; animation: tzspin .8s linear infinite; }
+.tzp-spin[hidden] { display: none; }
+@keyframes tzspin { to { transform: rotate(360deg); } }
+/* the player draws its own focus (.focus, from the remote); the browser's ring would wander with the page's focus */
+.tzp :focus, .tzp :focus-visible { outline: none !important; }

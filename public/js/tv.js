@@ -351,13 +351,48 @@ function tvScopeKey(scope) {
   return `ws|${ws.pid}|${ws.mode}|${ws.lv}|${ws.detail ? ws.detail.uid : ''}|${ws.mode === 'live' ? $('#wsLive').dataset.view : ''}`;
 }
 
+// A browser without :is() (a 2021 Samsung TV's): what is around #views is looked through part by part instead
+const TV_HAS_IS = (() => { try { document.querySelector(':is(html)'); return true; } catch { return false; } })();
+function tvAround(id, sel) {
+  const out = [];
+  for (let n = document.getElementById(id); n && n.parentElement; n = n.parentElement) {
+    for (const s of n.parentElement.children) {
+      if (s === n) continue;
+      // what can't hold a focus right now: closed dialogs (each full of buttons), hidden parts, scripts, the icon sprite
+      if (s.hidden || (s.tagName === 'DIALOG' && !s.open) || s.tagName === 'SCRIPT' || s.tagName === 'svg' || s.tagName === 'LINK') continue;
+      if (s.matches(sel)) out.push(s);
+      out.push(...s.querySelectorAll(sel));
+    }
+  }
+  return out;
+}
+// What tvItems finds, kept until the page changes: between two presses of the remote it hardly ever does, and
+// looking through every button on the page (and asking each whether it is shown) was most of a press's time on a TV.
+// Any element added or removed, or shown, hidden or restyled (hidden, class, style, open, …), starts it afresh.
+const tvItemsKept = { scope: null, items: null, watch: null };
+function tvItemsChanged(list) {
+  if (tvItemsKept.items && list.some((r) => r.type === 'childList' || r.oldValue !== r.target.getAttribute(r.attributeName))) tvItemsKept.items = null;
+}
 function tvItems(scope) {
+  if (!tvItemsKept.watch) {   // set up at the first press (this script also loads outside the TV app, and must do nothing there)
+    tvItemsKept.watch = new MutationObserver(tvItemsChanged);
+    tvItemsKept.watch.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ['hidden', 'class', 'style', 'open', 'disabled', 'tabindex', 'inert', 'href'] });
+    addEventListener('resize', () => { tvItemsKept.items = null; });
+  }
+  tvItemsChanged(tvItemsKept.watch.takeRecords());   // what changed in this same task too
+  if (tvItemsKept.items && tvItemsKept.scope === scope) return tvItemsKept.items.slice();
+  const out = tvItemsFind(scope);
+  tvItemsKept.scope = scope;
+  tvItemsKept.items = out;
+  return out.slice();
+}
+function tvItemsFind(scope) {
   const out = [];
   // the page: only the view that is showing, and what is around the views (top bar, menu rail); the hidden views can
   // hold thousands of buttons, and this runs on every press of the remote
-  const all = scope === document.body
-    ? [...document.querySelectorAll(`:is(${TV_ITEMS}):not(#views *)`), ...document.querySelectorAll(`#views > .view:not([hidden]) :is(${TV_ITEMS})`)]
-    : scope.querySelectorAll(TV_ITEMS);
+  const all = scope !== document.body ? scope.querySelectorAll(TV_ITEMS)
+    : TV_HAS_IS ? [...document.querySelectorAll(`:is(${TV_ITEMS}):not(#views *)`), ...document.querySelectorAll(`#views > .view:not([hidden]) :is(${TV_ITEMS})`)]
+    : [...tvAround('views', TV_ITEMS), ...[...document.querySelectorAll('#views > .view:not([hidden])')].flatMap((v) => [...v.querySelectorAll(TV_ITEMS)])];
   for (const el of all) {
     if (scope === document.body && el.closest('dialog, #menu, #player')) continue;
     if (el.id === 'liveList') continue;   // the channel list as a whole (it scrolls with the keyboard on a computer): its rows are the items
@@ -598,7 +633,9 @@ function tvKeyName(e) {
     case 'Enter': case 'Select': return 'ok';
     case 'Escape': case 'GoBack': case 'BrowserBack': return 'back';
     case 'ContextMenu': return 'menu';
-    default: return e.keyCode === 23 ? 'ok' : '';   // the remote's centre button, where it isn't reported as Enter
+    // the remote's centre button, where it isn't reported as Enter (23), and a TV that sends the arrows and OK as
+    // key codes only (a Samsung TV's older browser)
+    default: return { 23: 'ok', 13: 'ok', 37: 'left', 38: 'up', 39: 'right', 40: 'down' }[e.keyCode] || '';
   }
 }
 
