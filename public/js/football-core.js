@@ -430,7 +430,8 @@ function fbTeamGuess(fixtures, rows, hits, now, tv = []) {
   const g = fbLeagueAirings(hits, next, now);
   if (tv.length) {
     const extra = g ? g.chs.filter((ch) => !tv.includes(ch)) : [];
-    return { p: g ? g.p : [next.at - 15 * 60e3, next.at + 120 * 60e3, `${next.home} – ${next.away}`, ''], chs: [...tv, ...extra], fx: next, tag: 'live', maybe: new Set(extra.map((c) => c.uid)) };
+    // no airing in the guide: from a quarter of an hour before kick-off until it is over (stoppage time included)
+    return { p: g ? g.p : [next.at - 15 * 60e3, next.at + FB_PLAYED, `${next.home} – ${next.away}`, ''], chs: [...tv, ...extra], fx: next, tag: 'live', maybe: new Set(extra.map((c) => c.uid)) };
   }
   return g ? { p: g.p, chs: g.chs, fx: next, tag: 'live', guess: 'likely' } : null;
 }
