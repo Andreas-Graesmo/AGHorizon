@@ -234,7 +234,8 @@ async function launch() {
 
   /* 2: start again (the port is free again), then close the window normally */
   ({ child, browser, page } = await launch());
-  await page.waitForFunction(() => typeof state === 'object', null, { timeout: 30000 });
+  // (every script loaded: the first, core.js, came in before downloads.js, and playChannel needs dlLocal from it)
+  await page.waitForFunction(() => document.readyState !== 'loading' && typeof state === 'object' && typeof dlLocal === 'function', null, { timeout: 30000 });
   check('starts again after a kill (port free again)', true);
   const kept = await page.evaluate(async () => (await window.tunerDesktop.downloads.list()).items.map((it) => `${it.title}:${it.state}`));
   check('downloads: the finished film is still listed after the restart', kept.includes('E2E Film:done'), JSON.stringify(kept));
@@ -259,7 +260,7 @@ async function launch() {
 
   /* 3: start again: the window has the size it was closed with */
   ({ child, browser, page } = await launch());
-  await page.waitForFunction(() => typeof state === 'object', null, { timeout: 30000 });
+  await page.waitForFunction(() => document.readyState !== 'loading' && typeof state === 'object' && typeof dlLocal === 'function', null, { timeout: 30000 });
   const size = await page.evaluate(async () => { const w = window.__TAURI__.window.getCurrentWindow(); const s = await w.innerSize(); const f = await w.scaleFactor(); return { w: Math.round(s.width / f), h: Math.round(s.height / f) }; });
   check('window size kept across a restart (window-state plugin)', Math.abs(size.w - 911) <= 2 && Math.abs(size.h - 633) <= 2, JSON.stringify(size));
   exited = new Promise((r) => child.on('exit', (c) => r(c)));
