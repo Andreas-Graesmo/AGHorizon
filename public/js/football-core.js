@@ -417,11 +417,42 @@ function fbEnglishText(texts) {
 // The next match and the last result, for under a team's name: { next, last } (either may be null)
 // A team's next match (on now, or within two days) that no airing names, where the guide only says its competition
 // at kick-off: a row for it ({ p, chs, fx, tag, guess }), or null. rows: what the guide named (fbSplitTeam's main).
-function fbTeamGuess(fixtures, rows, hits, now) {
+// tv: the channels TheSportsDB says show it (fbTvMatch): added to the row the guide has at its kick-off, else a row of
+// their own, with the guide's competition-only channels after them (maybe: those, a guess).
+function fbTeamGuess(fixtures, rows, hits, now, tv = []) {
   const { next } = fbNextLast(fixtures, now);
-  if (!next || next.at > now + 48 * 3600e3 || rows.some((r) => fbAtKickoff(r.p, next.at))) return null;
+  if (!next || next.at > now + 48 * 3600e3) return null;
+  const named = rows.find((r) => fbAtKickoff(r.p, next.at));
+  if (named) {
+    for (const ch of tv) if (!named.chs.includes(ch)) named.chs.push(ch);
+    return null;
+  }
   const g = fbLeagueAirings(hits, next, now);
+  if (tv.length) {
+    const extra = g ? g.chs.filter((ch) => !tv.includes(ch)) : [];
+    return { p: g ? g.p : [next.at - 15 * 60e3, next.at + 120 * 60e3, `${next.home} – ${next.away}`, ''], chs: [...tv, ...extra], fx: next, tag: 'live', maybe: new Set(extra.map((c) => c.uid)) };
+  }
   return g ? { p: g.p, chs: g.chs, fx: next, tag: 'live', guess: 'likely' } : null;
+}
+// TheSportsDB's TV channels for a match ("TNT Sports 1", "V Sport Premier League") found among a playlist's channels
+// ("UK: TNT Sports 1 FHD", "|NO| V Sport Premier League HD"): the name's words in a row, after a country tag in front
+// and the picture quality are left out. A name of one word (DAZN, Viaplay) only when that is all the channel is called.
+const FB_CH_COUNTRY = /^(uk|gb|en|eng|us|usa|se|swe|no|nor|dk|den|fi|fin|de|ger|nl|es|it|fr|pt|pl|ie|ca|au|ar|mx|br|tr|gr|ro|hu|cz|sk|be|ch|at|nordic|nordics|scandinavia|int) /;
+const FB_CH_QUALITY = / (hd|fhd|uhd|sd|4k|8k|hevc|h265|h264|50fps|60fps|raw|backup|vip|hdr) /g;
+function fbChanKey(name) {
+  let n = ` ${fbNorm(name)} `;
+  for (let i = 0; i < 3; i++) n = n.replace(FB_CH_QUALITY, ' ');
+  return n.trim().replace(FB_CH_COUNTRY, '').trim();
+}
+function fbTvMatch(names, channels) {
+  const keys = [...new Set((names || []).map(fbChanKey).filter(Boolean))];
+  if (!keys.length) return [];
+  const out = [];
+  for (const ch of channels) {
+    const k = fbChanKey(ch.name);
+    if (keys.some((n) => (n.includes(' ') ? ` ${k} `.includes(` ${n} `) : k === n))) out.push(ch);
+  }
+  return out;
 }
 function fbNextLast(fixtures, now) {
   const all = (fixtures || []).filter((f) => f.at > 0);
@@ -430,4 +461,4 @@ function fbNextLast(fixtures, now) {
   return { next, last };
 }
 
-if (typeof module !== 'undefined') module.exports = { FB_TEAMS, FB_LEAGUES, fbNorm, fbDoc, fbMatches, fbMatchDoc, fbFindTeams, fbNewIndex, fbIndexAdd, fbSearchIndex, fbSearch, fbText, fbGroup, fbSplitReplays, fbSplitTeam, fbIsLiveMatch, fbNextLast, fbEnglishText, fbLeaguePhrases, fbLeagueAirings, fbTeamGuess };
+if (typeof module !== 'undefined') module.exports = { FB_TEAMS, FB_LEAGUES, fbNorm, fbDoc, fbMatches, fbMatchDoc, fbFindTeams, fbNewIndex, fbIndexAdd, fbSearchIndex, fbSearch, fbText, fbGroup, fbSplitReplays, fbSplitTeam, fbIsLiveMatch, fbNextLast, fbEnglishText, fbLeaguePhrases, fbLeagueAirings, fbTeamGuess, fbChanKey, fbTvMatch };

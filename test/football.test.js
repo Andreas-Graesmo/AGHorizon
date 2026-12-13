@@ -245,3 +245,28 @@ test('a guide that only names the competition: those channels at kick-off, as a 
   assert.strictEqual(fbLeagueAirings(index.sport, { ...fx, score: '1-2' }, now), null);
   assert.deepStrictEqual(fbLeagueAirings(index.sport, { ...fx, league: 'Spanish La Liga' }, now).chs.map((c) => c.uid), ['liga']);
 });
+
+test('TheSportsDB\'s TV channels found among a playlist\'s channels', () => {
+  const { fbTvMatch, fbTeamGuess, fbNewIndex, fbIndexAdd } = require('../public/js/football-core');
+  const chans = ['UK: TNT Sports 1 FHD', 'UK: TNT Sports 10', 'TNT Sports Ultimate 4K', '|NO| V Sport Premier League HD', 'DAZN 1 ES', 'DAZN', 'Sky Sports Main Event']
+    .map((name, i) => ({ uid: `c${i}`, name }));
+  const names = (list) => fbTvMatch(list, chans).map((c) => c.name);
+  assert.deepStrictEqual(names(['TNT Sports 1']), ['UK: TNT Sports 1 FHD']);   // not TNT Sports 10
+  assert.deepStrictEqual(names(['V Sport Premier League']), ['|NO| V Sport Premier League HD']);
+  assert.deepStrictEqual(names(['DAZN']), ['DAZN']);   // one word: only a channel called just that
+  assert.deepStrictEqual(names([]), []);
+  // a team's next match the guide doesn't name: TheSportsDB's channel first, the guide's "Premier League" one a guess
+  const at = Date.UTC(2026, 11, 13, 20, 0), h = 3600e3, now = at - h;
+  const index = fbNewIndex();
+  fbIndexAdd(index, chans[2], () => [[at - 0.5 * h, at + 2 * h, 'Premier League', '']], now);
+  const fx = { id: '1', home: 'Crystal Palace', away: 'Manchester United', league: 'English Premier League', at, score: '' };
+  const tv = fbTvMatch(['TNT Sports 1'], chans);
+  const row = fbTeamGuess([fx], [], index.sport, now, tv);
+  assert.deepStrictEqual(row.chs.map((c) => c.name), ['UK: TNT Sports 1 FHD', 'TNT Sports Ultimate 4K']);
+  assert.deepStrictEqual([...row.maybe], ['c2']);
+  assert.ok(!row.guess);
+  // the guide names the match: TheSportsDB's channel is added to that row
+  const named = { p: [at - 0.5 * h, at + 2 * h, 'Crystal Palace v Man Utd'], chs: [chans[6]] };
+  assert.strictEqual(fbTeamGuess([fx], [named], index.sport, now, tv), null);
+  assert.deepStrictEqual(named.chs.map((c) => c.name), ['Sky Sports Main Event', 'UK: TNT Sports 1 FHD']);
+});

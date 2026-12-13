@@ -1,5 +1,5 @@
 //! Football fixtures from TheSportsDB: /api/fixtures?q=<team name> -> { id, name, next: [match], last: [match] },
-//! match: { home, away, league, at (kick-off, ms), score ("2-1" once played, else "") }. The team is
+//! match: { id (TheSportsDB's, for /api/tv), home, away, league, at (kick-off, ms), score ("2-1" once played, else "") }. The team is
 //! looked up by name once (kept a week), its matches kept 6 hours. AGH_TSDB_BASE points both servers at the tests' fake.
 
 use crate::util::*;
@@ -100,6 +100,7 @@ fn time(e: &Value) -> f64 {
 fn one(e: &Value) -> Value {
     let (h, a) = (s(e, "intHomeScore"), s(e, "intAwayScore"));
     json!({
+        "id": s(e, "idEvent"),
         "home": s(e, "strHomeTeam"), "away": s(e, "strAwayTeam"), "league": s(e, "strLeague"), "at": js_num(time(e)),
         "score": if !h.is_empty() && !a.is_empty() { format!("{h}-{a}") } else { String::new() },
     })
@@ -188,5 +189,45 @@ pub async fn handle_schedule(base: &str, key: &str, q: &Query) -> ApiResult<Resp
     while d.len() > 300 {
         d.pop_front();
     }
+    Ok(send_json(200, &v))
+}
+
+static TV: LazyLock<Mutex<HashMap<String, (Value, Instant, Duration)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// GET /api/tv?id=<TheSportsDB match id> -> { channels: [{ name, country }] }: the TV channels showing a match
+/// (lookuptv.php). Kept 6 hours, none found an hour; TheSportsDB busy: what it said last time.
+pub async fn handle_tv(base: &str, key: &str, q: &Query) -> ApiResult<Resp> {
+    let id = q.get("id").unwrap_or("");
+    if id.is_empty() || id.len() > 12 || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ApiError::new(400, "Invalid match"));
+    }
+    let saved = TV.lock().unwrap().get(id).cloned();
+    if let Some((v, at, ttl)) = &saved {
+        if at.elapsed() < *ttl {
+            return Ok(send_json(200, v));
+        }
+    }
+    let j = match get(base, key, &format!("lookuptv.php?id={id}")).await {
+        Ok(j) => j,
+        Err(e) => return saved.map(|(v, ..)| send_json(200, &v)).ok_or(e),
+    };
+    let mut seen = std::collections::HashSet::new();
+    let channels: Vec<Value> = j
+        .get("tvevent")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .map(|t| (s(t, "strChannel").trim().to_string(), s(t, "strCountry").trim().to_string()))
+                .filter(|(n, c)| !n.is_empty() && seen.insert(format!("{n}|{c}")))
+                .map(|(n, c)| json!({ "name": n, "country": c }))
+                .collect()
+        })
+        .unwrap_or_default();
+    let ttl = Duration::from_secs(if channels.is_empty() { 3600 } else { 6 * 3600 });
+    let v = json!({ "channels": channels });
+    let mut m = TV.lock().unwrap();
+    if m.len() > 500 {
+        m.clear();
+    }
+    m.insert(id.to_string(), (v.clone(), Instant::now(), ttl));
     Ok(send_json(200, &v))
 }
