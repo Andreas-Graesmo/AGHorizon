@@ -419,17 +419,19 @@ function fbEnglishText(texts) {
 // at kick-off: a row for it ({ p, chs, fx, tag, guess }), or null. rows: what the guide named (fbSplitTeam's main).
 // tv: the channels TheSportsDB says show it (fbTvMatch): added to the row the guide has at its kick-off, else a row of
 // their own, with the guide's competition-only channels after them (maybe: those, a guess).
-function fbTeamGuess(fixtures, rows, hits, now, tv = []) {
+// also: channels that usually show the same as one of tv (fbTvSiblings), a guess too.
+function fbTeamGuess(fixtures, rows, hits, now, tv = [], also = []) {
   const { next } = fbNextLast(fixtures, now);
   if (!next || next.at > now + 48 * 3600e3) return null;
   const named = rows.find((r) => fbAtKickoff(r.p, next.at));
   if (named) {
     for (const ch of tv) if (!named.chs.includes(ch)) named.chs.push(ch);
+    for (const ch of also) if (!named.chs.includes(ch)) { named.chs.push(ch); (named.maybe = named.maybe || new Set()).add(ch.uid); }
     return null;
   }
   const g = fbLeagueAirings(hits, next, now);
   if (tv.length) {
-    const extra = g ? g.chs.filter((ch) => !tv.includes(ch)) : [];
+    const extra = [...also, ...(g ? g.chs : [])].filter((ch, i, a) => !tv.includes(ch) && a.indexOf(ch) === i);
     // no airing in the guide: from a quarter of an hour before kick-off until it is over (stoppage time included)
     return { p: g ? g.p : [next.at - 15 * 60e3, next.at + FB_PLAYED, `${next.home} – ${next.away}`, ''], chs: [...tv, ...extra], fx: next, tag: 'live', maybe: new Set(extra.map((c) => c.uid)) };
   }
@@ -460,6 +462,15 @@ function fbTvMatch(names, channels) {
 const FB_PLAYED = 2.25 * 3600e3;
 const fbOver = (f, now) => now >= f.at + FB_PLAYED;
 const fbPlaying = (f, now) => f.at <= now && !fbOver(f, now);
+// A channel that usually shows what another does: TNT Sports Ultimate (4K) has nearly every match TNT Sports 1 has.
+// Offered as a guess beside the channel TheSportsDB names (its guide often has nothing to tell by).
+const FB_SIBLINGS = [[/^tnt sports 1$/, 'tnt sports ultimate']];
+function fbTvSiblings(names, channels, sure = []) {
+  const want = new Set();
+  for (const n of (names || []).map(fbChanKey)) for (const [re, sib] of FB_SIBLINGS) if (re.test(n)) want.add(sib);
+  if (!want.size) return [];
+  return channels.filter((ch) => !sure.includes(ch) && [...want].some((w) => ` ${fbChanKey(ch.name)} `.includes(` ${w} `)));
+}
 function fbNextLast(fixtures, now) {
   const all = (fixtures || []).filter((f) => f.at > 0);
   const next = all.filter((f) => !fbOver(f, now)).sort((a, b) => a.at - b.at)[0] || null;
@@ -467,4 +478,4 @@ function fbNextLast(fixtures, now) {
   return { next, last };
 }
 
-if (typeof module !== 'undefined') module.exports = { FB_TEAMS, FB_LEAGUES, fbNorm, fbDoc, fbMatches, fbMatchDoc, fbFindTeams, fbNewIndex, fbIndexAdd, fbSearchIndex, fbSearch, fbText, fbGroup, fbSplitReplays, fbSplitTeam, fbIsLiveMatch, fbNextLast, fbEnglishText, fbLeaguePhrases, fbLeagueAirings, fbTeamGuess, fbChanKey, fbTvMatch, fbOver, fbPlaying };
+if (typeof module !== 'undefined') module.exports = { FB_TEAMS, FB_LEAGUES, fbNorm, fbDoc, fbMatches, fbMatchDoc, fbFindTeams, fbNewIndex, fbIndexAdd, fbSearchIndex, fbSearch, fbText, fbGroup, fbSplitReplays, fbSplitTeam, fbIsLiveMatch, fbNextLast, fbEnglishText, fbLeaguePhrases, fbLeagueAirings, fbTeamGuess, fbChanKey, fbTvMatch, fbTvSiblings, fbOver, fbPlaying };

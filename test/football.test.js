@@ -281,3 +281,15 @@ test('a match being played is the next match, with its score so far; over after 
   assert.deepStrictEqual(fbNextLast([playing, before], at + h), { next: playing, last: before });
   assert.deepStrictEqual(fbNextLast([playing, before], at + 2.5 * h), { next: null, last: playing });
 });
+
+test('TNT Sports Ultimate as a guess beside TNT Sports 1', () => {
+  const { fbTvMatch, fbTvSiblings, fbTeamGuess } = require('../public/js/football-core');
+  const chans = ['UK: TNT Sports 1 FHD', 'TNT Sports Ultimate 4K [Live During Events Only]', 'UK: TNT Sports 2'].map((name, i) => ({ uid: `c${i}`, name }));
+  const tv = fbTvMatch(['TNT Sports 1'], chans);
+  assert.deepStrictEqual(fbTvSiblings(['TNT Sports 1'], chans, tv).map((c) => c.name), ['TNT Sports Ultimate 4K [Live During Events Only]']);
+  assert.deepStrictEqual(fbTvSiblings(['TNT Sports 2'], chans, []), []);
+  const at = Date.UTC(2026, 11, 13, 19, 0), now = at + 3600e3;
+  const row = fbTeamGuess([{ id: '1', home: 'Crystal Palace', away: 'Manchester United', league: 'English Premier League', at, score: '2-1' }], [], [], now, tv, fbTvSiblings(['TNT Sports 1'], chans, tv));
+  assert.deepStrictEqual(row.chs.map((c) => c.uid), ['c0', 'c1']);
+  assert.deepStrictEqual([...row.maybe], ['c1']);
+});
