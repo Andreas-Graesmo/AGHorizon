@@ -40,7 +40,7 @@
     if (z) t -= (z[0] === '-' ? -1 : 1) * ((+z.slice(1, 3)) * 60 + (+z.slice(3, 5))) * 60000;
     return t;
   }
-  const one = (e) => { const h = s(e, 'intHomeScore'), a = s(e, 'intAwayScore'); return { home: s(e, 'strHomeTeam'), away: s(e, 'strAwayTeam'), league: s(e, 'strLeague'), at: kickoff(e), score: h && a ? `${h}-${a}` : '' }; };
+  const one = (e) => { const h = s(e, 'intHomeScore'), a = s(e, 'intAwayScore'); return { id: s(e, 'idEvent'), home: s(e, 'strHomeTeam'), away: s(e, 'strAwayTeam'), league: s(e, 'strLeague'), at: kickoff(e), score: h && a ? `${h}-${a}` : '' }; };
   const list = (j, k) => ((j && Array.isArray(j[k])) ? j[k].map(one) : []);
   async function fixtures(q) {
     const name = String(q.get('q') || '').trim();
@@ -75,6 +75,24 @@
     try {
       const v = { events: list(await tsdb(`eventsday.php?d=${day}&l=${league}`), 'events') };
       days.set(key, { v, at: Date.now() });
+      return json(200, v);
+    } catch (e) { if (hit) return json(200, hit.v); throw e; }
+  }
+
+  // a match's TV channels (fixtures.rs handle_tv): kept 6 hours, none found an hour
+  const tvs = new Map();
+  async function tv(q) {
+    const id = String(q.get('id') || '');
+    if (!/^\d{1,12}$/.test(id)) return fail(400, 'Invalid match');
+    const hit = tvs.get(id);
+    if (hit && Date.now() - hit.at < (hit.v.channels.length ? 6 * 3600e3 : 3600e3)) return json(200, hit.v);
+    try {
+      const j = await tsdb(`lookuptv.php?id=${id}`);
+      const seen = new Set();
+      const channels = ((j && Array.isArray(j.tvevent)) ? j.tvevent : []).map((t) => ({ name: s(t, 'strChannel').trim(), country: s(t, 'strCountry').trim() }))
+        .filter((c) => c.name && !seen.has(`${c.name}|${c.country}`) && seen.add(`${c.name}|${c.country}`));
+      const v = { channels };
+      tvs.set(id, { v, at: Date.now() });
       return json(200, v);
     } catch (e) { if (hit) return json(200, hit.v); throw e; }
   }
@@ -139,6 +157,7 @@
       case '/api/epg': return direct(await tzEpg(JSON.parse((init && init.body) || '{}')));
       case '/api/fixtures': return fixtures(q);
       case '/api/schedule': return schedule(q);
+      case '/api/tv': return tv(q);
       case '/api/trending': case '/api/toprated': case '/api/genres': case '/api/tmdb':
         if (!hasTmdb) return fail(501, 'TMDB isn’t available in this build');
         return path === '/api/trending' ? trending() : path === '/api/toprated' ? toprated(q) : path === '/api/genres' ? genres(q) : tmdbTitle(q);
