@@ -1120,6 +1120,9 @@ html.tv #topbar { -webkit-app-region: no-drag; }
 html.tv, html.tv body { cursor: default; }
 /* the remote scrolls: no scrollbars (Android TV's WebView drew them as a strip down the side of the dashboard's picture) */
 html.tv ::-webkit-scrollbar { width: 0; height: 0; display: none; }
+/* the dashboard scrolls with the wheel, a swipe or the keys: no scrollbar strip beside its picture on a computer either */
+#v-dashboard { scrollbar-width: none; }
+#v-dashboard::-webkit-scrollbar { width: 0; height: 0; display: none; }
 html.tv * { scrollbar-width: none; }
 /* the focus ring: what the remote is on */
 html.tv :focus { outline: 1px solid var(--accent); outline-offset: 2px; scroll-margin: 28px; }
