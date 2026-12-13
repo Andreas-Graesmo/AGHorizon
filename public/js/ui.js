@@ -90,12 +90,27 @@ const PALETTES = {
   light: { soft: ['Soft', '#e6e9ef', '#d3d8e1'], paper: ['Paper', '#ebe6de', '#d8d0c3'], bright: ['Bright', '#ffffff', '#e0e5ef'] },
 };
 const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+// Settings › Appearance › Dashboard picture, Large and Full screen: the height the dashboard has in view (under the
+// top bar, above a phone's tab bar), for style.css to size the picture by (--dash-h)
+function heroFit() {
+  const el = document.getElementById('v-dashboard');
+  if (!el) return;
+  let sc = el;
+  while (sc && sc !== document.body && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+  const box = (sc && sc !== document.body ? sc : el).getBoundingClientRect();
+  const bottom = Math.min(box.bottom, window.innerHeight);
+  const h = Math.round(bottom - Math.max(0, box.top));
+  if (h > 200) document.documentElement.style.setProperty('--dash-h', h + 'px');
+}
+window.addEventListener('resize', heroFit);
 function applyTheme() {
   const pref = LS.get('tuner.theme', 'dark');
   const dark = pref === 'system' ? prefersDark.matches : pref === 'dark';
   const root = document.documentElement;
   root.dataset.theme = dark ? 'dark' : 'light';
   root.dataset.palette = dark ? LS.get('tuner.darkPalette', 'midnight') : LS.get('tuner.lightPalette', 'soft');
+  root.dataset.hero = LS.get('tuner.heroSize', 'standard');   // the dashboard's picture: standard, large or full (heroFit)
+  heroFit();
   const [a, ink] = ACCENTS[LS.get('tuner.accent', 'coral')] || ACCENTS.coral;
   root.style.setProperty('--accent', a);
   root.style.setProperty('--accent-ink', ink);
@@ -907,6 +922,7 @@ function renderDashboard() {
     : '<div style="height:26px"></div>'}
     ${body.replace(/<div id="dashFb"><\/div>/, '') ? body : '<div id="dashFb"></div><div class="hint-card">Nothing watched yet – open a playlist from the menu above and pick something. Your favorite channels and what you watch appear here.</div>'}
   </div>`;
+  heroFit();
   renderHero();
   // the next slide every 8 s: not while the pointer is over the hero (it waits until it leaves), and 8 s after a
   // slide picked by hand
@@ -1642,6 +1658,7 @@ function renderSettings() {
     ${pane('Appearance', 'i-sun', TV ? 'Size, theme, palettes and accent colour.' : 'Theme, palettes and accent colour.', `<section class="set-card">
       ${TV ? `<div class="set-row"><div><b>Size</b><p class="muted">How large everything is on the TV.</p></div>${seg('tvWidth', String(tv.info.width || 1120), [['1280', 'Small'], ['1120', 'Normal'], ['960', 'Large']])}</div>` : ''}
       <div class="set-row"><div><b>Theme</b><p class="muted">Dark, light, or follow your system.</p></div>${seg('theme', theme, [['system', 'System'], ['dark', 'Dark'], ['light', 'Light']])}</div>
+      <div class="set-row"><div><b>Dashboard picture</b><p class="muted">How much of the screen the picture at the top of the dashboard fills. Large leaves the first row just peeking up.</p></div>${seg('heroSize', LS.get('tuner.heroSize', 'standard'), [['standard', 'Standard'], ['large', 'Large'], ['full', 'Full screen']])}</div>
       <div class="set-row"><div><b>Time format</b><p class="muted">How times show: in the guide, on the Football page, in the player.</p></div>${seg('clock', clock24() ? '24' : '12', [['24', '24-hour (15:00)'], ['12', '12-hour (3:00 PM)']])}</div>
       <div class="set-row"><div><b>Dark palette</b><p class="muted">Used when the app is dark. OLED black suits OLED screens and dark rooms.</p></div>${palSeg('dark')}</div>
       <div class="set-row"><div><b>Light palette</b><p class="muted">Used when the app is light. Channel logos get a dark backdrop so white logos stay visible.</p></div>${palSeg('light')}</div>

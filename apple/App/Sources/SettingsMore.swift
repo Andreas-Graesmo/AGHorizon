@@ -52,6 +52,9 @@ struct AppearanceView: View {
                 SetRow(title: "Theme", sub: "Dark, light, or follow your system.", first: true) {
                     Seg(options: [("system", "System"), ("dark", "Dark"), ("light", "Light")], value: bind("theme", look.theme))
                 }
+                SetRow(title: "Dashboard picture", sub: "How much of the screen the picture at the top of the dashboard fills. Large leaves the first row just peeking up.") {
+                    Seg(options: [("standard", "Standard"), ("large", "Large"), ("full", "Full screen")], value: bind("heroSize", look.heroSize))
+                }
                 SetRow(title: "Time format", sub: "How times show: in the guide, on the Football page, in the player.") {
                     Seg(options: [("24", "24-hour (15:00)"), ("12", "12-hour (3:00 PM)")], value: bind("clock", look.clock))
                 }

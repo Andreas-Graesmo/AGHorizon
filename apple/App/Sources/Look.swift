@@ -52,6 +52,8 @@ final class Look: ObservableObject {
     @Published private(set) var accent = "coral"
     /// "24" or "12"
     @Published private(set) var clock = "24"
+    /// the dashboard's picture: "standard", "large" (the first row just peeking up) or "full" (all of the screen)
+    @Published private(set) var heroSize = "standard"
     /// the system is dark (for "system")
     @Published var systemDark = true
     /// goes up on each change: the app is drawn again with it
@@ -70,6 +72,7 @@ final class Look: ObservableObject {
         lightPalette = s.get("tuner.lightPalette")?.string ?? "soft"
         accent = s.get("tuner.accent")?.string ?? "coral"
         clock = s.get("tuner.clock")?.string == "12" ? "12" : "24"
+        heroSize = s.get("tuner.heroSize")?.string ?? "standard"
         systemDark = UIScreen.main.traitCollection.userInterfaceStyle != .light
         resolve()
     }
@@ -89,6 +92,7 @@ final class Look: ObservableObject {
         case "lightPalette": lightPalette = value
         case "accent": accent = value
         case "clock": clock = value
+        case "heroSize": heroSize = value; return
         default: return
         }
         resolve()

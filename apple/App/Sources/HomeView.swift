@@ -7,6 +7,9 @@ struct HomeView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var discover: Discover
     @EnvironmentObject private var router: Router
+    @ObservedObject private var look = Look.shared
+    /// the height the dashboard has on screen: what a Large or Full screen picture is sized by
+    @State private var viewH: CGFloat = 0
 
     var body: some View {
         ScrollView {
@@ -18,13 +21,17 @@ struct HomeView: View {
                     if hero.isEmpty {
                         Color.clear.frame(height: 26)
                     } else {
-                        HeroCarousel(slides: hero).padding(.bottom, -44)   // the first row overlaps the picture, as on the web
+                        // the first row overlaps the picture, as on the web (not when it fills the screen)
+                        HeroCarousel(slides: hero, avail: viewH).padding(.bottom, look.heroSize == "full" ? 0 : -44)
                     }
                     rows
                 }
             }
             .padding(.bottom, 30)
         }
+        .background(GeometryReader { g in
+            Color.clear.onAppear { viewH = g.size.height }.onChange(of: g.size.height) { viewH = $0 }
+        })
         .agPage()
         .agChrome()
         .refreshable { await model.loadAll(force: true) }
@@ -239,8 +246,20 @@ struct HeroCarousel: View {
     @State private var changed = Date()   // when the slide last changed, by hand or by itself
     @State private var info: [String: JSON] = [:]   // uid -> the title's details (its wide picture, plot, genre)
 
-    /// the web app on a phone: clamp(280px, 44vh, 400px)
-    private let height: CGFloat = min(400, max(280, UIScreen.main.bounds.height * 0.44))
+    /// the dashboard's height on screen (Settings › Appearance › Dashboard picture: Large and Full screen)
+    var avail: CGFloat = 0
+
+    /// Standard is the web app on a phone: clamp(280px, 44vh, 400px). Large leaves the first row's cards peeking up;
+    /// Full screen fills what is in view.
+    private var height: CGFloat {
+        let standard = min(400, max(280, UIScreen.main.bounds.height * 0.44))
+        guard avail > 300 else { return standard }
+        switch Look.shared.heroSize {
+        case "large": return max(standard, avail - 80)
+        case "full": return max(standard, avail)
+        default: return standard
+        }
+    }
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var n: Int { slides.count }

@@ -254,6 +254,12 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .dash .rail-row .card { width: clamp(134px, 8.6vw, 196px); }   /* posters grow a little on big screens */
 .dash .rail-row .chan-card { width: clamp(238px, 15vw, 310px); }
 .hero { position: relative; height: clamp(380px, 64vh, 780px); padding: 0 var(--dash-pad); display: flex; align-items: flex-end; overflow: hidden; }
+/* Settings › Appearance › Dashboard picture: Large leaves the first row just peeking up, Full screen fills what is in
+   view (--dash-h, ui.js heroFit). No max() here: the Samsung build turns max() into its fixed value */
+:root[data-hero=large] .hero { height: calc(var(--dash-h, 100vh) - 84px); }
+:root[data-hero=full] .hero { height: var(--dash-h, 100vh); }
+:root[data-hero=full] .dash > .hero + .rail, :root[data-hero=full] .dash > .hero + #dashFb > .rail:first-child,
+:root[data-hero=full] .dash > .hero + #dashFb:empty + .rail { margin-top: 0; }
 .hero-wait { align-items: center; justify-content: center; }
 .hero-wait .spinner { position: relative; z-index: 2; margin: 0 0 40px; }
 .hero-img { position: absolute; inset: 0; background-size: cover; background-position: center 25%; }
