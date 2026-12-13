@@ -189,28 +189,55 @@ struct SearchView: View {
         .task(id: query) {
             try? await Task.sleep(nanoseconds: 220_000_000)
             guard !Task.isCancelled else { return }
-            search()
+            let q = query.trimmingCharacters(in: .whitespaces)
+            guard q.count >= 2 else { found = ([], [], [], []); return }
+            // Searched off the main thread: tens of thousands of channels and their guides took long enough there to
+            // hold up the typing. What it needs is handed over as it is (copied only if it changes meanwhile); a newer
+            // query cancels this one.
+            let src = Source(live: model.list(.live), movies: model.list(.movie), series: model.list(.series),
+                             hidden: model.hiddenCats, guides: model.guides, short: model.short, now: AppModel.now)
+            let job = Task.detached(priority: .userInitiated) { Self.search(q, src) }
+            let r = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+            guard !Task.isCancelled, let r else { return }
+            found = r
         }
     }
 
-    private func search() {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard q.count >= 2 else { found = ([], [], [], []); return }
-        let live = model.shown(.live).filter { matches($0, q) }
-        let movies = model.shown(.movie).filter { matches($0, q) }
-        let series = model.shown(.series).filter { matches($0, q) }
-        // programmes from now on, soonest first
-        let now = AppModel.now
+    private struct Source: Sendable {
+        var live: [Item], movies: [Item], series: [Item]
+        var hidden: [String: Set<String>]
+        var guides: [String: Guide], short: [String: [Programme]]
+        var now: Double
+    }
+
+    /// what matches (as AppModel.shown: the hidden categories left out); programmes from now on, soonest first.
+    /// nil: cancelled by a newer query.
+    nonisolated private static func search(_ q: String, _ src: Source) -> (live: [Item], movies: [Item], series: [Item], progs: [(ch: Item, p: Programme)])? {
+        func shown(_ list: [Item], _ mode: Mode) -> [Item] {
+            src.hidden.isEmpty ? list : list.filter { !(src.hidden["\($0.pid):\(mode.rawValue)"]?.contains($0.group) ?? false) }
+        }
+        let live = shown(src.live, .live)
+        var hits: [[Item]] = []
+        for list in [live, shown(src.movies, .movie), shown(src.series, .series)] {
+            var out: [Item] = []
+            for (i, it) in list.enumerated() {
+                if i % 2000 == 0 && Task.isCancelled { return nil }
+                if matches(it, q) { out.append(it); if out.count >= 60 { break } }
+            }
+            hits.append(out)
+        }
         var progs: [(ch: Item, p: Programme)] = []
-        for ch in model.shown(.live) {
-            for p in model.programmes(ch) ?? [] where p.end > now && p.title.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
+        for (i, ch) in live.enumerated() {
+            if i % 500 == 0 && Task.isCancelled { return nil }
+            let list = src.guides[ch.pid]?.programmes(for: ch) ?? src.short[ch.uid] ?? []
+            for p in list where p.end > src.now && p.title.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
                 progs.append((ch, p))
                 if progs.count >= 200 { break }
             }
             if progs.count >= 200 { break }
         }
         progs.sort { $0.p.start < $1.p.start }
-        found = (Array(live.prefix(60)), Array(movies.prefix(60)), Array(series.prefix(60)), Array(progs.prefix(40)))
+        return (hits[0], hits[1], hits[2], Array(progs.prefix(40)))
     }
 
     @ViewBuilder private var results: some View {
