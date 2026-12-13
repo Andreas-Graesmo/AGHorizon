@@ -1115,6 +1115,9 @@ html.tv #typeTiles [data-type="file"], html.tv #player, html.tv [data-copy], htm
 html.tv #btnTheme, html.tv #wsRefresh, html.tv #wsSideToggle, html.tv #btnBack, html.tv [data-act="cats-collapse"] { display: none !important; }
 html.tv #topbar { -webkit-app-region: no-drag; }
 html.tv, html.tv body { cursor: default; }
+/* the remote scrolls: no scrollbars (Android TV's WebView drew them as a strip down the side of the dashboard's picture) */
+html.tv ::-webkit-scrollbar { width: 0; height: 0; display: none; }
+html.tv * { scrollbar-width: none; }
 /* the focus ring: what the remote is on */
 html.tv :focus { outline: 1px solid var(--accent); outline-offset: 2px; scroll-margin: 28px; }
 html.tv .card:focus { outline: none; }

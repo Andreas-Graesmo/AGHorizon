@@ -555,6 +555,15 @@ function tvMove(dir) {
     const here = document.querySelector('#nav .nav-item.on');
     if (here && items.includes(here)) next = here;
   }
+  // → out of the rail of icons: back to where you were on the page, else where the page starts (the dashboard: its
+  // picture's Details). By position it went to whatever was level with the icon: with the dashboard's picture large,
+  // that was a card below it, or nothing on screen
+  if (dir === 'right' && tvZone(cur) === 'nav') {
+    const back = tv.fromPage && document.contains(tv.fromPage) && items.includes(tv.fromPage) && tvShown(tv.fromPage) ? tv.fromPage : null;
+    const start = back || (ui.route === 'dashboard' ? tvDefault(scope, items) : null);
+    if (start && tvZone(start) === 'page') next = start;
+  }
+  if (next && tvZone(next) === 'nav' && tvZone(cur) === 'page') tv.fromPage = cur;
   // up from a page that is scrolled down first scrolls it back up, before the focus leaves for the top bar
   if (next && dir === 'up' && tvZone(next) === 'top' && tvZone(cur) === 'page' && tvScroll(cur, dir)) return;
   if (next) { tvFocus(next); return; }
@@ -563,7 +572,7 @@ function tvMove(dir) {
   if (dir === 'left' && tvZone(cur) === 'page') {
     const here = document.querySelector('#nav .nav-item.on');
     const to = here && items.includes(here) ? here : items.find((el) => tvZone(el) === 'nav');
-    if (to) tvFocus(to);
+    if (to) { tv.fromPage = cur; tvFocus(to); }
   }
 }
 
