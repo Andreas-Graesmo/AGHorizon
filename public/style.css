@@ -267,7 +267,7 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 /* light theme: the text stays white, as on most pictures only white reads well. The text's corner is darkened as in
    the dark theme, and only a short fade at the very bottom runs into the light page */
 :root[data-theme=light] .hero::after {
-  background: linear-gradient(0deg, var(--bg) 0%, var(--bg) 6%, color-mix(in srgb, var(--bg) 72%, transparent) 11%, color-mix(in srgb, var(--bg) 30%, transparent) 16%, transparent 23%),
+  background: linear-gradient(0deg, var(--bg) 0%, var(--bg) 5%, color-mix(in srgb, var(--bg) 72%, transparent) 11%, color-mix(in srgb, var(--bg) 38%, transparent) 19%, color-mix(in srgb, var(--bg) 12%, transparent) 26%, transparent 32%),
     radial-gradient(ellipse 65% 70% at 0% 78%, rgba(8, 10, 16, .62) 0%, rgba(8, 10, 16, .36) 45%, rgba(8, 10, 16, 0) 80%); }
 /* everything stays where it is in the dark theme: only the colours differ */
 :root[data-theme=light] .hero-in { color: #fff; text-shadow: 0 1px 14px rgba(0, 0, 0, .4); }
