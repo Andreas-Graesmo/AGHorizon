@@ -131,7 +131,7 @@ function fbRow(r, now, replay = false) {
   const pct = onNow ? Math.max(0, Math.min(100, ((now - r.p[0]) / (r.p[1] - r.p[0])) * 100)) : 0;
   return `<div class="fb-row${live ? ' live' : ''}${replay ? ' replay' : ''}">
     <div class="fb-when">${live ? '<span class="live-badge"><i></i>LIVE</span>' : onNow && !replay ? '<span class="fb-onnow">On now</span>' : esc(fbWhen(r.p[0]))}<small>${esc(fmtTime(r.p[0]))} – ${esc(fmtTime(r.p[1]))}</small>${onNow && !replay ? `<div class="bar"><i style="width:${pct.toFixed(0)}%"></i></div>` : ''}</div>
-    <div class="fb-what"><b>${esc(title)}</b>${FB_TAGS[r.tag] ? `<span class="fb-tag ${r.tag}">${FB_TAGS[r.tag]}${r.tag === 'live' ? ` · Kick-off ${esc(fbKickoff(r))}` : ''}</span>` : ''}${r.fx ? `<span class="fb-ok" title="Kick-off ${esc(fbWhen(r.fx.at))}: ${esc(fbVs(r.fx))}">✓ ${esc(r.fx.league || 'Match')}</span>` : ''}${about ? `<p class="muted">${esc(String(about).slice(0, 160))}</p>` : ''}</div>
+    <div class="fb-what"><b>${esc(title)}</b>${FB_TAGS[r.tag] ? `<span class="fb-tag ${r.tag}">${FB_TAGS[r.tag]}${r.tag === 'live' ? ` · Kick-off ${esc(fbKickoff(r))}` : ''}</span>` : ''}${r.fx && !r.guess ? `<span class="fb-ok" title="Kick-off ${esc(fbWhen(r.fx.at))}: ${esc(fbVs(r.fx))}">✓ ${esc(r.fx.league || 'Match')}</span>` : ''}${r.guess ? `<span class="fb-ok fb-guess" title="${esc(FB_GUESS[r.guess][1].replace('the competition', `“${r.fx.league}”`))}">${esc(FB_GUESS[r.guess][0])}: ${esc(r.fx.league)}</span>` : ''}${about ? `<p class="muted">${esc(String(about).slice(0, 160))}</p>` : ''}</div>
     <div class="fb-chs">${chs}${more}</div></div>`;
 }
 
@@ -144,6 +144,9 @@ function fbResults(test, emptyText, all = false, team = null) {
   const rows = fbGroup([...r.now, ...r.later]);
   const fx = team && fbFixtures(team);
   const split = team ? fbSplitTeam(rows, team, fx ? [...fx.next, ...fx.last] : null) : fbSplitReplays(rows);
+  // the next match, where the guide names only its competition ("Premier League") at kick-off
+  const guess = team && fx && fbTeamGuess([...fx.next, ...fx.last], split.main, index.sport, now);
+  if (guess) split.main.push(guess);
   const nowRows = split.main.filter((x) => x.p[0] <= now), later = split.main.filter((x) => x.p[0] > now).slice(0, 30);
   const replays = split.replays.sort((a, b) => a.p[0] - b.p[0]).slice(0, 30);
   const named = r.channels.filter((ch) => !r.now.some((h) => h.ch === ch) && !r.later.some((h) => h.ch === ch)).slice(0, 24);
@@ -309,7 +312,10 @@ function fbLiveRows(teams) {
   for (const t of teams) {
     const r = fbSearchIndex((doc) => fbMatchDoc(t, doc), index, now);
     const fx = fbFixtures(t);
-    const live = fbSplitTeam(fbGroup(r.now), t, fx ? [...fx.next, ...fx.last] : null).main.filter((x) => x.p[0] <= now && x.p[1] > now && fbIsLiveMatch(x));   // on now, and the match itself: not a replay or a show
+    const main = fbSplitTeam(fbGroup(r.now), t, fx ? [...fx.next, ...fx.last] : null).main;
+    const guess = fx && fbTeamGuess([...fx.next, ...fx.last], main, index.sport, now);   // the guide only says "Premier League"
+    if (guess) main.push(guess);
+    const live = main.filter((x) => x.p[0] <= now && x.p[1] > now && fbIsLiveMatch(x));   // on now, and the match itself: not a replay or a show
     for (const m of live) if (!out.some((o) => o.p === m.p || o.chs.some((c) => m.chs.includes(c)))) out.push({ ...m, team: t });
   }
   return out;
@@ -329,7 +335,7 @@ function fbMatchCard(m) {
   for (const ch of m.chs) cardIndex.set(ch.uid, ch);
   const key = fbRowKey(m), open = fb.dashOpen.has(key);   // +N pressed: all its channels
   const chips = (open ? m.chs : m.chs.slice(0, 6)).map((ch) => `<button class="chip-btn fb-ch" data-ch-uid="${esc(ch.uid)}" title="Watch on ${esc(ch.name)}">${esc(ch.name)}</button>`).join('');
-  return `<div class="fb-mcard" data-fb-key="${esc(key)}"><div class="fb-mc-top"><span class="live-badge"><i></i>LIVE</span><span class="muted">${esc((m.fx && m.fx.league) || m.team.name)}</span></div>
+  return `<div class="fb-mcard" data-fb-key="${esc(key)}"><div class="fb-mc-top"><span class="live-badge"><i></i>LIVE</span><span class="muted">${m.guess ? `<span class="fb-guess" title="${esc(FB_GUESS[m.guess][1].replace('the competition', `“${m.fx.league}”`))}">${FB_GUESS[m.guess][0]}</span> · ` : ''}${esc((m.fx && m.fx.league) || m.team.name)}</span></div>
     <b class="fb-mc-title" title="${esc(title)}">${esc(title)}</b>
     <div class="bar"><i style="width:${pct.toFixed(0)}%"></i></div><small class="muted">Kick-off ${esc(fbKickoff(m))}</small>
     <div class="fb-mc-chs">${chips}${!open && m.chs.length > 6 ? `<button class="chip-btn fb-more" data-fb-dash-more="${esc(key)}" title="Show all ${m.chs.length} channels" aria-label="Show all ${m.chs.length} channels">+${m.chs.length - 6}</button>` : ''}</div></div>`;
@@ -488,12 +494,24 @@ function fbSchedChannels(evs, index, now, done, alive) {
       }
     }
     if (k < progs.length) { setTimeout(step, 0); return; }
-    for (const x of want) if (x.chs.length) done(x.i, x.chs);
+    for (const x of want) {
+      if (x.chs.length) { done(x.i, x.chs); continue; }
+      // no channel names the teams: the channels whose guide says only the competition at kick-off. With another
+      // match of it at the same time (and no channel of its own), it is one of them.
+      const g = fbLeagueAirings(progs, x.ev, now);
+      if (!g) continue;
+      const oneOf = want.some((y) => y !== x && !y.chs.length && y.ev.league === x.ev.league && Math.abs(y.ev.at - x.ev.at) < 30 * 60e3);
+      done(x.i, g.chs, oneOf ? 'oneof' : 'likely');
+    }
   };
   step();
 }
 
-const fbSchedChips = (chs) => `${chs.slice(0, 4).map((ch) => `<button class="chip-btn fb-ch" data-fb-play="${esc(ch.uid)}">${esc(ch.name)}</button>`).join('')}${chs.length > 4 ? `<span class="muted">+${chs.length - 4}</span>` : ''}`;
+// guess: 'likely' or 'oneof' when the guide only names the competition, not the teams (fbLeagueAirings)
+const FB_GUESS = { likely: ['Likely', 'The TV guide only says the competition at kick-off, not the teams: most likely this match'],
+  oneof: ['One of', 'The TV guide only says the competition at kick-off, and more of its matches start then: one of these channels shows it'] };
+const fbGuessTag = (guess, league) => FB_GUESS[guess] ? `<span class="fb-guess" title="${esc(FB_GUESS[guess][1].replace('the competition', league ? `“${league}”` : 'the competition'))}">${FB_GUESS[guess][0]}:</span>` : '';
+const fbSchedChips = (chs, guess, league) => `${fbGuessTag(guess, league)}${chs.slice(0, 4).map((ch) => `<button class="chip-btn fb-ch" data-fb-play="${esc(ch.uid)}">${esc(ch.name)}</button>`).join('')}${chs.length > 4 ? `<span class="muted">+${chs.length - 4}</span>` : ''}`;
 // a match not started yet: a reminder (reminders.js), with the first channel showing it once one is known
 const fbBell = (ev, i) => { const on = hasReminder(matchReminder(ev).key); return `<button class="icon-btn sm fb-bell${on ? ' on' : ''}" data-fb-remind="${i}" title="${on ? 'Reminder set' : 'Remind me'}" aria-label="${on ? 'Reminder set' : 'Remind me'}" aria-pressed="${on}"><svg class="ic"><use href="#i-bell"/></svg></button>`; };
 document.addEventListener('click', (e) => {
@@ -531,7 +549,7 @@ async function fbTodayRender() {
   const now = Date.now();
   list.innerHTML = evs.map((ev, i) => fbSchedRowHtml(ev, i, now, false)).join('');
   list.fbEvents = evs;
-  fbSchedChannels(evs, fbIndex(), now, (i, chs) => { evs[i].chs = chs; const el = list.querySelector(`[data-ev="${i}"] .fb-chs`); if (el) el.innerHTML = fbSchedChips(chs); }, () => box.isConnected);
+  fbSchedChannels(evs, fbIndex(), now, (i, chs, guess) => { evs[i].chs = chs; const el = list.querySelector(`[data-ev="${i}"] .fb-chs`); if (el) el.innerHTML = fbSchedChips(chs, guess, evs[i].league); }, () => box.isConnected);
 }
 
 async function fbSchedRender() {
@@ -563,6 +581,6 @@ async function fbSchedRender() {
   list.innerHTML = evs.map((ev, i) => fbSchedRowHtml(ev, i, now, league === 'mine')).join('');
   list.fbEvents = evs;
   // the channels, as they are found (a newer choice of league or day stops this one)
-  fbSchedChannels(evs, index, now, (i, chs) => { evs[i].chs = chs; const el = list.querySelector(`[data-ev="${i}"] .fb-chs`); if (el) el.innerHTML = fbSchedChips(chs); },
+  fbSchedChannels(evs, index, now, (i, chs, guess) => { evs[i].chs = chs; const el = list.querySelector(`[data-ev="${i}"] .fb-chs`); if (el) el.innerHTML = fbSchedChips(chs, guess, evs[i].league); },
     () => fb.sched.token === token && dlg.open);
 }
