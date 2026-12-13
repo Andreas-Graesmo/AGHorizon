@@ -237,6 +237,37 @@ function fbGroup(hits) {
 // -> { main: rows, replays: rows } (rows from fbGroup)
 const FB_SAYS_REPLAY = / (lfc tv|lfctv|mutv|club tv|chelsea tv|barca tv|real madrid tv|bvb tv|inter tv|milan tv|juventus tv|replay|replays|re run|rerun|repeat|repeated|classic|classics|re live|relive|rewind|highlights|extended highlights|full match|match of the day|goals|delayed|archive|reprise|repris|opptak|sammendrag|hoydepunkter|hoydepunktene|hele kampen|snimak|snimka|snimke|snimci|repriza|reprize|sazetak) /;
 const FB_SAYS_LIVE = / (live|direkte|live coverage|kick off|kickoff) /;
+
+// A guide that names only the competition ("Premier League", "Fotboll: Engelska Premier League") and not the teams:
+// at a match's kick-off, an airing like that is probably the match. The words for a competition, from TheSportsDB's
+// name for it ("English Premier League" -> "premier league"):
+const FB_LEAGUE_FROM = /^(english|spanish|italian|german|french|norwegian|swedish|danish|scottish|dutch|portuguese|belgian|turkish|uefa|fifa) /;
+function fbLeaguePhrases(league) {
+  const n = fbNorm(league).replace(FB_LEAGUE_FROM, '').trim();
+  const out = new Set([n]);
+  if (n === 'league championship') out.add('championship');
+  if (n === 'europa conference league') out.add('conference league');
+  if (n === 'la liga') out.add('laliga');
+  if (n === 'premier league') out.add('epl');
+  return [...out].filter((x) => x.length >= 3).map((x) => ` ${x} `);
+}
+// an airing that names the competition and no match (no pairing), and isn't a replay or a show about it
+const fbLeagueOnly = (doc, phrases) => !fbIsMatchName(doc) && phrases.some((x) => doc.t.includes(x)) && !FB_SAYS_REPLAY.test(doc.t) && !FB_OTHER_SPORT.test(doc.t);
+// The channels whose guide names only the match's competition at its kick-off: { p, chs } (the first such airing,
+// and every channel with one), or null. hits: the guide's football airings ({ ch, p, doc }: fbIndexAdd's sport list).
+function fbLeagueAirings(hits, fx, now) {
+  if (!fx || !fx.league || !fx.at || fx.score) return null;
+  const phrases = fbLeaguePhrases(fx.league);
+  if (!phrases.length) return null;
+  let p = null;
+  const chs = [];
+  for (const h of hits) {
+    if (h.p[1] <= now || !fbAtKickoff(h.p, fx.at) || chs.includes(h.ch) || !fbLeagueOnly(h.doc, phrases)) continue;
+    chs.push(h.ch);
+    if (!p || h.p[0] < p[0]) p = h.p;
+  }
+  return chs.length ? { p, chs } : null;
+}
 const FB_LIVE_MIN = 100 * 60e3;
 function fbSplitReplays(rows) {
   const info = rows.map((r) => {
@@ -384,6 +415,14 @@ function fbEnglishText(texts) {
 }
 
 // The next match and the last result, for under a team's name: { next, last } (either may be null)
+// A team's next match (on now, or within two days) that no airing names, where the guide only says its competition
+// at kick-off: a row for it ({ p, chs, fx, tag, guess }), or null. rows: what the guide named (fbSplitTeam's main).
+function fbTeamGuess(fixtures, rows, hits, now) {
+  const { next } = fbNextLast(fixtures, now);
+  if (!next || next.at > now + 48 * 3600e3 || rows.some((r) => fbAtKickoff(r.p, next.at))) return null;
+  const g = fbLeagueAirings(hits, next, now);
+  return g ? { p: g.p, chs: g.chs, fx: next, tag: 'live', guess: 'likely' } : null;
+}
 function fbNextLast(fixtures, now) {
   const all = (fixtures || []).filter((f) => f.at > 0);
   const next = all.filter((f) => f.at + 2 * 3600e3 > now && !f.score).sort((a, b) => a.at - b.at)[0] || null;
@@ -391,4 +430,4 @@ function fbNextLast(fixtures, now) {
   return { next, last };
 }
 
-if (typeof module !== 'undefined') module.exports = { FB_TEAMS, FB_LEAGUES, fbNorm, fbDoc, fbMatches, fbMatchDoc, fbFindTeams, fbNewIndex, fbIndexAdd, fbSearchIndex, fbSearch, fbText, fbGroup, fbSplitReplays, fbSplitTeam, fbIsLiveMatch, fbNextLast, fbEnglishText };
+if (typeof module !== 'undefined') module.exports = { FB_TEAMS, FB_LEAGUES, fbNorm, fbDoc, fbMatches, fbMatchDoc, fbFindTeams, fbNewIndex, fbIndexAdd, fbSearchIndex, fbSearch, fbText, fbGroup, fbSplitReplays, fbSplitTeam, fbIsLiveMatch, fbNextLast, fbEnglishText, fbLeaguePhrases, fbLeagueAirings, fbTeamGuess };

@@ -218,3 +218,30 @@ test('what is on now but is a replay or a show is not a live match (the dashboar
   assert.ok(!g.main.filter(fbIsLiveMatch).some((x) => /snimak/.test(x.p[2])));
 });
 
+
+test('a guide that only names the competition: those channels at kick-off, as a guess', () => {
+  const { fbNewIndex, fbIndexAdd, fbLeagueAirings, fbLeaguePhrases, fbTeamGuess } = require('../public/js/football-core');
+  const at = Date.UTC(2026, 11, 13, 20, 0), h = 3600e3, now = at - h;
+  const chans = [
+    { uid: 'tnt', name: 'TNT Sports Ultimate', g: [[at - 0.5 * h, at + 2 * h, 'Premier League', '']] },
+    { uid: 'vsp', name: 'V Sport Ultra 4K', g: [[at - 0.25 * h, at + 2.25 * h, 'Fotboll: Engelska Premier League', '']] },
+    { uid: 'sky', name: 'Sky Sports', g: [[at - 0.5 * h, at + 2 * h, 'Premier League: Arsenal v Chelsea', '']] },   // another match, named
+    { uid: 'rep', name: 'Sport 2', g: [[at - 0.5 * h, at + 2 * h, 'Premier League highlights', '']] },               // not the match
+    { uid: 'late', name: 'Sport 3', g: [[at + 3 * h, at + 5 * h, 'Premier League', '']] },                           // another time
+    { uid: 'liga', name: 'Sport 4', g: [[at - 0.5 * h, at + 2 * h, 'La Liga', '']] },                                // another competition
+  ];
+  const index = fbNewIndex();
+  for (const c of chans) fbIndexAdd(index, c, (x) => x.g, now);
+  assert.deepStrictEqual(fbLeaguePhrases('English Premier League'), [' premier league ', ' epl ']);
+  const fx = { home: 'Crystal Palace', away: 'Manchester United', league: 'English Premier League', at, score: '' };
+  const g = fbLeagueAirings(index.sport, fx, now);
+  assert.deepStrictEqual(g.chs.map((c) => c.uid), ['tnt', 'vsp']);
+  // a team's page: only when nothing in the guide names the match
+  const guess = fbTeamGuess([fx], [], index.sport, now);
+  assert.deepStrictEqual(guess.chs.map((c) => c.uid), ['tnt', 'vsp']);
+  assert.strictEqual(guess.guess, 'likely');
+  assert.strictEqual(fbTeamGuess([fx], [{ p: [at - 0.5 * h, at + 2 * h, 'Crystal Palace v Man Utd'], chs: [] }], index.sport, now), null);
+  // a match that is over, or another competition: nothing
+  assert.strictEqual(fbLeagueAirings(index.sport, { ...fx, score: '1-2' }, now), null);
+  assert.deepStrictEqual(fbLeagueAirings(index.sport, { ...fx, league: 'Spanish La Liga' }, now).chs.map((c) => c.uid), ['liga']);
+});
