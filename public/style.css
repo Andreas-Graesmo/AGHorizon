@@ -259,7 +259,7 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .hero-img { position: absolute; inset: 0; background-size: cover; background-position: center 25%; }
 .hero-img.poster { inset: -40px; filter: blur(30px) saturate(1.15); opacity: .6; }   /* no wide picture: the poster, blurred, as a backdrop */
 .hero-poster { position: absolute; z-index: 1; right: var(--dash-pad); top: 12%; height: 58%; aspect-ratio: 2 / 3; border-radius: 12px; background-size: cover; background-position: center; box-shadow: 0 18px 50px rgba(0, 0, 0, .45); }
-.hero::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+.hero::after { content: ""; position: absolute; inset: -1px -1px -3px; pointer-events: none;   /* past the edges: a TV scaling the page left a pixel row of the picture showing under it */
   /* the picture shows to the left edge: only the corner the title and plot sit in is darkened, and a short fade at the
      bottom runs into the rows below */
   background: radial-gradient(ellipse 70% 85% at 0% 100%, color-mix(in srgb, var(--bg) 82%, transparent) 0%, color-mix(in srgb, var(--bg) 50%, transparent) 45%, transparent 78%),
