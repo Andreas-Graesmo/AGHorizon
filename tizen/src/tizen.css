@@ -21,7 +21,7 @@ dialog::backdrop { -webkit-backdrop-filter: none !important; backdrop-filter: no
 html.tv .card:focus .c-img:not(#tz) { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--accent); }
 html.tv .c-img { transition: none; }
 html.tv .rail-row, html.tv .rail-row .card, html.tv .fb-mcard, html.tv .chan-card { scroll-snap-type: none; scroll-snap-align: none; }
-html.tv .hero-img.poster { filter: none; opacity: .3; top: 0; right: 0; bottom: 0; left: 0; }
+html.tv .hero-img.poster { filter: none; opacity: .3; top: 0; right: 0; bottom: 2px; left: 0; }   /* 2px short of the bottom, as style.css .hero-img */
 html.tv .ep-thumb.poster img { filter: brightness(.45); }
 html.tv .dt-bg.blur::before { filter: brightness(.35); }
 /* the dashboard's picture on a layer of its own: scrolling the dashboard doesn't draw it again */
