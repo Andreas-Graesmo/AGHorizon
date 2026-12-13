@@ -329,8 +329,9 @@ struct HeroCarousel: View {
                 LinearGradient(stops: [.init(color: Theme.bg, location: 0.02), .init(color: Theme.bg.opacity(0.4), location: 0.2),
                                        .init(color: Theme.bg.opacity(0), location: 0.4)], startPoint: .bottom, endPoint: .top)
             } else {
-                LinearGradient(stops: [.init(color: Theme.bg, location: 0), .init(color: Theme.bg.opacity(0.82), location: 0.07),
-                                       .init(color: Theme.bg.opacity(0.45), location: 0.15), .init(color: Theme.bg.opacity(0), location: 0.26)],
+                LinearGradient(stops: [.init(color: Theme.bg, location: 0), .init(color: Theme.bg, location: 0.05),
+                                       .init(color: Theme.bg.opacity(0.72), location: 0.11), .init(color: Theme.bg.opacity(0.38), location: 0.19),
+                                       .init(color: Theme.bg.opacity(0.12), location: 0.26), .init(color: Theme.bg.opacity(0), location: 0.32)],
                                startPoint: .bottom, endPoint: .top)
             }
             VStack(alignment: .leading, spacing: 0) {
