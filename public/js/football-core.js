@@ -256,7 +256,7 @@ const fbLeagueOnly = (doc, phrases) => !fbIsMatchName(doc) && phrases.some((x) =
 // The channels whose guide names only the match's competition at its kick-off: { p, chs } (the first such airing,
 // and every channel with one), or null. hits: the guide's football airings ({ ch, p, doc }: fbIndexAdd's sport list).
 function fbLeagueAirings(hits, fx, now) {
-  if (!fx || !fx.league || !fx.at || fx.score) return null;
+  if (!fx || !fx.league || !fx.at || fbOver(fx, now)) return null;
   const phrases = fbLeaguePhrases(fx.league);
   if (!phrases.length) return null;
   let p = null;
@@ -454,11 +454,16 @@ function fbTvMatch(names, channels) {
   }
   return out;
 }
+// A match is over two and a quarter hours after kick-off. Not when it has a score: TheSportsDB fills that in while it
+// is played ("1-0" at half-time), and a match on now counted as over (no channels looked up for it).
+const FB_PLAYED = 2.25 * 3600e3;
+const fbOver = (f, now) => now >= f.at + FB_PLAYED;
+const fbPlaying = (f, now) => f.at <= now && !fbOver(f, now);
 function fbNextLast(fixtures, now) {
   const all = (fixtures || []).filter((f) => f.at > 0);
-  const next = all.filter((f) => f.at + 2 * 3600e3 > now && !f.score).sort((a, b) => a.at - b.at)[0] || null;
-  const last = all.filter((f) => f.score && f.at < now).sort((a, b) => b.at - a.at)[0] || null;
+  const next = all.filter((f) => !fbOver(f, now)).sort((a, b) => a.at - b.at)[0] || null;
+  const last = all.filter((f) => f.score && fbOver(f, now)).sort((a, b) => b.at - a.at)[0] || null;
   return { next, last };
 }
 
-if (typeof module !== 'undefined') module.exports = { FB_TEAMS, FB_LEAGUES, fbNorm, fbDoc, fbMatches, fbMatchDoc, fbFindTeams, fbNewIndex, fbIndexAdd, fbSearchIndex, fbSearch, fbText, fbGroup, fbSplitReplays, fbSplitTeam, fbIsLiveMatch, fbNextLast, fbEnglishText, fbLeaguePhrases, fbLeagueAirings, fbTeamGuess, fbChanKey, fbTvMatch };
+if (typeof module !== 'undefined') module.exports = { FB_TEAMS, FB_LEAGUES, fbNorm, fbDoc, fbMatches, fbMatchDoc, fbFindTeams, fbNewIndex, fbIndexAdd, fbSearchIndex, fbSearch, fbText, fbGroup, fbSplitReplays, fbSplitTeam, fbIsLiveMatch, fbNextLast, fbEnglishText, fbLeaguePhrases, fbLeagueAirings, fbTeamGuess, fbChanKey, fbTvMatch, fbOver, fbPlaying };

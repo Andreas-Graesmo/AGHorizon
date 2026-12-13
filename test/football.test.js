@@ -241,8 +241,10 @@ test('a guide that only names the competition: those channels at kick-off, as a 
   assert.deepStrictEqual(guess.chs.map((c) => c.uid), ['tnt', 'vsp']);
   assert.strictEqual(guess.guess, 'likely');
   assert.strictEqual(fbTeamGuess([fx], [{ p: [at - 0.5 * h, at + 2 * h, 'Crystal Palace v Man Utd'], chs: [] }], index.sport, now), null);
-  // a match that is over, or another competition: nothing
-  assert.strictEqual(fbLeagueAirings(index.sport, { ...fx, score: '1-2' }, now), null);
+  // being played (TheSportsDB has the score so far): still the match; over (2¼ hours after kick-off): nothing
+  assert.ok(fbLeagueAirings(index.sport, { ...fx, score: '1-0' }, at + 0.5 * h));
+  assert.strictEqual(fbLeagueAirings(index.sport, { ...fx, score: '1-2' }, at + 2.5 * h), null);
+  // another competition
   assert.deepStrictEqual(fbLeagueAirings(index.sport, { ...fx, league: 'Spanish La Liga' }, now).chs.map((c) => c.uid), ['liga']);
 });
 
@@ -269,4 +271,13 @@ test('TheSportsDB\'s TV channels found among a playlist\'s channels', () => {
   const named = { p: [at - 0.5 * h, at + 2 * h, 'Crystal Palace v Man Utd'], chs: [chans[6]] };
   assert.strictEqual(fbTeamGuess([fx], [named], index.sport, now, tv), null);
   assert.deepStrictEqual(named.chs.map((c) => c.name), ['Sky Sports Main Event', 'UK: TNT Sports 1 FHD']);
+});
+
+test('a match being played is the next match, with its score so far; over after 2¼ hours', () => {
+  const { fbNextLast } = require('../public/js/football-core');
+  const at = Date.UTC(2026, 11, 13, 19, 0), h = 3600e3;
+  const playing = { id: '2494145', home: 'Crystal Palace', away: 'Manchester United', at, score: '1-0' };
+  const before = { id: '1', home: 'Manchester United', away: 'RB Leipzig', at: at - 96 * h, score: '2-1' };
+  assert.deepStrictEqual(fbNextLast([playing, before], at + h), { next: playing, last: before });
+  assert.deepStrictEqual(fbNextLast([playing, before], at + 2.5 * h), { next: null, last: playing });
 });

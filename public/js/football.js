@@ -66,7 +66,9 @@ const fbFold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace
 fb.fx = LS.get('tuner.fbFixtures', {});
 function fbFixtures(team) {
   const c = fb.fx[team.id];
-  if (c && Date.now() - c.t < (c.v ? 6 * 3600e3 : c.miss ? 864e5 : 10 * 60e3)) return c.v;
+  // (kept by a version before the matches had TheSportsDB's id, for their TV channels: asked again)
+  const old = c && c.v && [...(c.v.next || []), ...(c.v.last || [])].some((f) => f.id === undefined);
+  if (c && !old && Date.now() - c.t < (c.v ? 6 * 3600e3 : c.miss ? 864e5 : 10 * 60e3)) return c.v;
   if (c && c.busy) return c.v || null;
   fb.fx[team.id] = { ...(c || {}), busy: true, t: c ? c.t : 0 };
   const names = [...new Set([FB_TSDB_NAMES[team.id], team.name, fbFold(team.name)].filter(Boolean))];
@@ -567,9 +569,9 @@ document.addEventListener('click', (e) => {
   b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.title = b.ariaLabel = on ? 'Reminder set' : 'Remind me';
 });
 function fbSchedRowHtml(ev, i, now, withLeague) {
-  const live = !ev.score && ev.at <= now && now < ev.at + 2 * 3600e3;
+  const live = fbPlaying(ev, now);   // with the score so far, if TheSportsDB has it
   return `<div class="fb-row fb-sched-row${live ? ' live' : ''}" data-ev="${i}">
-      <div class="fb-when">${live ? '<span class="live-badge"><i></i>LIVE</span>' : `<b>${esc(fmtTime(ev.at))}</b>`}${ev.at > now && !ev.score ? fbBell(ev, i) : ''}</div>
+      <div class="fb-when">${live ? '<span class="live-badge"><i></i>LIVE</span>' : `<b>${esc(fmtTime(ev.at))}</b>`}${ev.at > now ? fbBell(ev, i) : ''}</div>
       <div class="fb-what"><b>${esc(ev.home)} – ${esc(ev.away)}${ev.score ? ` <span class="fb-score">${esc(ev.score)}</span>` : ''}</b>${withLeague && ev.league ? `<p class="muted">${esc(ev.league)}</p>` : ''}</div>
       <div class="fb-chs"></div></div>`;
 }
