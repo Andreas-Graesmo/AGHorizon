@@ -485,6 +485,25 @@ test('capabilities, and what isn\'t there', async () => {
   }
 });
 
+test('a body no route reads is read before the answer (Windows reset the connection instead of closing it)', async () => {
+  // the headers first, the body 150 ms later: the answer waits for it, so nothing is left unread when the server closes
+  for (const [p, headers] of [['/api/nothing', {}], ['/api/capabilities', {}], ['/api/capabilities', { Host: 'evil.example' }]]) {
+    const r = await new Promise((resolve, reject) => {
+      const sock = net.connect(port, '127.0.0.1');
+      const t0 = Date.now();
+      let first = 0;
+      const chunks = [];
+      sock.write(`POST ${p} HTTP/1.1\r\nHost: ${headers.Host || `127.0.0.1:${port}`}\r\nConnection: close\r\nContent-Length: 7\r\n\r\n`);
+      setTimeout(() => sock.write('{"a":1}'), 150);
+      sock.on('data', (d) => { if (!first) first = Date.now() - t0; chunks.push(d); });
+      sock.on('error', reject);
+      sock.on('end', () => resolve({ first, status: Number(Buffer.concat(chunks).toString('latin1').split(' ')[1]) }));
+    });
+    assert.strictEqual(r.status, headers.Host ? 403 : 404, p);
+    assert.ok(r.first >= 140, `${p}: answered after ${r.first} ms, before the body came`);
+  }
+});
+
 /* ───────────── /api/fetch ───────────── */
 
 test('fetch: playlists, gzip, the player\'s user agent, errors', async () => {
