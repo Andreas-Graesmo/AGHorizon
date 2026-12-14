@@ -221,6 +221,18 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .rail-row .card { flex: none; width: 134px; scroll-snap-align: start; }
 .rail-row .live-card { width: 168px; }
 .rail-row .chan-card { width: 238px; }
+/* the dashboard's rows: no scrollbar (they scroll with a swipe, the wheel with Shift, or the keys); "Show all" as their last card */
+.dash .rail-row { scrollbar-width: none; }
+.dash .rail-row::-webkit-scrollbar { display: none; height: 0; }
+.more-card { appearance: none; font: inherit; color: var(--text); border: 1px dashed var(--line); background: var(--panel); border-radius: 10px; cursor: pointer; padding: 0; display: grid; place-items: center; }
+.more-card.poster-card { aspect-ratio: 2 / 3; align-self: start; }
+.more-card.chan-card { display: grid; place-items: center; grid-template-columns: none; align-self: stretch; }
+.more-card .mc-in { display: grid; justify-items: center; gap: 4px; }
+.more-card .mc-in .ic { width: 26px; height: 26px; color: var(--accent); }
+.more-card.chan-card .mc-in { grid-auto-flow: column; align-items: center; gap: 8px; }
+.more-card .mc-in b { font-size: 13px; font-weight: 650; }
+.more-card .mc-in small { font-size: 11.5px; color: var(--muted); }
+.more-card:hover { border-color: var(--accent); background: var(--panel-2); }
 .chan-card { flex: none; width: 238px; display: grid; grid-template-columns: 36px 1fr; gap: 3px 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); cursor: pointer; scroll-snap-align: start; text-align: left; }
 .chan-card:hover { border-color: var(--panel-3); background: var(--panel-2); }
 .chan-card .logo { grid-row: 1 / span 2; width: 36px; height: 36px; }

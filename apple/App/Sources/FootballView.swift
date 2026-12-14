@@ -434,6 +434,15 @@ struct LiveFootballRow: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var player: PlayerController
     @EnvironmentObject private var football: FootballIndex
+    /// the match whose channels are shown (a tap on its card)
+    @State private var open: MatchPick?
+
+    struct MatchPick: Identifiable {
+        let id = UUID()
+        var title: String
+        var league: String
+        var chs: [Item]
+    }
 
     var body: some View {
         let teams = model.footballHomeTeams
@@ -459,31 +468,81 @@ struct LiveFootballRow: View {
         .task(id: teams.map(\.id).joined(separator: ",")) {
             for t in teams where football.fx[t.id] == nil { await football.loadFixtures(t) }
         }
+        .sheet(item: $open) { m in MatchChannels(match: m) }
     }
 
     private func card(_ r: Football.Row, _ team: Football.Team) -> some View {
         let now = AppModel.now
         let title = r.fx.map { "\($0.home) – \($0.away)" } ?? r.p.title
         let mins = Int((now - (r.fx?.at ?? r.p.start)) / 60_000)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Circle().fill(Color.red).frame(width: 7, height: 7)
-                Text(mins > 0 ? "Live · \(mins)′" : "Live").font(.ag(12, .semibold)).foregroundStyle(Theme.red)
+        let league = r.fx?.league ?? team.name
+        // a tap: the channels showing it, to pick one (one channel: it plays at once)
+        return Button {
+            if r.chs.count == 1, let ch = r.chs.first { player.play(ch, channels: r.chs) }
+            else { open = MatchPick(title: title, league: league, chs: r.chs) }
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Circle().fill(Color.red).frame(width: 7, height: 7)
+                    Text(mins > 0 ? "Live · \(mins)′" : "Live").font(.ag(12, .semibold)).foregroundStyle(Theme.red)
+                }
+                Text(title).font(.ag(14, .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+                Text(league).font(.ag(12)).foregroundStyle(Theme.muted).lineLimit(1)
+                ProgressLine(fraction: (now - r.p.start) / max(1, r.p.end - r.p.start))
+                HStack(spacing: 5) {
+                    Image(systemName: r.chs.count == 1 ? "play.fill" : "tv")
+                    Text(r.chs.count == 1 ? r.chs[0].name : "\(r.chs.count) channels").lineLimit(1)
+                    Spacer(minLength: 0)
+                    if r.chs.count > 1 { Image(systemName: "chevron.right").font(.ag(11, .semibold)) }
+                }
+                .font(.ag(12.5, .semibold)).foregroundStyle(Theme.accent).padding(.top, 2)
             }
-            Text(title).font(.ag(14, .semibold)).lineLimit(2)
-            Text(r.fx?.league ?? team.name).font(.ag(12)).foregroundStyle(Theme.muted).lineLimit(1)
-            ProgressLine(fraction: (now - r.p.start) / max(1, r.p.end - r.p.start))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
-                    ForEach(r.chs, id: \.uid) { ch in
-                        Button(ch.name) { player.play(ch, channels: r.chs) }.font(.ag(12)).buttonStyle(.bordered)
+            .padding(12)
+            .frame(width: 250, alignment: .leading)
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A live match's channels (its card on the dashboard): a tap plays one, the rest of them a swipe away in the player
+struct MatchChannels: View {
+    @EnvironmentObject private var player: PlayerController
+    @Environment(\.dismiss) private var dismiss
+    var match: LiveFootballRow.MatchPick
+
+    var body: some View {
+        NavigationStack {
+            List(match.chs, id: \.uid) { ch in
+                Button {
+                    player.play(ch, channels: match.chs)
+                    dismiss()
+                } label: {
+                    HStack(spacing: 12) {
+                        LogoBox(url: ch.logo, name: ch.name, size: 38)
+                        Text(ch.name).font(.ag(15, .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+                        Spacer(minLength: 0)
+                        Image(systemName: "play.fill").foregroundStyle(Theme.accent)
                     }
                 }
+                .listRowBackground(Theme.panel)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg)
+            .navigationTitle(match.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text(match.title).font(.ag(15, .bold)).lineLimit(1)
+                        Text("\(match.league) · \(match.chs.count) channels").font(.ag(11.5)).foregroundStyle(Theme.muted)
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
-        .padding(12)
-        .frame(width: 250, alignment: .leading)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 12))
+        .presentationDetents([.medium, .large])
     }
 }
 
