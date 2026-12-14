@@ -86,7 +86,7 @@ impl Config {
 /* ─────────────────────────────── the guard ─────────────────────────────── */
 
 /// requestAllowed(): only the app's own page. Guards against DNS rebinding and other websites using the proxy.
-fn request_allowed(req: &Request<Incoming>) -> bool {
+fn request_allowed<B>(req: &Request<B>) -> bool {
     let h = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok());
     if let Some(site) = h("sec-fetch-site") {
         if site != "same-origin" && site != "none" {
@@ -266,6 +266,20 @@ async fn handle_fetch(q: &Query) -> ApiResult<Resp> {
 static LOCAL_SUBS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^/api/local/[a-f0-9]{8,32}/subs").unwrap());
 
 pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
+    let (parts, body) = req.into_parts();
+    let mut body = Some(body);
+    let resp = route(cfg, Request::from_parts(parts, ()), &mut body).await;
+    // A body no route read (a refused request, an unknown address, a POST that needs none): read and dropped before
+    // the answer goes out, at most 1 MiB within 5 s. Closed with it unread, Windows resets the connection instead of
+    // closing it, and the client can lose the answer (ECONNRESET).
+    if let Some(b) = body {
+        let _ = tokio::time::timeout(Duration::from_secs(5), Limited::new(b, 1024 * 1024).collect()).await;
+    }
+    resp
+}
+
+/// The routes. body: the request's body, taken by the routes that read it
+async fn route(cfg: Arc<Config>, req: Request<()>, body: &mut Option<Incoming>) -> Resp {
     if !request_allowed(&req) {
         return send(403, "Forbidden", &[]);
     }
@@ -291,7 +305,7 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
     let result: ApiResult<Resp> = match (path.as_str(), &method) {
         ("/api/fetch", &Method::GET) => handle_fetch(&q).await,
         ("/api/epg", &Method::POST) => async {
-            let body = parse_json_body(&read_body(req.into_body(), 32 * 1024 * 1024).await?)?;
+            let body = parse_json_body(&read_body(body.take().expect("the body, once"), 32 * 1024 * 1024).await?)?;
             Ok(send_json(200, &epg::handle(body).await?))
         }
         .await,
@@ -303,7 +317,7 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
         )),
         ("/api/ui", &Method::GET) => Ok(send_json(200, &ui_update::status())),
         ("/api/ui/check", &Method::POST) => async {
-            let body = parse_json_body(&read_body(req.into_body(), 16 * 1024).await?)?;
+            let body = parse_json_body(&read_body(body.take().expect("the body, once"), 16 * 1024).await?)?;
             Ok(send_json(200, &ui_update::check(body.get("url").and_then(|v| v.as_str()).unwrap_or("")).await?))
         }
         .await,
@@ -327,7 +341,7 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
         (p, &Method::GET) if p.starts_with("/api/tcsubs/") => local::handle_tc_subs(p).await,
         (p, &Method::GET | &Method::HEAD) if p.starts_with("/api/local/") => local::handle_local(cfg.local_files.as_ref(), p, method == Method::HEAD, range.as_deref()).await,
         (p, &Method::POST) if p.starts_with("/api/subs/") => async {
-            let body = parse_json_body(&read_body(req.into_body(), 64 * 1024).await?)?;
+            let body = parse_json_body(&read_body(body.take().expect("the body, once"), 64 * 1024).await?)?;
             opensubs::handle(opensubs::Os { base: &cfg.opensubtitles_base, key: &cfg.opensubtitles_key }, cfg.local_files.as_ref(), p, body).await
         }
         .await,
