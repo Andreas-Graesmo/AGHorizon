@@ -425,7 +425,31 @@ function tvFocus(el, { scroll = true } = {}) {
   tvLock(el);
   el.focus({ preventScroll: true });
   if (scroll) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (scroll) tvDashRow(el);
   return document.activeElement === el;
+}
+// The dashboard: the row the focus is in shows whole (its heading and its cards), with the top of the next one
+// peeking up below it, so there is plainly more further down; the big picture goes back to the top. (Only as far as
+// the card needed, the next row stayed hidden, and a row came up a bit at a time.)
+const TV_PEEK = 44;   // how much of the next row's cards shows, under its heading
+function tvDashRow(el) {
+  const sc = document.getElementById('v-dashboard');
+  if (!sc || !sc.contains(el)) return;
+  if (el.closest('.hero')) { sc.scrollTop = 0; return; }
+  const row = el.closest('.rail');
+  if (!row) return;
+  const box = sc.getBoundingClientRect(), r = row.getBoundingClientRect();
+  const top = box.top + 8;
+  // the next row down: its heading and the top of its cards
+  const rails = [...sc.querySelectorAll('.rail')];
+  const next = rails[rails.indexOf(row) + 1];
+  const cards = next && next.querySelector('.rail-row');
+  const want = cards ? cards.getBoundingClientRect().top + TV_PEEK : r.bottom + 16;
+  let by = 0;
+  if (Math.max(want, r.bottom + 16) > box.bottom) by = Math.max(want, r.bottom + 16) - box.bottom;   // down: the row, and a peek of the next
+  by = Math.min(by, r.top - top);                                              // …never at the cost of its heading
+  if (r.top - by < top) by = r.top - top;                                      // up: its heading in view
+  if (Math.abs(by) > 1) sc.scrollTop += Math.round(by);
 }
 
 // Where the focus starts on a page it hasn't been on.

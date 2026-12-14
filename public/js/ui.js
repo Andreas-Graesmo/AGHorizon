@@ -658,10 +658,14 @@ function chanCard(it) {
 const RAIL_MAX = 20;
 // list: everything that belongs in the rail; it shows the first RAIL_MAX, and "See all" only when there are more
 // sec: the section of that page "See all" scrolls to
+// More than RAIL_MAX: the last card in the row is "Show all" (that page), not a link in the heading
 function dashRail(title, list, toHtml, route, sec = '') {
   if (!list.length) return '';
   const more = route && list.length > RAIL_MAX;
-  return `<section class="rail"${sec.startsWith('recent-') ? ' data-history' : ''}><div class="rail-head"><h3>${esc(title)}</h3><span class="pill">${list.length}</span>${more ? `<button class="link" data-act="goto" data-route="${route}"${sec ? ` data-sec="${sec}"` : ''}>See all ›</button>` : ''}</div><div class="rail-row">${list.slice(0, RAIL_MAX).map(toHtml).join('')}</div></section>`;
+  const live = list[0] && kindOf(list[0]) === 'live';
+  const all = more ? `<button class="card more-card${live ? ' chan-card' : ' poster-card'}" data-act="goto" data-route="${route}"${sec ? ` data-sec="${sec}"` : ''} aria-label="Show all ${list.length}: ${esc(title)}">
+    <span class="mc-in"><svg class="ic"><use href="#i-chev-right"/></svg><b>Show all</b><small>${list.length}</small></span></button>` : '';
+  return `<section class="rail"${sec.startsWith('recent-') ? ' data-history' : ''}><div class="rail-head"><h3>${esc(title)}</h3><span class="pill">${list.length}</span></div><div class="rail-row">${list.slice(0, more ? RAIL_MAX - 1 : RAIL_MAX).map(toHtml).join('')}${all}</div></section>`;
 }
 // TMDB's trending titles: asked once per session and again when 6 hours old (the server keeps them that long).
 // null until they arrive, or when this build has no TMDB key: the dashboard then shows "Recently added".

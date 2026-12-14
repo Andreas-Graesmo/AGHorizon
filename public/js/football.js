@@ -578,7 +578,18 @@ const FB_GUESS = { likely: ['Likely', 'The TV guide only says the competition at
   oneof: ['One of', 'The TV guide only says the competition at kick-off, and more of its matches start then: one of these channels shows it'] };
 const fbGuessTag = (guess, league) => FB_GUESS[guess] ? `<span class="fb-guess" title="${esc(FB_GUESS[guess][1].replace('the competition', league ? `“${league}”` : 'the competition'))}">${FB_GUESS[guess][0]}:</span>` : '';
 const fbMaybeTitle = (league) => `Likely this match: its TV guide only says “${league || 'the competition'}” at kick-off, or it usually shows what a channel showing the match does`;
-const fbSchedChips = (chs, guess, league, maybe) => `${fbGuessTag(guess, league)}${chs.slice(0, 4).map((ch) => `<button class="chip-btn fb-ch${maybe && maybe.has(ch.uid) ? ' maybe' : ''}" data-fb-play="${esc(ch.uid)}"${maybe && maybe.has(ch.uid) ? ` title="${esc(fbMaybeTitle(league))}"` : ''}>${esc(ch.name)}</button>`).join('')}${chs.length > 4 ? `<span class="muted">+${chs.length - 4}</span>` : ''}`;
+// all: every channel ("+62" pressed), else the first four and a button for the rest
+const fbSchedChips = (chs, guess, league, maybe, all = false) => `${fbGuessTag(guess, league)}${(all ? chs : chs.slice(0, 4)).map((ch) => `<button class="chip-btn fb-ch${maybe && maybe.has(ch.uid) ? ' maybe' : ''}" data-fb-play="${esc(ch.uid)}"${maybe && maybe.has(ch.uid) ? ` title="${esc(fbMaybeTitle(league))}"` : ''}>${esc(ch.name)}</button>`).join('')}${!all && chs.length > 4 ? `<button class="chip-btn ghost fb-more" data-fb-sched-more title="Show all ${chs.length} channels" aria-label="Show all ${chs.length} channels">+${chs.length - 4}</button>` : ''}`;
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fb-sched-more]');
+  const row = b && b.closest('[data-ev]');
+  const list = row && row.closest('.fb-sched-list, .fb-list');
+  const ev = list && list.fbEvents && list.fbEvents[+row.dataset.ev];
+  if (!ev || !ev.chs) return;
+  const box = row.querySelector('.fb-chs'), shown = box.querySelectorAll('.fb-ch').length;
+  box.innerHTML = fbSchedChips(ev.chs, ev.guess, ev.league, ev.maybe, true);
+  box.querySelectorAll('.fb-ch')[shown]?.focus();   // a TV's remote: on the first channel that came in
+});
 // a match not started yet: a reminder (reminders.js), with the first channel showing it once one is known
 const fbBell = (ev, i) => { const on = hasReminder(matchReminder(ev).key); return `<button class="icon-btn sm fb-bell${on ? ' on' : ''}" data-fb-remind="${i}" title="${on ? 'Reminder set' : 'Remind me'}" aria-label="${on ? 'Reminder set' : 'Remind me'}" aria-pressed="${on}"><svg class="ic"><use href="#i-bell"/></svg></button>`; };
 document.addEventListener('click', (e) => {
@@ -616,7 +627,7 @@ async function fbTodayRender() {
   const now = Date.now();
   list.innerHTML = evs.map((ev, i) => fbSchedRowHtml(ev, i, now, false)).join('');
   list.fbEvents = evs;
-  fbSchedChannels(evs, fbIndex(), now, (i, chs, guess, maybe) => { evs[i].chs = chs; const el = list.querySelector(`[data-ev="${i}"] .fb-chs`); if (el) el.innerHTML = fbSchedChips(chs, guess, evs[i].league, maybe); }, () => box.isConnected);
+  fbSchedChannels(evs, fbIndex(), now, (i, chs, guess, maybe) => { Object.assign(evs[i], { chs, guess, maybe }); const el = list.querySelector(`[data-ev="${i}"] .fb-chs`); if (el) el.innerHTML = fbSchedChips(chs, guess, evs[i].league, maybe); }, () => box.isConnected);
 }
 
 async function fbSchedRender() {
@@ -648,6 +659,6 @@ async function fbSchedRender() {
   list.innerHTML = evs.map((ev, i) => fbSchedRowHtml(ev, i, now, league === 'mine')).join('');
   list.fbEvents = evs;
   // the channels, as they are found (a newer choice of league or day stops this one)
-  fbSchedChannels(evs, index, now, (i, chs, guess, maybe) => { evs[i].chs = chs; const el = list.querySelector(`[data-ev="${i}"] .fb-chs`); if (el) el.innerHTML = fbSchedChips(chs, guess, evs[i].league, maybe); },
+  fbSchedChannels(evs, index, now, (i, chs, guess, maybe) => { Object.assign(evs[i], { chs, guess, maybe }); const el = list.querySelector(`[data-ev="${i}"] .fb-chs`); if (el) el.innerHTML = fbSchedChips(chs, guess, evs[i].league, maybe); },
     () => fb.sched.token === token && dlg.open);
 }
