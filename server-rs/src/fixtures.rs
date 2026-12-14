@@ -1,6 +1,6 @@
 //! Football fixtures from TheSportsDB: /api/fixtures?q=<team name> -> { id, name, next: [match], last: [match] },
 //! match: { id (TheSportsDB's, for /api/tv), home, away, league, at (kick-off, ms), score ("2-1" once played, else "") }. The team is
-//! looked up by name once (kept a week), its matches kept 6 hours. AGH_TSDB_BASE points both servers at the tests' fake.
+//! looked up by name once (kept a week), unless the page gives its id (&id=); its matches kept 6 hours. AGH_TSDB_BASE points both servers at the tests' fake.
 
 use crate::util::*;
 use regex::Regex;
@@ -145,10 +145,13 @@ pub async fn handle_fixtures(base: &str, key: &str, q: &Query) -> ApiResult<Resp
         return Err(ApiError::new(400, "Invalid team"));
     }
     let lk = name.to_lowercase();
+    // &id=: the page knows the team's TheSportsDB id, so it isn't looked up by name
+    let given = q.get("id").filter(|v| !v.is_empty() && v.len() <= 12 && v.bytes().all(|b| b.is_ascii_digit()));
     let cached = TEAMS.lock().unwrap().get(&lk).filter(|t| t.2.elapsed() < Duration::from_secs(7 * 86400)).cloned();
-    let (id, tname) = match cached {
-        Some((id, n, _)) => (id, n),
-        None => {
+    let (id, tname) = match (given, cached) {
+        (Some(id), _) => (id.to_string(), name.clone()),
+        (None, Some((id, n, _))) => (id, n),
+        (None, None) => {
             let j = get(base, key, &format!("searchteams.php?t={}", encode_uri_component(&name)), false).await?;
             // the men's football team of that name (or of that alternate name), else the first men's football team found
             let all: Vec<&Value> = j

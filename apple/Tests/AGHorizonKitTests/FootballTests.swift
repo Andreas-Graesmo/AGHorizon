@@ -14,6 +14,20 @@ final class FootballTests: XCTestCase {
         XCTAssertEqual(ids, Football.teams.map(\.id))
     }
 
+    func testSameTheSportsDBIdsAsTheWebApp() throws {
+        // copied from public/js/football.js's FB_TSDB_IDS
+        let js = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../public/js/football.js")
+        let src = try String(contentsOf: js, encoding: .utf8)
+        let line = try XCTUnwrap(src.components(separatedBy: .newlines).first { $0.hasPrefix("const FB_TSDB_IDS = ") })
+        let re = try NSRegularExpression(pattern: #"'?([a-z0-9-]+)'?: '([0-9]+)'"#)
+        var web: [String: String] = [:]
+        for m in re.matches(in: line, range: NSRange(line.startIndex..., in: line)) {
+            web[String(line[Range(m.range(at: 1), in: line)!])] = String(line[Range(m.range(at: 2), in: line)!])
+        }
+        XCTAssertFalse(web.isEmpty)
+        XCTAssertEqual(web, Football.tsdbIds)
+    }
+
     func testManchesterUnited() {
         let mu = team("man-utd")
         for s in ["Premier League: Manchester United v Liverpool", "Man Utd - Arsenal", "Man. Utd vs Chelsea", "Man United – Everton",
