@@ -21,7 +21,36 @@ static SENT: LazyLock<tokio::sync::Mutex<std::collections::VecDeque<Instant>>> =
 /// After a "too many": nothing goes out until then (its Retry-After, else a pause), so the requests waiting don't keep
 /// hitting the limit and keep it shut
 static QUIET_UNTIL: LazyLock<Mutex<Option<Instant>>> = LazyLock::new(|| Mutex::new(None));
-async fn turn() {
+/// The requests someone is waiting on (a day's schedule, a team's matches) that are waiting for their turn: a TV
+/// channel lookup (there is one for each match on the page) lets them go first
+static FIRST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+async fn turn(later: bool) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if later {
+        loop {
+            if FIRST.load(SeqCst) == 0 {
+                let mut sent = SENT.lock().await;
+                let quiet = QUIET_UNTIL.lock().unwrap().is_some_and(|t| t > Instant::now());
+                while sent.front().is_some_and(|t| t.elapsed() >= Duration::from_secs(60)) {
+                    sent.pop_front();
+                }
+                if FIRST.load(SeqCst) == 0 && !quiet && sent.len() < PER_MIN {
+                    sent.push_back(Instant::now());
+                    return;
+                }
+            }
+            // not holding the queue while it waits, so a request that goes first can pass
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+    FIRST.fetch_add(1, SeqCst);
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            FIRST.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    let _done = Done;   // also when the request is dropped while it waits
     let mut sent = SENT.lock().await;   // held while waiting: the others queue behind it
     let quiet = *QUIET_UNTIL.lock().unwrap();
     if let Some(wait) = quiet.and_then(|t| t.checked_duration_since(Instant::now())) {
@@ -39,11 +68,11 @@ async fn turn() {
         tokio::time::sleep(wait).await;
     }
 }
-async fn get(base: &str, key: &str, path: &str) -> ApiResult<Value> {
+async fn get(base: &str, key: &str, path: &str, later: bool) -> ApiResult<Value> {
     let retry_ms: u64 = std::env::var("AGH_TSDB_RETRY_MS").ok().and_then(|v| v.parse().ok()).filter(|&v| v > 0).unwrap_or(5000);
     let mut attempt = 0u64;
     loop {
-        turn().await;
+        turn(later).await;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
         let r = send_req(client().get(format!("{base}/{}/{path}", encode_uri_component(key))), Duration::from_secs(15)).await?;
         let status = r.status().as_u16();
@@ -120,7 +149,7 @@ pub async fn handle_fixtures(base: &str, key: &str, q: &Query) -> ApiResult<Resp
     let (id, tname) = match cached {
         Some((id, n, _)) => (id, n),
         None => {
-            let j = get(base, key, &format!("searchteams.php?t={}", encode_uri_component(&name))).await?;
+            let j = get(base, key, &format!("searchteams.php?t={}", encode_uri_component(&name)), false).await?;
             // the men's football team of that name (or of that alternate name), else the first men's football team found
             let all: Vec<&Value> = j
                 .get("teams")
@@ -140,7 +169,7 @@ pub async fn handle_fixtures(base: &str, key: &str, q: &Query) -> ApiResult<Resp
         Some((m, at)) if at.elapsed() < Duration::from_secs(6 * 3600) => m,
         _ => {
             let (np, lp) = (format!("eventsnext.php?id={id}"), format!("eventslast.php?id={id}"));
-            match tokio::try_join!(get(base, key, &np), get(base, key, &lp)) {
+            match tokio::try_join!(get(base, key, &np, false), get(base, key, &lp, false)) {
                 Ok((next, last)) => {
                     let m = json!({ "next": list(&next, "events"), "last": list(&last, "results") });
                     MATCHES.lock().unwrap().insert(id.clone(), (m.clone(), Instant::now()));
@@ -174,7 +203,7 @@ pub async fn handle_schedule(base: &str, key: &str, q: &Query) -> ApiResult<Resp
     if let Some((v, true)) = &saved {
         return Ok(send_json(200, v));
     }
-    let j = match get(base, key, &format!("eventsday.php?d={day}&l={league}")).await {
+    let j = match get(base, key, &format!("eventsday.php?d={day}&l={league}"), false).await {
         Ok(j) => j,
         // TheSportsDB busy or away: that day as it was last time, rather than nothing
         Err(e) => return saved.map(|(v, _)| send_json(200, &v)).ok_or(e),
@@ -206,7 +235,7 @@ pub async fn handle_tv(base: &str, key: &str, q: &Query) -> ApiResult<Resp> {
             return Ok(send_json(200, v));
         }
     }
-    let j = match get(base, key, &format!("lookuptv.php?id={id}")).await {
+    let j = match get(base, key, &format!("lookuptv.php?id={id}"), true).await {
         Ok(j) => j,
         Err(e) => return saved.map(|(v, ..)| send_json(200, &v)).ok_or(e),
     };
@@ -230,4 +259,27 @@ pub async fn handle_tv(base: &str, key: &str, q: &Query) -> ApiResult<Resp> {
     }
     m.insert(id.to_string(), (v.clone(), Instant::now(), ttl));
     Ok(send_json(200, &v))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_schedule_goes_before_the_tv_lookups() {
+        // the minute is full; one place opens in 300 ms. A TV lookup waits first, the schedule comes after it.
+        {
+            let mut sent = SENT.lock().await;
+            sent.clear();
+            sent.push_back(Instant::now() - Duration::from_millis(59_700));
+            sent.extend(std::iter::repeat(Instant::now()).take(PER_MIN - 1));
+        }
+        let tv = tokio::spawn(turn(true));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let first = tokio::time::timeout(Duration::from_secs(5), turn(false)).await;
+        assert!(first.is_ok(), "the schedule had the place");
+        assert!(!tv.is_finished(), "the TV lookup still waits");
+        tv.abort();
+        assert_eq!(FIRST.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
 }
