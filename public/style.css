@@ -221,9 +221,7 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .rail-row .card { flex: none; width: 134px; scroll-snap-align: start; }
 .rail-row .live-card { width: 168px; }
 .rail-row .chan-card { width: 238px; }
-/* the dashboard's rows: no scrollbar (they scroll with a swipe, the wheel with Shift, or the keys); "Show all" as their last card */
-.dash .rail-row { scrollbar-width: none; }
-.dash .rail-row::-webkit-scrollbar { display: none; height: 0; }
+/* the dashboard's rows: "Show all" as their last card (their scrollbar stays on a computer; a TV has none) */
 .more-card { appearance: none; font: inherit; color: var(--text); border: 1px dashed var(--line); background: var(--panel); border-radius: 10px; cursor: pointer; padding: 0; display: grid; place-items: center; }
 .more-card.poster-card { aspect-ratio: 2 / 3; align-self: start; }
 .more-card.chan-card { display: grid; place-items: center; grid-template-columns: none; align-self: stretch; }
