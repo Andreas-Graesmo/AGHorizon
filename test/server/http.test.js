@@ -786,6 +786,10 @@ test('fixtures: the men\'s football team, its next and last matches, kept', asyn
   const before = hits.tsdb;
   assert.deepStrictEqual((await req('/api/fixtures?q=man%20utd')).json(), j);   // from the cache: no request
   assert.strictEqual(hits.tsdb, before);
+  // the id given: not looked up by name (TheSportsDB knows no "Nobody"), the matches from the cache
+  assert.deepStrictEqual((await req('/api/fixtures?q=Nobody&id=133612')).json(), { ...j, name: 'Nobody' });
+  assert.strictEqual(hits.tsdb, before);
+  assert.strictEqual((await req('/api/fixtures?q=Nobody&id=13x')).status, 404);   // not an id: looked up by name
   // no alternate name matches: the first men's football team
   assert.deepStrictEqual((await req('/api/fixtures?q=Manchester')).json(), { id: '3', name: 'Wigan', next: [], last: [] });
   for (const [qs, status, error] of [['q=Nobody', 404, 'Team not found'], ['q=Broken', 502, 'TheSportsDB answered HTTP 500'],

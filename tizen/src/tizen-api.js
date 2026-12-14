@@ -46,7 +46,8 @@
     const name = String(q.get('q') || '').trim();
     if (!name || name.length > 80) return fail(400, 'Invalid team');
     const lk = name.toLowerCase();
-    let team = teams.get(lk);
+    const given = String(q.get('id') || '');   // the page knows its TheSportsDB id: not looked up by name
+    let team = /^[0-9]{1,12}$/.test(given) ? { id: given, name, at: Date.now() } : teams.get(lk);
     if (!team || Date.now() - team.at > 7 * 864e5) {
       const j = await tsdb(`searchteams.php?t=${encodeURIComponent(name)}`);
       const all = ((j && j.teams) || []).filter((t) => s(t, 'strSport') === 'Soccer' && s(t, 'strGender') !== 'Female');

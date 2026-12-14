@@ -63,6 +63,8 @@ function fbIndex() {
 // Each team's real matches from TheSportsDB (/api/fixtures), which tell a match from last weekend's replay: kept 6 hours
 // (here and across restarts), a failed lookup 10 minutes. TheSportsDB's name for a team, where it differs from ours:
 const FB_TSDB_NAMES = { brighton: 'Brighton and Hove Albion', athletic: 'Athletic Bilbao', inter: 'Inter Milan', psg: 'Paris SG', atletico: 'Atletico Madrid' };
+// TheSportsDB's id of each team, so it isn't looked up by name first (one request less each)
+const FB_TSDB_IDS = { arsenal: '133604', 'aston-villa': '133601', bournemouth: '134301', brentford: '134355', brighton: '133619', burnley: '133623', chelsea: '133610', 'crystal-palace': '133632', everton: '133615', fulham: '133600', ipswich: '133622', leeds: '133635', leicester: '133626', liverpool: '133602', 'man-city': '133613', 'man-utd': '133612', newcastle: '134777', 'nottingham-forest': '133720', southampton: '134778', sunderland: '133603', tottenham: '133616', 'west-ham': '133636', wolves: '133599', aalesund: '133998', 'bodo-glimt': '135497', brann: '134571', bryne: '134750', fredrikstad: '134749', hamkam: '134753', haugesund: '134572', kfum: '135723', kristiansund: '134754', lillestrom: '134569', molde: '133958', odd: '134573', rosenborg: '133990', sandefjord: '135715', sarpsborg: '134566', start: '134568', stromsgodset: '134564', tromso: '133997', valerenga: '134574', viking: '134570', athletic: '133727', atletico: '133729', barcelona: '133739', 'real-betis': '133722', 'real-madrid': '133738', 'real-sociedad': '133724', sevilla: '133735', valencia: '133725', villarreal: '133740', atalanta: '134782', inter: '133681', juventus: '133676', lazio: '133668', milan: '133667', napoli: '133670', roma: '133682', bayern: '133664', dortmund: '133650', frankfurt: '133814', gladbach: '134779', leipzig: '134695', leverkusen: '133666', stuttgart: '133660', lille: '133711', lyon: '133713', marseille: '133707', monaco: '133823', nice: '133712', psg: '133714', 'nt-norway': '136516', 'nt-england': '133914', 'nt-scotland': '136450', 'nt-wales': '135982', 'nt-sweden': '133916', 'nt-denmark': '133906', 'nt-germany': '133907', 'nt-france': '133913', 'nt-spain': '133909', 'nt-italy': '133910', 'nt-netherlands': '133905', 'nt-portugal': '133908', 'nt-belgium': '134515', 'nt-croatia': '133912', 'nt-brazil': '134496', 'nt-argentina': '134509', 'nt-usa': '134514' };
 const fbFold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ø/g, 'o').replace(/Ø/g, 'O').replace(/æ/g, 'ae').replace(/å/g, 'a');
 fb.fx = LS.get('tuner.fbFixtures', {});
 function fbFixtures(team) {
@@ -72,11 +74,12 @@ function fbFixtures(team) {
   if (c && !old && Date.now() - c.t < (c.v ? 6 * 3600e3 : c.miss ? 864e5 : 10 * 60e3)) return c.v;
   if (c && c.busy) return c.v || null;
   fb.fx[team.id] = { ...(c || {}), busy: true, t: c ? c.t : 0 };
-  const names = [...new Set([FB_TSDB_NAMES[team.id], team.name, fbFold(team.name)].filter(Boolean))];
+  const tid = FB_TSDB_IDS[team.id];
+  const names = tid ? [team.name] : [...new Set([FB_TSDB_NAMES[team.id], team.name, fbFold(team.name)].filter(Boolean))];
   (async () => {
     let v = null, miss = true;
     for (const n of names) {
-      const r = await fetch(`/api/fixtures?q=${enc(n)}`).catch(() => null);
+      const r = await fetch(`/api/fixtures?q=${enc(n)}${tid ? `&id=${tid}` : ''}`).catch(() => null);
       if (r && r.ok) { v = await r.json().catch(() => null); if (v) break; }
       if (!r || r.status !== 404) { miss = false; break; }   // TheSportsDB is down: not "no such team"; try again soon
     }
@@ -92,10 +95,12 @@ function fbFixtures(team) {
 }
 // A match's TV channels from TheSportsDB (/api/tv): kept here and across restarts as the server keeps them (6 hours,
 // none found an hour). fbTvGet waits for them; fbTvNow answers at once (null: not here yet; asked, and the page drawn
-// again when they come).
+// again when they come). Only for today's matches (and one still on after midnight): each is a request to TheSportsDB,
+// whose free key allows about 30 a minute.
 fb.tv = LS.get('tuner.fbTv', {});
+const fbTvToday = (fx) => fx.at < fbDayStart(1) && fx.at >= Math.min(fbDayStart(0), Date.now() - 3 * 3600e3);
 function fbTvGet(fx) {
-  if (!fx || !fx.id) return Promise.resolve([]);
+  if (!fx || !fx.id || !fbTvToday(fx)) return Promise.resolve([]);
   const c = fb.tv[fx.id];
   if (c && c.names && Date.now() - c.t < (c.names.length ? 6 * 3600e3 : 3600e3)) return Promise.resolve(c.names);
   if (c && c.job) return c.job;
@@ -112,7 +117,7 @@ function fbTvGet(fx) {
   return job;
 }
 function fbTvNow(fx) {
-  if (!fx || !fx.id) return [];
+  if (!fx || !fx.id || !fbTvToday(fx)) return [];
   const c = fb.tv[fx.id];
   const fresh = c && c.names && Date.now() - c.t < (c.names.length ? 6 * 3600e3 : 3600e3);
   if (!fresh && !(c && c.job)) fbTvGet(fx).then((names) => { if (names.length) { if (ui.route === 'football') fbRefresh(); else fbDashRefresh(); } });
