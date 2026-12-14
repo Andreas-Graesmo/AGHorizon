@@ -119,8 +119,13 @@ const FB_TEAMS = [
 }));
 
 // lower case, no accents, Norwegian letters spelt out, everything but letters and digits a space: "Bodø/Glimt" -> "bodo glimt"
+// Plain ASCII (most channel names and guide titles): the same result without the Unicode steps, several times faster
+// (the guide's tens of thousands of programmes are normalised when the football page's index is built).
+const FB_ASCII = /^[\x20-\x7e]*$/;
 function fbNorm(s) {
-  return String(s || '').toLowerCase()
+  s = String(s || '');
+  if (FB_ASCII.test(s)) return s.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+  return s.toLowerCase()
     .replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/å/g, 'a').replace(/ß/g, 'ss')
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/&/g, ' and ')
@@ -177,6 +182,16 @@ function fbFindTeams(q) {
 // sport: the programmes that look like a match (a pairing, or a competition named): a team is only looked for in
 // those, a small part of a guide (most of it is news, films and shows); a plain text search goes through them all.
 const fbNewIndex = () => ({ chans: [], progs: [], sport: [] });
+// A programme's text, normalised only when it is first read: most of a guide is news, films and shows, which only a
+// plain text search ever reads. (Normalising all of it was most of building the index on a TV.)
+class FbHit {
+  constructor(ch, p, raw, doc = null) { this.ch = ch; this.p = p; this.raw = raw; this.d = doc; }
+  get doc() { return this.d || (this.d = fbDoc(this.raw)); }
+}
+// Can't be about football (plain ASCII with no pairing and no competition named): a cheap test on the text as it is,
+// true for everything FB_CONTEXT or a pairing would find once normalised.
+const FB_MAYBE = new RegExp(`(^|[^a-z0-9])(vs|${FB_CONTEXT.source.trim().slice(1, -1).replace(/ \?/g, '[^a-z0-9]*').replace(/ /g, '[^a-z0-9]+')})($|[^a-z0-9])|\\s(v|vs\\.?|mot|x|-|@)\\s`, 'i');
+const fbNotFootball = (raw) => FB_ASCII.test(raw) && !FB_MAYBE.test(raw);
 function fbIndexAdd(index, ch, guide, now) {
   index.chans.push({ ch, doc: fbDoc(ch.name) });
   const list = guide(ch);
@@ -184,7 +199,9 @@ function fbIndexAdd(index, ch, guide, now) {
   for (const p of list) {
     if (p[1] <= now) continue;
     // the title, and the start of the description (where a match names its teams, if the title doesn't)
-    const h = { ch, p, doc: fbDoc(`${p[2] || ''} ${String(p[3] || '').slice(0, 140)}`) };
+    const raw = `${p[2] || ''} ${String(p[3] || '').slice(0, 140)}`;
+    if (fbNotFootball(raw)) { index.progs.push(new FbHit(ch, p, raw)); continue; }
+    const h = new FbHit(ch, p, raw, fbDoc(raw));
     index.progs.push(h);
     if (fbIsMatchName(h.doc) || FB_CONTEXT.test(h.doc.t)) index.sport.push(h);
   }

@@ -92,15 +92,17 @@ const PALETTES = {
 const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
 // Settings › Appearance › Dashboard picture, Large and Full screen: the height the dashboard has in view (under the
 // top bar, above a phone's tab bar), for style.css to size the picture by (--dash-h)
+// Measured only for those two (Standard needs no height), when the setting, the window or the page changes: not each
+// time the dashboard is drawn (reading the layout made the browser lay the whole page out again there).
 function heroFit() {
   const el = document.getElementById('v-dashboard');
-  if (!el) return;
+  if (!el || document.documentElement.dataset.hero === 'standard' || el.hidden) return;
   let sc = el;
   while (sc && sc !== document.body && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
   const box = (sc && sc !== document.body ? sc : el).getBoundingClientRect();
   const bottom = Math.min(box.bottom, window.innerHeight);
   const h = Math.round(bottom - Math.max(0, box.top));
-  if (h > 200) document.documentElement.style.setProperty('--dash-h', h + 'px');
+  if (h > 200) { document.documentElement.style.setProperty('--dash-h', h + 'px'); heroFit.done = true; }
 }
 window.addEventListener('resize', heroFit);
 function applyTheme() {
@@ -723,11 +725,26 @@ function trendVerify(all) {
     if (ui.route === 'dashboard') renderDashboard();
   });
 }
+// The n newest (by added) of some lists, newest first, in one pass: not by sorting tens of thousands of titles.
+// Among those added at the same time, the lists' order (as a stable sort gave).
+function newestOf(lists, n, ok = null) {
+  const top = [];
+  for (const list of lists) for (const it of list) {
+    if (ok && !ok(it)) continue;
+    const a = it.added || 0;
+    if (top.length === n && a <= (top[n - 1].added || 0)) continue;
+    let i = top.length;
+    while (i > 0 && (top[i - 1].added || 0) < a) i--;
+    top.splice(i, 0, it);
+    if (top.length > n) top.pop();
+  }
+  return top;
+}
 function heroCandidates(trending) {
   const hot = trending.filter((x) => x.t.backdrop).slice(0, 5).map(({ it, t }) => ({ it, tag: 'Trending', t }));
   if (hot.length) return hot;
   const all = allCachedItems();
-  const newest = [...all.movie, ...all.series].filter(hasImg).sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, 5).map((it) => ({ it, tag: 'Recently added' }));
+  const newest = newestOf([all.movie, all.series], 5, hasImg).map((it) => ({ it, tag: 'Recently added' }));
   if (newest.length) return newest;
   const rec = state.recent.filter((r) => playlistById(r.pid) && r.kind !== 'live' && hasImg(r)).slice(0, 5).map((it) => ({ it, tag: 'Recently watched' }));
   if (rec.length) return rec;
@@ -901,7 +918,7 @@ function renderDashboard() {
     const f = newEps[r.uid].fresh;
     return cardHtml(r, { ...o, sub: f.length === 1 ? `New: ${epCode(f[0])}` : `${f.length} new episodes` });
   };
-  const added = [...allCachedItems().movie].sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, RAIL_MAX);
+  const added = newestOf([allCachedItems().movie], RAIL_MAX);
   const card = (s) => cardHtml(s, { tag: '' });
   const rows = {
     favorites: () => dashRail('Live now on your favorites', favLive, chanCard, 'favorites'),
@@ -922,7 +939,7 @@ function renderDashboard() {
     : '<div style="height:26px"></div>'}
     ${body.replace(/<div id="dashFb"><\/div>/, '') ? body : '<div id="dashFb"></div><div class="hint-card">Nothing watched yet – open a playlist from the menu above and pick something. Your favorite channels and what you watch appear here.</div>'}
   </div>`;
-  heroFit();
+  if (!heroFit.done) requestAnimationFrame(heroFit);   // the first time it shows (then on a change of size)
   renderHero();
   // the next slide every 8 s: not while the pointer is over the hero (it waits until it leaves), and 8 s after a
   // slide picked by hand
@@ -1197,7 +1214,14 @@ function renderSearch() {
   runSearch();
   indexForSearch();
 }
+// Every playlist's channels, movies and series, without hidden categories. Kept until a list or the hidden categories
+// change: with tens of thousands of channels, putting them together took a good part of drawing the dashboard on a TV.
+// (Not to be changed by those who use it.)
+let allCached = { refs: [], ver: -1, out: null };
 function allCachedItems() {
+  const refs = [];
+  for (const p of state.playlists) refs.push(state.cache[p.id], state.cache[`${p.id}:movie`], state.cache[`${p.id}:series`]);
+  if (allCached.out && allCached.ver === hiddenVer && refs.length === allCached.refs.length && refs.every((r, i) => r === allCached.refs[i])) return allCached.out;
   const out = { live: [], movie: [], series: [] };
   for (const p of state.playlists) {
     const base = state.cache[p.id];
@@ -1209,6 +1233,7 @@ function allCachedItems() {
     }
   }
   for (const k of Object.keys(out)) out[k] = shownOnly(out[k]);
+  allCached = { refs, ver: hiddenVer, out };
   return out;
 }
 function runSearch() {
