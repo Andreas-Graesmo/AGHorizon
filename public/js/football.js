@@ -36,8 +36,8 @@ function fbChannels() {
   for (const pl of state.playlists) { const info = state.cache[pl.id]; if (info && info.channels) out.push(...info.channels); }
   return shownOnly(out);
 }
-// The guide and channel names, ready to search: built again when a playlist or its guide changes, a few hundred
-// channels at a time with a pause between (100: a TV does them in well under a tenth of a second), so the page (and a TV's remote) stays responsive while it builds.
+// The guide and channel names, ready to search: built again when a playlist or its guide changes, a little at a time
+// with a pause between, so the page (and a TV's remote) stays responsive while it builds.
 function fbIndex() {
   const chans = fbChannels();
   const key = hiddenVer + '#' + state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
@@ -47,10 +47,11 @@ function fbIndex() {
   fb.index = job;
   const now = Date.now();
   let i = 0;
+  // a piece at a time of at most ~12 ms (not 100 channels: with a full guide, one piece took up to half a second on a TV)
   const step = () => {
     if (fb.index !== job) return;
-    const end = Math.min(chans.length, i + 100);
-    for (; i < end; i++) fbIndexAdd(job.data, chans[i], (ch) => programmesFor(ch), now);
+    const until = performance.now() + 12;
+    for (; i < chans.length && (i % 20 || performance.now() < until); i++) fbIndexAdd(job.data, chans[i], (ch) => programmesFor(ch), now);
     if (i < chans.length) { job.job = setTimeout(step, 0); return; }
     job.done = true;
     if (ui.route === 'football') fbRefresh();
@@ -80,6 +81,7 @@ function fbFixtures(team) {
       if (!r || r.status !== 404) { miss = false; break; }   // TheSportsDB is down: not "no such team"; try again soon
     }
     fb.fx[team.id] = { t: Date.now(), v, miss: !v && miss };
+    fb.ver = (fb.ver || 0) + 1;
     const keep = {};
     for (const [id, x] of Object.entries(fb.fx)) if (x.v || x.miss) keep[id] = { t: x.t, v: x.v, miss: x.miss };
     LS.set('tuner.fbFixtures', keep);
@@ -100,6 +102,7 @@ function fbTvGet(fx) {
   const job = fetch(`/api/tv?id=${enc(fx.id)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
     const names = j && Array.isArray(j.channels) ? j.channels.map((x) => x.name) : (c && c.names) || [];
     fb.tv[fx.id] = { t: j ? Date.now() : (c && c.t) || 0, names };
+    fb.ver = (fb.ver || 0) + 1;
     const keep = {};
     for (const [id, x] of Object.entries(fb.tv)) if (x.names && Date.now() - x.t < 2 * 864e5) keep[id] = { t: x.t, names: x.names };
     LS.set('tuner.fbTv', keep);
@@ -339,9 +342,18 @@ function fbDashLive() {
   return fbLiveRows(teams);
 }
 // your teams' matches on now, one row each (with its team), from the guide and the fixtures
+// Kept for half a minute, or until the index, a team's fixtures or a match's TV channels change: searching tens of
+// thousands of channel names for each team was most of drawing the dashboard on a TV.
 function fbLiveRows(teams) {
   const index = fbIndex();
   if (!index) return [];
+  const key = `${teams.map((t) => t.id)}|${Math.floor(Date.now() / 30e3)}|${fb.ver || 0}`;
+  if (fb.live && fb.live.index === index && fb.live.key === key) return fb.live.rows;
+  const rows = fbLiveRowsNow(teams, index);
+  fb.live = { index, key, rows };
+  return rows;
+}
+function fbLiveRowsNow(teams, index) {
   const now = Date.now(), out = [];
   for (const t of teams) {
     const r = fbSearchIndex((doc) => fbMatchDoc(t, doc), index, now);
