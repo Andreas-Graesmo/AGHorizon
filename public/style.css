@@ -229,7 +229,6 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .more-card .mc-in .ic { width: 26px; height: 26px; color: var(--muted); transition: color .12s; }
 .more-card.chan-card .mc-in { grid-auto-flow: column; align-items: center; gap: 8px; }
 .more-card .mc-in b { font-size: 13px; font-weight: 650; transition: color .12s; }
-.more-card .mc-in small { font-size: 11.5px; color: var(--muted); }
 .more-card:hover { border-color: var(--accent); background: var(--panel-2); }
 /* neutral until pointed at (or, on a TV, focused): then the arrow and "Show all" in the accent colour */
 .more-card:hover .mc-in .ic, .more-card:hover .mc-in b, html.tv .more-card:focus .mc-in .ic, html.tv .more-card:focus .mc-in b { color: var(--accent); }
