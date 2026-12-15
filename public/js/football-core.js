@@ -266,10 +266,20 @@ function fbLeaguePhrases(league) {
   if (n === 'europa conference league') out.add('conference league');
   if (n === 'la liga') out.add('laliga');
   if (n === 'premier league') out.add('epl');
+  if (n === 'efl cup' || n === 'league cup') { out.add('efl cup'); out.add('league cup'); out.add('carabao cup'); }
   return [...out].filter((x) => x.length >= 3).map((x) => ` ${x} `);
 }
 // an airing that names the competition and no match (no pairing), and isn't a replay or a show about it
-const fbLeagueOnly = (doc, phrases) => !fbIsMatchName(doc) && phrases.some((x) => doc.t.includes(x)) && !FB_SAYS_REPLAY.test(doc.t) && !FB_OTHER_SPORT.test(doc.t);
+// A title without a match in it that is about something else: another competition ("Premier League Review" at the
+// kick-off of an EFL Cup match, with the team in its description), or a programme about football.
+const FB_COMPS = / (premier league|epl|championship|la liga|laliga|serie a|bundesliga|ligue 1|eredivisie|eliteserien|allsvenskan|superliga|champions league|europa league|conference league|fa cup|efl cup|league cup|carabao cup|copa del rey|coppa italia|dfb pokal|world cup|euro 20\d\d|nations league) /;
+const FB_SAYS_SHOW = / (review|preview|reaction|magazine|weekly|news|podcast|countdown|debate|analysis|netbusters) /;
+function fbOtherTitle(title, league) {
+  if (FB_SAYS_SHOW.test(title.t)) return true;
+  const m = title.t.match(FB_COMPS);
+  return !!m && !fbLeaguePhrases(league || '').some((x) => title.t.includes(x));
+}
+const fbLeagueOnly = (doc, phrases) => !fbIsMatchName(doc) && !FB_SAYS_SHOW.test(doc.t) && phrases.some((x) => doc.t.includes(x)) && !FB_SAYS_REPLAY.test(doc.t) && !FB_OTHER_SPORT.test(doc.t);
 // The channels whose guide names only the match's competition at its kick-off: { p, chs } (the first such airing,
 // and every channel with one), or null. hits: the guide's football airings ({ ch, p, doc }: fbIndexAdd's sport list).
 function fbLeagueAirings(hits, fx, now) {
@@ -401,9 +411,10 @@ function fbSplitByFixtures(rows, team, kickoffs, now = Date.now()) {
     const replay = FB_SAYS_REPLAY.test(doc.t) || /\((r|rpt|repeat|repris)\)/i.test(doc.raw);
     const title = fbDoc(r.p[2] || '');
     // a title that names a match names this team's ("Chelsea v Arsenal" at the same time, with Man Utd in its description, is not it)
-    const ours = !title.t.includes(' vs ') || fbMatchDoc(team, title);
+    const vs = title.t.includes(' vs ');
+    const ours = !vs || fbMatchDoc(team, title);
     const named = FB_TEAMS.filter((t) => fbMatchDoc(t, title));
-    const fx = !replay && ours ? kickoffs.find((f) => fbAtKickoff(r.p, f.at) && named.every((t) => t.id === team.id || sides.get(f).has(t.id))) : null;
+    const fx = !replay && ours ? kickoffs.find((f) => fbAtKickoff(r.p, f.at) && named.every((t) => t.id === team.id || sides.get(f).has(t.id)) && (vs || named.length || !fbOtherTitle(title, f.league))) : null;
     if (fx) {
       const m = merged.get(fx);
       if (m) { for (const c of r.chs) if (!m.chs.includes(c)) m.chs.push(c); m.texts.push(r.p[3] || ''); }
