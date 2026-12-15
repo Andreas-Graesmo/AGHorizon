@@ -1017,9 +1017,10 @@ dialog.switch-dlg::backdrop { background: rgba(4, 6, 12, .5); backdrop-filter: b
    brings the app back */
 .player.mini .p-mini.no-open { display: none; }
 .player.in-pip .p-mini.no-open { display: inline-grid; }
-/* the desktop app's picture-in-picture window has no frame: drag it by the title bar (shown on hover) */
-.player.in-pip .p-top { -webkit-app-region: drag; }
-.player.in-pip .p-top button { -webkit-app-region: no-drag; }
+/* the desktop app's picture-in-picture window has no frame: drag it by the title bar (shown on hover). The app moves
+   the window when it is pressed (tauri-shell.js), not a drag region: over one the page gets no mouse moves, so the
+   controls and the pointer went away while the pointer was on the bar (seen on Windows). */
+.player.in-pip .p-top { cursor: default; }
 
 /* ── Settings: the index beside the sections ── */
 .set-page { max-width: 1060px; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; align-items: start; }
