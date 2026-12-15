@@ -293,3 +293,17 @@ test('TNT Sports Ultimate as a guess beside TNT Sports 1', () => {
   assert.deepStrictEqual(row.chs.map((c) => c.uid), ['c0', 'c1']);
   assert.deepStrictEqual([...row.maybe], ['c1']);
 });
+
+test("another competition's programme at a kick-off is not the match (Premier League Review at an EFL Cup match)", () => {
+  const { fbSplitTeam } = require('../public/js/football-core');
+  const city = FB_TEAMS.find((t) => fbMatches(t, 'Manchester City'));
+  const at = Date.UTC(2026, 11, 15, 20, 0), h = 3600e3, now = at + 0.5 * h;
+  const fx = { id: '2625268', home: 'Manchester City', away: 'Bradford City', league: 'EFL Cup', at, score: '2' };
+  const row = (a, b, title, desc, name) => ({ p: [a, b, title, desc], chs: [{ name }] });
+  const s = fbSplitTeam([
+    row(at - 0.5 * h, at + 2.5 * h, 'EFL Cup', 'Manchester City v Bradford City. Live coverage of the quarter-final.', 'Sky Sports Main Event'),
+    row(at, at + h, 'Premier League Review', 'All the action from the weekend, including Manchester City v Chelsea.', 'Sky Sports Premier League'),
+  ], city, [fx], now);
+  assert.deepStrictEqual(s.main.filter((r) => r.tag === 'live').flatMap((r) => r.chs.map((c) => c.name)), ['Sky Sports Main Event']);
+  assert.deepStrictEqual(s.main.filter((r) => r.tag === 'show').map((r) => r.p[2]), ['Premier League Review']);
+});
