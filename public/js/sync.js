@@ -17,7 +17,10 @@ const loadSyncDb = () => { const d = LS.get(SYNC_DB, null); return d && d.recs ?
 const saveSyncDb = (d) => LS.set(SYNC_DB, d);
 const syncCloud = () => LS.get('tuner.syncCloud', null) || SYNC_CLOUD;   // the setting is for testing / running your own
 const cloudReady = () => !!(syncCloud().url && syncCloud().key);
-const syncName = () => sy.info.host || 'Computer';
+// this device in the list of synced devices: the computer's name; on a TV the name it was given, else its make and model
+// (or the name given to it in Settings › Sync, kept on this device only)
+const SYNC_NAME = 'tuner.syncName';
+const syncName = () => String(LS.get(SYNC_NAME, '') || '').trim() || sy.info.host || (TV && tv.info && String(tv.info.name || tv.info.device || '').trim()) || 'Computer';
 const newDeviceId = () => toHex(crypto.getRandomValues(new Uint8Array(8)));
 const MODE_LABEL = { cloud: 'AG Horizon cloud', folder: 'A synced folder' };
 
@@ -109,17 +112,22 @@ async function syncCycle({ full = false } = {}) {
     }
     if (all) cfg.fullAt = now;
     // read this computer's state only now, after the last await: a change made while we waited isn't overwritten
-    const local = exportLocal(syncState(), pkOf);
-    markRemoved(db, cfg.known, local, pks, now);
+    const pt = ptOf(profileId);   // this profile's records only (sync-core.js)
+    const local = exportLocal(syncState(), pkOf, pt);
+    const known = pt ? (cfg.knownBy || {})[pt] : cfg.known;
+    markRemoved(db, known, local, pks, now, pt);
     const gone = LS.get('tuner.recentGone', []);
-    markShowsRemoved(db, gone, pkOf, now);
+    markShowsRemoved(db, gone, pkOf, now, pt);
     mergeRecs(db, local);
+    mergeRecs(db, profileRecs());   // the list of profiles, the same on every computer
     pruneRecs(db, now);
-    syncApply(applyRecs(db, state, pidOf, pkOf));
-    cfg.known = Object.keys(exportLocal(syncState(), pkOf));
+    syncApply(applyRecs(db, state, pidOf, pkOf, pt));
+    profilesApply(db);
+    const nowKnown = Object.keys(exportLocal(syncState(), pkOf, pt));
+    if (pt) cfg.knownBy = { ...(cfg.knownBy || {}), [pt]: nowKnown }; else cfg.known = nowKnown;
     saveSyncDb(db);
 
-    const payload = { v: 1, name: syncName(), recs: db.recs, cleared: db.cleared || 0 };
+    const payload = { v: 1, name: syncName(), recs: db.recs, cleared: db.cleared || 0, clearedBy: db.clearedBy || {} };
     const hash = toHex(await crypto.subtle.digest('SHA-256', syncTe.encode(JSON.stringify(payload))));
     if (hash !== cfg.pushed || now - (cfg.pushedAt || 0) > 7 * 864e5 || !devices[cfg.device]) {
       const at = await t.put(cfg.device, await syncSeal(keys.key, payload, aad(cfg.device)));
@@ -136,7 +144,7 @@ async function syncCycle({ full = false } = {}) {
   } finally {
     const cur = syncCfg();   // turned off or another code meanwhile: don't write this round's state over it
     if (cur.on && cur.device === cfg.device && sy.keys === keys) {
-      saveSyncCfg({ ...cur, known: cfg.known || cur.known, since: cfg.since, fullAt: cfg.fullAt, devices: cfg.devices || cur.devices, pushed: cfg.pushed, pushedAt: cfg.pushedAt, last: cfg.last });
+      saveSyncCfg({ ...cur, known: cfg.known || cur.known, knownBy: cfg.knownBy || cur.knownBy, since: cfg.since, fullAt: cfg.fullAt, devices: cfg.devices || cur.devices, pushed: cfg.pushed, pushedAt: cfg.pushedAt, last: cfg.last });
     }
     sy.busy = false;
     syncRenderCard();
@@ -190,7 +198,7 @@ function syncSoon(delay) {
   sy.due = due;
   sy.timer = setTimeout(() => { sy.timer = 0; syncCycle(); }, due - Date.now());
 }
-const SYNC_WATCH = { 'tuner.fbTeams': 3000, 'tuner.recent': 8000, 'tuner.favs': 8000, 'tuner.favdata': 8000, 'tuner.playlists': 3000, 'tuner.progress': 8000 };
+const SYNC_WATCH = { 'tuner.profiles': 3000, 'tuner.fbTeams': 3000, 'tuner.recent': 8000, 'tuner.favs': 8000, 'tuner.favdata': 8000, 'tuner.playlists': 3000, 'tuner.progress': 8000 };
 const lsSetPlain = LS.set;
 LS.set = (k, v) => {
   lsSetPlain(k, v);
@@ -205,7 +213,8 @@ window.addEventListener('focus', () => { if (Date.now() - sy.lastRun > 60e3) syn
 function syncHistoryCleared() {
   if (!syncCfg().on) return;
   const db = loadSyncDb();
-  db.cleared = Date.now();
+  const pt = ptOf(profileId);
+  if (pt) db.clearedBy = { ...(db.clearedBy || {}), [pt]: Date.now() }; else db.cleared = Date.now();   // this profile's history only
   saveSyncDb(db);
   syncSoon(3000);
 }
@@ -320,7 +329,7 @@ function syncSettingsCard() {
   const shown = sy.showCode && sy.code;
   const code = shown ? esc(sy.code) : sy.code ? esc(sy.code.replace(/[0-9A-Z]/g, '•').replace(/^(.{0,4})/, sy.code.slice(0, 4))) : '…';
   const devs = Object.entries(cfg.devices || {}).sort((a, b) => (b[0] === cfg.device) - (a[0] === cfg.device) || Date.parse(b[1].at) - Date.parse(a[1].at));
-  const devRows = devs.map(([id, d]) => `<li class="sync-dev"><svg class="ic"><use href="#i-monitor"/></svg><div><b>${esc(d.name)}</b>${id === cfg.device ? ' <span class="pill">This computer</span>' : ''}
+  const devRows = devs.map(([id, d]) => `<li class="sync-dev"><svg class="ic"><use href="#i-monitor"/></svg><div><b>${esc(d.name)}</b>${id === cfg.device ? ' <span class="pill">This device</span>' : ''}
       <small class="muted">${d.bad ? 'Its data can’t be read with this code' : 'Synced ' + ago(Date.parse(d.at))}</small></div>
       ${id === cfg.device ? '' : `<button class="icon-btn danger" data-sync="remove-dev" data-id="${esc(id)}" title="Remove" aria-label="Remove ${esc(d.name)}"><svg class="ic"><use href="#i-x"/></svg></button>`}</li>`).join('');
   return `<section class="set-card" id="syncCard">${intro}
@@ -328,7 +337,10 @@ function syncSettingsCard() {
     <div class="set-row"><div><b>Sync code</b><p class="muted">Enter it on your other computers: Settings › Sync › I have a code. Anyone with this code can read what you sync, so keep it like a password.</p>
       <code class="sync-code${shown ? '' : ' hidden-code'}">${code}</code></div>
       <div class="upd-btns"><button class="btn ghost" data-sync="show">${shown ? 'Hide' : 'Show'}</button><button class="btn ghost" data-sync="copy">Copy</button></div></div>
-    <div class="set-row"><div><b>Computers</b><p class="muted">${devs.length === 1 ? 'Only this one so far.' : `${devs.length} computers use this code.`}</p><ul class="sync-devs">${devRows}</ul></div></div>
+    <div class="set-row"><div><b>Devices</b><p class="muted">${devs.length === 1 ? 'Only this one so far.' : `${devs.length} devices use this code.`}</p><ul class="sync-devs">${devRows}</ul></div></div>
+    <div class="set-row"><div><b>This device’s name</b><p class="muted">How it shows in the list of devices on your others.</p>
+      <input id="syncNameIn" class="sync-code-in" value="${esc(syncName())}" maxlength="40" autocomplete="off" spellcheck="false" aria-label="This device’s name"></div>
+      <div class="upd-btns"><button class="btn ghost" data-sync="name"${busy}>Save</button></div></div>
     <div class="set-row"><div><b>Stop or start over</b><p class="muted">A new code shuts out every computer that only knows the old one.</p></div>
       <div class="upd-btns"><button class="btn ghost" data-sync="change"${busy}>New code</button><button class="btn ghost" data-sync="off"${busy}>Turn off</button><button class="btn ghost danger-text" data-sync="delete"${busy}>Delete synced data</button></div></div>
   </section>`;
@@ -367,10 +379,22 @@ $('#v-settings').addEventListener('click', (e) => {
     case 'off': syncAction(() => syncStop(false)); break;
     case 'delete': syncAction(() => syncStop(true)); break;
     case 'remove-dev': syncAction(() => syncRemoveDevice(b.dataset.id)); break;
+    case 'name': {   // the name the others see: sent with the next sync, which starts now
+      const v = $('#syncNameIn').value.trim().slice(0, 40);
+      LS.set(SYNC_NAME, v);
+      const cur = syncCfg();
+      if (cur.devices && cur.devices[cur.device]) { cur.devices[cur.device].name = syncName(); saveSyncCfg(cur); }
+      toast(v ? 'Name saved' : 'Name set back to the default');
+      syncCycle({ full: true }); syncRenderCard();
+      break;
+    }
     default: break;
   }
 });
-$('#v-settings').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'syncCodeIn') $('[data-sync="join-go"]').click(); });
+$('#v-settings').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'syncCodeIn') $('[data-sync="join-go"]').click();
+  if (e.key === 'Enter' && e.target.id === 'syncNameIn') $('[data-sync="name"]').click();
+});
 
 /* ───────────────────────────── start ───────────────────────────── */
 (async () => {

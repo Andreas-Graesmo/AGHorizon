@@ -67,6 +67,7 @@ async function loadWs({ force = false } = {}) {
 // In a window under 1100 px wide the categories fold away (three columns and the player don't fit); the categories
 // button shows them again, for as long as the app runs. Not on a TV: the remote walks through that column.
 const narrowWs = matchMedia('(max-width: 1100px)');
+const phoneWs = matchMedia('(max-width: 700px)');   // style.css: there the categories cover the screen
 const wsSideShown = () => (TV ? true : narrowWs.matches ? !!ws.sideNarrow : ws.side);   // a TV has no button to hide them
 narrowWs.addEventListener('change', () => { if (ui.route === 'ws') { renderWsChrome(); if (ws.mode === 'live' && ws.lv === 'channels') renderLiveList(); } });
 function renderWsChrome() {
@@ -214,7 +215,9 @@ function wireCats(prefix, listId, onPick) {
       redraw(k);
       return;
     }
-    const b = e.target.closest('[data-cat]'); if (!b) return; ws.cat = (ws.cat === b.dataset.cat && ws.cat !== '*') ? '*' : b.dataset.cat; ws.lists = true; onPick(false); });
+    const b = e.target.closest('[data-cat]'); if (!b) return; ws.cat = (ws.cat === b.dataset.cat && ws.cat !== '*') ? '*' : b.dataset.cat; ws.lists = true; onPick(false);
+    if (phoneWs.matches && ws.sideNarrow && !TV) toggleWsSide();   // on a phone they cover the screen: the choice is made
+  });
 }
 wireCats('live', 'liveCatList', (catsOnly) => { if (catsOnly) renderLiveCats(); else { ws.q = ''; syncTopSearch(); $('#topInput').value = ''; renderLive(); } });
 
@@ -563,7 +566,8 @@ function drawGuide() {
         const w = Math.max(4, ((e - s) / 60e3) * G.px - 3);
         const live = p[0] <= now && now < p[1];
         const sel = guideState.selected && guideState.selected.uid === ch.uid && guideState.selected.start === p[0];
-        cells += `<div class="g-prog${live ? ' live' : ''}${sel ? ' sel' : ''}${guideHit(p, gq) ? ' hit' : ''}" data-i="${i}" data-j="${j}" style="left:${x}px;width:${w}px" title="${esc(p[2])}"><b>${esc(p[2] || 'Untitled')}</b>${w > 90 ? `<small>${fmtTime(p[0])}–${fmtTime(p[1])}</small>` : ''}</div>`;
+        const arch = p[1] <= now && canCatchup(ch, p, now), rem = p[0] > now && hasReminder(remKey(ch.uid, p[0]));
+        cells += `<div class="g-prog${live ? ' live' : ''}${sel ? ' sel' : ''}${guideHit(p, gq) ? ' hit' : ''}${arch ? ' arch' : ''}" data-i="${i}" data-j="${j}" style="left:${x}px;width:${w}px" title="${esc(p[2])}${arch ? ' · catch-up' : ''}"><b>${rem ? '<svg class="ic g-mark"><use href="#i-bell"/></svg>' : arch && w > 60 ? '<svg class="ic g-mark"><use href="#i-rewind"/></svg>' : ''}${esc(p[2] || 'Untitled')}</b>${w > 90 ? `<small>${fmtTime(p[0])}–${fmtTime(p[1])}</small>` : ''}</div>`;
       }
     }
     html += `<div class="g-row" style="top:${G.headH + i * G.rowH}px;width:${width}px">
@@ -598,17 +602,36 @@ gRows.addEventListener('click', (e) => {
   const prog = list && list[+pEl.dataset.j];
   if (!prog) return;
   guideState.selected = { uid: ch.uid, start: prog[0] };
-  const box = $('#guideDetail');
-  const live = prog[0] <= Date.now() && Date.now() < prog[1];
-  box.hidden = false;
-  box.innerHTML = `<h4>${esc(prog[2] || 'Untitled')}</h4>
-    <button class="btn" id="gWatch">${live ? 'Watch now' : 'Watch channel'}</button>
-    <p class="muted">${esc(ch.name)} · ${esc(fmtDay(prog[0]))} ${fmtTime(prog[0])} – ${fmtTime(prog[1])}</p>
-    ${prog[3] ? `<p>${esc(prog[3])}</p>` : ''}`;
-  $('#gWatch').onclick = () => playChannel(ch);
+  guideDetailDraw(ch, prog);
   renderGuide();
   if (TV) tvGuidePicked(pEl);   // the focus goes to "Watch", and Back returns it to the programme
 });
+// A programme picked in the guide: watch it (on now), from its start or again (the channel's archive, catch-up), or
+// a reminder (not started yet)
+function guideDetailDraw(ch, prog) {
+  const box = $('#guideDetail');
+  const now = Date.now();
+  const live = prog[0] <= now && now < prog[1], past = prog[1] <= now, future = prog[0] > now;
+  const archive = canCatchup(ch, prog, now);
+  const rk = future && progReminder(ch, prog);
+  const btns = [];
+  if (past && archive) btns.push('<button class="btn" data-g="catchup"><svg class="ic"><use href="#i-play"/></svg>Watch</button>');
+  if (live) btns.push('<button class="btn" data-g="live">Watch now</button>');
+  if (live && archive) btns.push('<button class="btn ghost" data-g="catchup"><svg class="ic"><use href="#i-rewind"/></svg>From start</button>');
+  if (future) btns.push(`<button class="btn${hasReminder(rk.key) ? ' ghost on' : ''}" data-g="remind" aria-pressed="${hasReminder(rk.key)}"><svg class="ic"><use href="#i-bell"/></svg>${hasReminder(rk.key) ? 'Reminder set' : 'Remind me'}</button>`);
+  if (!live) btns.push(`<button class="btn${past && archive || future ? ' ghost' : ''}" data-g="live">${past && !archive ? 'Watch channel' : 'Watch channel live'}</button>`);
+  box.hidden = false;
+  box.innerHTML = `<h4>${esc(prog[2] || 'Untitled')}</h4>
+    <div class="g-acts">${btns.join('')}</div>
+    <p class="muted">${esc(ch.name)} · ${esc(fmtDay(prog[0]))} ${fmtTime(prog[0])} – ${fmtTime(prog[1])}${past && !archive && ch.archive ? ' · older than the channel’s archive' : ''}</p>
+    ${prog[3] ? `<p>${esc(prog[3])}</p>` : ''}`;
+  box.querySelectorAll('[data-g]').forEach((b) => { b.onclick = () => {
+    if (b.dataset.g === 'live') playChannel(ch);
+    else if (b.dataset.g === 'catchup') playCatchup(ch, prog);
+    else { toggleReminder(rk); guideDetailDraw(ch, prog); renderGuide(); box.querySelector('[data-g="remind"]')?.focus(); }
+  }; });
+}
+
 $('#gPrev').onclick = () => { guideState.t0 -= 4 * 3600e3; renderGuide(); };
 $('#gNext').onclick = () => { guideState.t0 += 4 * 3600e3; renderGuide(); };
 $('#gNow').onclick = () => { guideReset(); renderGuide(); gScroll.scrollLeft = 0; };
@@ -617,7 +640,7 @@ $('#gOnlyEpg').onchange = () => { guideState.dirty = true; gScroll.scrollTop = 0
 /* ─────────────────────────────── cards (posters / tiles) ─────────────────────────────── */
 function imgHtml(it, vod) {
   return it.logo && /^https?:\/\//i.test(it.logo)
-    ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(it.logo)}" data-i="${esc(vod ? '' : initials(it.name))}" alt="">`
+    ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(it.logo)}" data-i="${esc(vod ? '' : initials(it.name))}" alt="">`
     : vod ? '<svg class="ic ph-film"><use href="#i-film"/></svg>' : `<span class="ph">${esc(initials(it.name))}</span>`;
 }
 
@@ -641,6 +664,7 @@ function cardHtml(it, o = {}) {
   let title = it.name;
   let sub = o.sub || '';
   let pic = it;
+  if ((kind === 'movie' || kind === 'series') && typeof posterOf === 'function' && posterOf(it.uid)) pic = { ...it, logo: posterOf(it.uid) };   // found in its details (posters.js)
   if (kind === 'episode') {
     title = it.seriesName || it.name; sub = sub || `S${String(it.season || 1).padStart(2, '0')}E${String(it.num || 0).padStart(2, '0')}`;
     pic = { ...it, logo: seriesPoster(it) };   // the show's poster, not the episode's still (#26)
@@ -648,7 +672,12 @@ function cardHtml(it, o = {}) {
   // a channel: what is on it now, under its name (unless the page says something else there, e.g. "16 h ago")
   if (!vod && !sub) { const now = nowNext(it).now; if (now && now[2]) sub = now[2]; }
   const rating = vod && it.rating ? `<span class="badge"><svg class="ic"><use href="#i-star"/></svg>${esc(it.rating)}</span>` : '';
-  const tag = o.tag ? `<span class="badge kind">${esc(o.tag)}</span>` : '';
+  const fresh = kind === 'series' ? newCount(it.uid) : 0;   // new episodes (newepisodes.js)
+  // o.fresh: Continue watching's own tag for a show with new episodes (whichever card stands for it there)
+  // beside a rating it says "New ep" when the card is narrow (style.css)
+  const tag = o.tag ? `<span class="badge kind">${esc(o.tag)}</span>`
+    : o.fresh ? `<span class="badge kind new">${rating ? '<span class="ne-long">New episodes</span><span class="ne-short">New ep</span>' : 'New episodes'}</span>`
+    : fresh && o.fresh !== 0 ? `<span class="badge kind new">${fresh} new</span>` : '';
   const remove = o.remove ? `<button class="c-remove" data-remove title="${esc(o.remove)}" aria-label="${esc(o.remove)}"><svg class="ic"><use href="#i-x"/></svg></button>` : '';
   return `<div class="card ${vod ? 'poster-card' : 'live-card'}${remove ? ' removable' : ''}" data-uid="${esc(it.uid)}" tabindex="0" role="button" title="${esc(title)}">
     <div class="c-img">${imgHtml(pic, vod)}${rating}${tag}${remove}${vod ? '' : '<button class="multi-btn" data-multi title="Add to Multi view" aria-label="Add to Multi view"><svg class="ic"><use href="#i-multi"/></svg></button>'}${o.fav === false ? '' : `<button class="fav${fav ? ' on' : ''}" data-fav aria-label="Favorite"><svg class="ic"><use href="#${fav ? 'i-heart-fill' : 'i-heart'}"/></svg></button>`}${pct ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
@@ -665,8 +694,15 @@ const SORTS = {
 const SORT_LABELS = { added: 'Newest', az: 'A – Z', rating: 'Top rated', year: 'Release year', '': 'Provider order' };
 const refineActive = () => ws.refine.rating > 0 || ws.refine.year > 0 || ws.refine.fav;
 
+// The view (category, refine, search, sort) of a list, kept per list: sorting thousands of titles each time the page
+// opened was most of its time on a TV. Not kept for favorites, which change as you go.
+const vodViews = new WeakMap();
 function buildVodView() {
   const q = ws.vq.trim().toLowerCase();
+  const fav = ws.cat === '*fav' || ws.refine.fav;
+  const key = JSON.stringify([ws.cat, ws.sort, ws.refine, q]);
+  let views = vodViews.get(ws.items);
+  if (!fav && views && views.has(key)) { ws.vodView = views.get(key); return; }
   let list = ws.items;
   if (ws.cat === '*fav') list = list.filter((c) => state.favs.has(c.uid));
   else if (ws.cat !== '*') list = list.filter((c) => c.group === ws.cat);
@@ -676,6 +712,10 @@ function buildVodView() {
   if (q) list = list.filter((c) => c.name.toLowerCase().includes(q));
   if (SORTS[ws.sort]) list = [...list].sort(SORTS[ws.sort]);
   ws.vodView = list;
+  if (fav) return;
+  if (!views) vodViews.set(ws.items, (views = new Map()));
+  if (views.size > 30) views.clear();
+  views.set(key, list);
 }
 
 function renderCats() {
@@ -757,8 +797,10 @@ function dockedInDetail() {
   return !pipWin && !!(ws.detail && c && (c.uid === ws.detail.uid || c.seriesUid === ws.detail.uid));   // no empty slot while it's in picture-in-picture
 }
 
-function openDetail(it) {
+function openDetail(it, { push = false } = {}) {
+  if (push && ui.route === 'ws') pushHist();   // a step back to this page as it is now (goBack)
   ws.detail = it;
+  if (it.kind === 'series') newEpSeen(it.uid);   // its new episodes are seen
   ws.plotOpen = false;
   loadDetail(it);
   dlDetailShown(it);
@@ -871,7 +913,7 @@ function renderDetail() {
       const still = pic(e.logo) && e.logo !== (e.seriesLogo || it.logo) ? pic(e.logo) : '';
       const bg = still || pic(e.seriesLogo) || pic(it.logo);
       return `<div class="ep${e.uid === playingUid ? ' playing' : ''}${off ? ' off' : ''}" data-act="ep" data-uid="${esc(e.uid)}"${off ? ' title="Not downloaded"' : ''}>
-          <div class="ep-thumb${still ? '' : ' poster'}">${bg ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(bg)}" alt="" onerror="this.remove()">` : ''}
+          <div class="ep-thumb${still ? '' : ' poster'}">${bg ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(bg)}" alt="" onerror="this.remove()">` : ''}
             <span class="ep-n">${e.num || ''}</span><span class="ep-play"><svg class="ic fill"><use href="#i-play"/></svg></span>${pct || watched ? `<div class="bar"><i style="width:${watched ? 100 : pct}%"></i></div>` : ''}</div>
           <div class="ep-main"><div class="ep-t">${esc(e.title)}</div>${e.plot ? `<div class="ep-p">${esc(e.plot)}</div>` : ''}</div>
           <span class="ep-d">${watched ? '<svg class="ic ep-w" aria-label="Watched"><use href="#i-check"/></svg>' : esc(e.duration || '')}</span>${dlb}
@@ -927,7 +969,7 @@ function renderDetail() {
         </div>
       </div></div>
     </div>
-    ${crew.length ? `<div class="dt-sec dt-cast"><h3>Cast &amp; crew<small>${crew.length}</small></h3><div class="cast-row">${crew.map(([n, r, ph]) => `<div class="cast"><div class="av">${esc(initials(n))}${ph ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(ph)}" alt="">` : ''}</div><b>${esc(n)}</b><small>${esc(r)}</small></div>`).join('')}</div></div>` : ''}
+    ${crew.length ? `<div class="dt-sec dt-cast"><h3>Cast &amp; crew<small>${crew.length}</small></h3><div class="cast-row">${crew.map(([n, r, ph]) => `<div class="cast"><div class="av">${esc(initials(n))}${ph ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(ph)}" alt="">` : ''}</div><b>${esc(n)}</b><small>${esc(r)}</small></div>`).join('')}</div></div>` : ''}
     </div>
     ${seriesBlock ? `<div class="dt-sec">${seriesBlock}</div>` : '<div class="dt-end"></div>'}</div>`;
   box.scrollTop = keep;
@@ -947,7 +989,7 @@ $('#wsDetail').addEventListener('click', (e) => {
   if (!b || !it) return;
   const act = b.dataset.act;
   const toPlayer = () => { $('#wsDetail').scrollTop = 0; };   // bring the picture into view before it starts
-  if (act === 'close') closeDetail();
+  if (act === 'close') goBack();   // as the back button: to where the title was opened from
   else if (act === 'play') { toPlayer(); playChannel(withBestUrl(it)); }
   else if (act === 'restart') { delete state.progress[it.uid]; persistProgress(); toPlayer(); playChannel(withBestUrl(it)); }
   else if (act === 'season') { state.season[it.uid] = b.dataset.s === 'dl' ? 'dl' : Number(b.dataset.s); renderDetail(); }

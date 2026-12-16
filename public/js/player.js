@@ -14,6 +14,8 @@ let tcSeeking = false;
 // A restart of the same video (another sound track, subtitles read from the stream): go on exactly here, not at the
 // saved progress (which skips the first 10 s and isn't saved every second).
 let resumeAt = null;
+// A film playing repackaged (/api/remux): its id there and its text subtitle tracks, which subtitles.js reads from it.
+let remuxNow = null;
 const compatMode = () => LS.get('tuner.compat', 'auto'); // 'auto' | 'always' | 'off'
 // Each conversion also writes the stream's text subtitles (tcState.subs) under a new id, read by subtitles.js.
 function tcUrl(ch, p, start) {
@@ -85,8 +87,44 @@ async function tcFeed(v, ms, url, signal) {
     if (!signal.aborted) end(e && e.name === 'QuotaExceededError' ? 'decode' : 'network');
   }
 }
-const curTime = () => (tcState.on && tcState.vod ? tcState.offset + video.currentTime : video.currentTime);
-const durTime = () => (tcState.on && tcState.vod ? tcState.duration : video.duration);
+// Catch-up (a programme from the archive) plays as one stream from where it was asked for: its place in the programme
+// is where that stream starts (catchup.from) plus how far it has played since its first frame (cuZero).
+let cuZero = 0;
+const cuOf = () => state.current && state.current.catchup;
+const curTime = () => {
+  const cu = cuOf();
+  if (cu) return Math.max(0, (cu.from || 0) + video.currentTime - cuZero);
+  return tcState.on && tcState.vod ? tcState.offset + video.currentTime : video.currentTime;
+};
+const durTime = () => {
+  const cu = cuOf();
+  if (cu) return (cu.end - cu.start) / 1000;
+  return tcState.on && tcState.vod ? tcState.duration : video.duration;
+};
+video.addEventListener('loadedmetadata', () => {
+  const cu = cuOf();
+  if (!cu) return;
+  cuZero = video.buffered.length ? video.buffered.start(0) : video.currentTime;
+  if (cu.skip > 1) video.currentTime = cuZero + cu.skip;   // the seconds past the whole minute it was asked from
+});
+// Seek in a catch-up programme: within what has arrived, at once; else the archive is asked again from there
+let cuSeekId = 0;
+async function cuSeek(t) {
+  const c = state.current, cu = cuOf();
+  if (!cu) return;
+  const len = (cu.end - cu.start) / 1000;
+  t = Math.max(0, Math.min(len - 5, t));
+  const v = cuZero + t - (cu.from || 0);
+  const b = video.buffered;
+  for (let i = 0; i < b.length; i++) if (v >= b.start(i) && v <= b.end(i) - 2) { video.currentTime = v; return; }
+  const id = ++cuSeekId;
+  showOverlay('loading', 'Seeking…');
+  try {
+    const next = await catchupItem(liveChannelOf(c), [cu.start, cu.end, cu.title], t);
+    if (id !== cuSeekId || state.current !== c) return;
+    playChannel(next);
+  } catch (e) { toast(`Could not seek: ${e.message}`, 'err'); }
+}
 // HEVC that the GPU can decode is kept as is: re-encoding 4K HEVC is slower than real time on most PCs (a 2017
 // MacBook converted 4K HEVC HDR at half of real time, so those channels stalled). Asked of the MediaSource the player
 // is fed through: on a Mac that is WebKit's (ManagedMediaSource), which gets kept HEVC as fragmented MP4.
@@ -165,6 +203,9 @@ function teardown() {
   if (tsPlayer) { try { tsPlayer.pause(); tsPlayer.unload(); tsPlayer.detachMediaElement(); tsPlayer.destroy(); } catch { /* ignore */ } tsPlayer = null; }
   clearTimeout(checkTimer);
   tcState.on = false;
+  if (remuxNow) clearTimeout(remuxNow.ladder);
+  remuxNow = null;
+  remuxDiagStop();
   liveClock.wall = 0;   // a new stream: live from its first picture (#18)
   $('#tcBadge').hidden = true;
   video.onerror = null;
@@ -189,10 +230,17 @@ async function copyLink(item, btn) {
 }
 overlay.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) copyLink(state.current, b); });
 
+// Apple's player can't open Matroska (nor AVI): with no ffmpeg to convert, the app's server repackages such a film as
+// HLS (/api/remux), with the same picture and sound, and the player plays that itself.
+const remuxOk = (() => {
+  const ua = navigator.userAgent;
+  return !TV && /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg\/|Android/.test(ua) && !!video.canPlayType('application/vnd.apple.mpegurl');
+})();
 function kindsFor(ch) {
-  if (isVod(ch)) return ['native'];
   const url = ch.url;
   const path = url.split('?')[0].toLowerCase();
+  if (isVod(ch) && !ch.local && !state.ffmpeg && remuxOk && !/\.(mp4|m4v|mov|m3u8?)$/.test(path)) return /\.mkv$/.test(path) ? ['remux'] : ['remux', 'native'];
+  if (isVod(ch)) return ['native'];
   if (/\.m3u8?$/.test(path) || /m3u8/.test(url.toLowerCase())) return ['hls'];
   if (/\.(mp4|m4v|webm|mov)$/.test(path)) return ['native'];
   if (/\.mkv$/.test(path)) return ['native', 'ts'];
@@ -256,12 +304,41 @@ async function startPlayback(ch, kinds, token, lastError) {
     if (!(await loadMpegts()) || !mpegts.isSupported()) return fail('The MPEG-TS player is not available in this browser');
     if (token !== playToken) return;
     // full address: mpegts.js fetches from a worker, which can't resolve "/api/stream…"
-    tsPlayer = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: new URL(src, location.href).href }, { enableWorker: true, liveBufferLatencyChasing: true, lazyLoadMaxDuration: 60 });
+    // Catch-up is a recording, not live: the provider sends it faster than it plays, and live's latency chasing then
+    // kept jumping ahead in it (it stuttered). It plays as a file, with a buffer, from where it is.
+    tsPlayer = ch.catchup
+      ? mpegts.createPlayer({ type: 'mpegts', isLive: false, url: new URL(src, location.href).href }, { enableWorker: true, enableStashBuffer: true, stashInitialSize: 1024 * 1024, lazyLoad: true, lazyLoadMaxDuration: 180, lazyLoadRecoverDuration: 60, autoCleanupSourceBuffer: true })
+      : mpegts.createPlayer({ type: 'mpegts', isLive: true, url: new URL(src, location.href).href }, { enableWorker: true, liveBufferLatencyChasing: true, lazyLoadMaxDuration: 60 });
     tsPlayer.attachMediaElement(video);
     tsPlayer.on(mpegts.Events.ERROR, (_t, detail) => fail(`Stream error: ${detail}`));
     tsPlayer.on(mpegts.Events.MEDIA_INFO, (mi) => earlyCodecCheck(ch, token, mi.videoCodec, mi.audioCodec));
     tsPlayer.load();
     tsPlayer.play().catch(() => {});
+  } else if (kind === 'remux') {
+    const q = `url=${enc(ch.url)}${uaParam(p)}`;
+    let info = null;
+    let err = 'This video could not be repackaged for this device';
+    try {
+      const r = await fetch(`/api/remux/info?${q}`);
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) info = j; else if (j.error) err = j.error;
+    } catch { /* the server didn't answer */ }
+    if (token !== playToken) return;
+    if (!info) return fail(err);
+    const track = audFromRemux(ch, info);
+    if (!info.audio.length && info.leftOut.length) {
+      toast(`This video’s sound (${[...new Set(info.leftOut.map((t) => audCodecName(t.codec)))].join(', ')}) can’t be played on this device`, 'err');
+    }
+    remuxNow = { uid: ch.uid, id: info.id, q, track, step: remuxSteps.get(info.id) || 0, tried: [], subs: (info.subs || []).map((s) => ({ index: s.track, lang: s.lang, title: s.name, forced: s.forced, sdh: s.sdh, default: s.default })) };
+    await subAutoPlan(ch, { subs: remuxNow.subs });
+    if (token !== playToken) return;
+    video.onerror = () => fail(video.error && video.error.message ? video.error.message : 'The repackaged video could not be played');
+    const resume = progressOf(ch.uid);
+    const at = resumeAt != null ? resumeAt : resume && !resume.w && resume.t > 10 ? resume.t : null;
+    resumeAt = null;
+    remuxLoad(token, at, resume && at === resume.t ? 20 : 1);
+    subAfterTc(ch);   // a subtitle track of the film picked automatically: its lines come from the repackaging
+    remuxWatch(token);
   } else if (kind === 'tc') {
     showOverlay('loading', 'Converting for playback…');
     const info = await probeOf(ch, p);   // nothing known: a full conversion
@@ -312,6 +389,78 @@ async function startPlayback(ch, kinds, token, lastError) {
     }
     video.play().catch(() => {});
   }
+}
+
+// The master playlist of a repackaged film, at a level of `simple` (remux.rs): the phone's player turned some films'
+// full one down without a word (it asked for nothing after it and waited). Then the next, simpler level is tried after
+// a few seconds; the level that worked is kept for the film.
+const REMUX_STEPS = ['as it is', 'without the HDR label and channel count', 'picture only', 'picture only, without codecs'];
+const remuxSteps = new Map();
+async function remuxPlaylists(n) {
+  try { const r = await fetch(`/api/remux/${n.id}/log`); if (r.ok) return (await r.json()).playlists || 0; } catch { /* the server didn't answer */ }
+  return null;
+}
+async function remuxLoad(token, at, slack) {
+  const n = remuxNow;
+  const before = await remuxPlaylists(n);
+  if (token !== playToken || remuxNow !== n) return;
+  n.tried.push(n.step);
+  video.src = `${location.origin}/api/remux/master.m3u8?${n.q}${n.track != null ? `&audio=${n.track}` : ''}${n.step ? `&simple=${n.step}` : ''}`;
+  if (at != null) {
+    video.addEventListener('loadedmetadata', () => { if (token === playToken && video.duration - at > slack) video.currentTime = at; }, { once: true });
+  }
+  if (n.step) {
+    video.addEventListener('playing', () => {
+      if (token === playToken && remuxNow === n) toast(`This film plays with a simpler playlist: ${REMUX_STEPS[n.step]}`);
+    }, { once: true });
+  }
+  video.play().catch(() => {});
+  clearTimeout(n.ladder);
+  n.ladder = setTimeout(async () => {
+    if (token !== playToken || remuxNow !== n || n.step >= REMUX_STEPS.length - 1) return;
+    const now = await remuxPlaylists(n);
+    if (token !== playToken || remuxNow !== n || now == null || before == null || now > before) return;
+    n.step++;
+    remuxSteps.set(n.id, n.step);
+    remuxLoad(token, video.currentTime > 1 ? video.currentTime : at, slack);
+  }, 7000);
+}
+
+// A repackaged film that keeps buffering: after 12 s without playing, a short report over the picture (the film's
+// make-up, what the server read and how fast, the player's state) to take a screenshot of. Gone once it plays; a tap
+// hides it.
+let remuxDiagTimer = 0;
+const remuxDiagEl = (() => {
+  const el = document.createElement('pre');
+  el.className = 'remux-diag';
+  el.hidden = true;
+  el.addEventListener('click', (e) => { e.stopPropagation(); el.hidden = true; el.dataset.dismissed = '1'; });
+  video.parentNode.appendChild(el);
+  return el;
+})();
+function remuxDiagStop() { clearInterval(remuxDiagTimer); remuxDiagEl.hidden = true; delete remuxDiagEl.dataset.dismissed; }
+function remuxWatch(token) {
+  remuxDiagStop();
+  let stuckSince = Date.now();
+  remuxDiagTimer = setInterval(async () => {
+    if (token !== playToken || !remuxNow) { remuxDiagStop(); return; }
+    if (video.readyState >= 3 && !video.seeking) { stuckSince = Date.now(); remuxDiagEl.hidden = true; return; }
+    if (Date.now() - stuckSince < 12000 || remuxDiagEl.dataset.dismissed) return;
+    let j = null;
+    try { const r = await fetch(`/api/remux/${remuxNow.id}/log`); if (r.ok) j = await r.json(); } catch { /* the server didn't answer */ }
+    if (token !== playToken || !remuxNow) return;
+    const b = [];
+    for (let k = 0; k < video.buffered.length; k++) b.push(`${video.buffered.start(k).toFixed(1)}-${video.buffered.end(k).toFixed(1)}`);
+    const err = video.error ? `error ${video.error.code} ${video.error.message || ''}` : 'no error';
+    remuxDiagEl.textContent = [
+      `Still loading after ${Math.round((Date.now() - stuckSince) / 1000)} s (tap to hide)`,
+      j ? j.about : 'No report from the server',
+      `Playlist tried: ${remuxNow.tried.map((k) => REMUX_STEPS[k]).join(' → ')} · playlists asked for: ${j ? j.playlists : '?'}`,
+      `Player: at ${video.currentTime.toFixed(1)} s · ready ${video.readyState} · network ${video.networkState} · ${err} · buffered ${b.join(' ') || 'nothing'}`,
+      ...(j ? ['Requests:', ...(j.requests || []).slice(-12), 'Reads:', ...j.lines.slice(-8)] : []),
+    ].join('\n');
+    remuxDiagEl.hidden = false;
+  }, 2000);
 }
 
 // The HEVC decoder refused the kept HEVC picture after all: convert the picture to H.264 too, from where it is now.
@@ -411,11 +560,13 @@ function syncCtl() {
   const c = state.current;
   if (!c) return;
   const vod = isVod(c);
+  const cu = !!c.catchup;   // from the archive: the live look, but it can seek
   playerEl.classList.toggle('is-live', !vod);
+  playerEl.classList.toggle('is-cu', cu);
   playerEl.classList.toggle('paused', video.paused);
   const dur = durTime();
-  const hasDur = vod && isFinite(dur) && dur > 0;
-  $('#pcSeekRow').hidden = !vod;
+  const hasDur = (vod || cu) && isFinite(dur) && dur > 0;
+  $('#pcSeekRow').hidden = !vod && !cu;
   const seek = $('#pcSeek');
   seek.disabled = !hasDur;
   if (!tcSeeking) {
@@ -458,7 +609,8 @@ async function seekTc(t) {
   video.play().catch(() => {});
 }
 function seekTo(t) {
-  if (tcState.on && tcState.vod) seekTc(t);
+  if (cuOf()) cuSeek(t);
+  else if (tcState.on && tcState.vod) seekTc(t);
   else if (isFinite(video.duration)) video.currentTime = Math.max(0, Math.min(video.duration - 1, t));
 }
 $('#pcSeek').addEventListener('input', (e) => { tcSeeking = true; $('#pcCur').textContent = fmtClock(Number(e.target.value)); setFill(e.target, Number(e.target.value) / (Number(e.target.max) || 1)); });
@@ -470,9 +622,21 @@ const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
 $('#pcSpeed').addEventListener('click', () => { const i = SPEEDS.indexOf(video.playbackRate || 1); video.playbackRate = SPEEDS[(i + 1) % SPEEDS.length]; syncCtl(); osd('Speed ' + video.playbackRate + '×'); });
 // one click toggles play, a double click goes full screen. Not in the PiP window (#32): there a click only shows the
 // controls, since moving the window starts with a click on the picture; the button, Space and K still pause.
+// On a touch screen a tap shows the controls and the next one hides them; pausing is the button's (a phone has no pointer
+// to show them by, and a tap that paused the video was a tap to see the controls).
 let clickTimer = 0;
+let tapCtlWasOn = null;   // a finger came down on the player: were the controls showing then (the tap's mousemove shows them)
+playerEl.addEventListener('pointerdown', (e) => { tapCtlWasOn = e.pointerType === 'touch' ? playerEl.classList.contains('ctl-on') : null; }, true);
+// the picture, or the controls' empty room around their buttons
+playerEl.addEventListener('click', (e) => {
+  const was = tapCtlWasOn;
+  tapCtlWasOn = null;
+  if (was === null || e.target.closest('button, input, select, a, label, .menu, .p-mini')) return;
+  if (was) { clearTimeout(ctlTimer); playerEl.classList.remove('ctl-on'); } else showCtl();
+});
 video.addEventListener('click', () => {
   clearTimeout(clickTimer);
+  if (tapCtlWasOn !== null) return;   // a tap: the player's click below
   if (pipDoc) { showCtl(); return; }
   clickTimer = setTimeout(() => { if (state.current) togglePlay(); }, 230);
 });
@@ -515,6 +679,14 @@ function liveProgInfo(c) {
   if (c.uid === liveProgUid && Date.now() - liveProgAt < 5000) return;   // the controls redraw many times a second
   liveProgUid = c.uid; liveProgAt = Date.now();
   const el = $('#pcLiveTime');
+  if (c.catchup) {   // a programme from the archive: its own title and times, and GO LIVE back to the channel
+    const k = `${c.uid}|cu|${clock24()}`;
+    if (k === liveProgKey) return;
+    liveProgKey = k;
+    el.hidden = false;
+    el.innerHTML = `<div class="lp-now"><b>${esc(c.catchup.title)}</b><span>${esc(fmtDay(c.catchup.start))} ${esc(fmtTime(c.catchup.start))} – ${esc(fmtTime(c.catchup.end))}</span></div><div class="lp-next">Catch-up from the archive</div>`;
+    return;
+  }
   const { now, next } = nowNext(c);
   const t = Date.now();
   const pct = now ? Math.max(0, Math.min(100, ((t - now[0]) / (now[1] - now[0])) * 100)) : 0;
@@ -523,13 +695,13 @@ function liveProgInfo(c) {
   liveProgKey = key;
   el.hidden = !now;
   if (!now) { el.innerHTML = ''; return; }
-  el.innerHTML = `<div class="lp-now"><b>${esc(now[2] || 'On now')}</b><span>${esc(fmtTime(now[0]))} – ${esc(fmtTime(now[1]))}</span></div>
+  el.innerHTML = `<div class="lp-now"><b>${esc(now[2] || 'On now')}</b><span>${esc(fmtTime(now[0]))} – ${esc(fmtTime(now[1]))}</span>${canCatchup(c, now) ? '<button class="lp-restart" data-startover title="Watch this programme from the start"><svg class="ic"><use href="#i-rewind"/></svg>From start</button>' : ''}</div>
     <div class="lp-bar"><i style="width:${pct.toFixed(1)}%"></i></div>${next ? `<div class="lp-next">Next ${esc(fmtTime(next[0]))} · ${esc(next[2] || '')}</div>` : ''}`;
 }
 function liveRender() {
   liveTick();
-  const behind = liveBehind();
-  const text = behind && liveClock.lag >= 1 ? '−' + fmtClock(Math.round(liveClock.lag)) : '';
+  const behind = liveBehind() || !!(state.current && state.current.catchup);   // catch-up: always behind live
+  const text = behind && liveClock.lag >= 1 && !state.current.catchup ? '−' + fmtClock(Math.round(liveClock.lag)) : '';
   const key = `${behind}|${text}`;
   if (key === liveShown) return;
   liveShown = key;
@@ -545,6 +717,7 @@ function liveRender() {
 // Back to live: hls.js knows where live is, so jump there; other streams are tuned in again, which is live.
 function goLive() {
   const c = state.current;
+  if (c && c.catchup) { playLiveOf(c); return; }   // from the archive back to the channel, live
   if (!c || isVod(c) || TV) return;
   if (hlsPlayer && !tcState.on && hlsPlayer.liveSyncPosition != null) {
     video.currentTime = hlsPlayer.liveSyncPosition;
@@ -562,6 +735,24 @@ video.addEventListener('waiting', () => { if (liveClock.wall) liveClock.held = t
 setInterval(() => { if (state.current && !isVod(state.current)) liveRender(); }, 500);   // the delay counts on while paused
 $('#pcLive').addEventListener('click', goLive);
 
+/* ─────────────────────────── catch-up ─────────────────────────── */
+// the live channel a catch-up item came from (from the playlist; the item itself carries the archive address)
+function liveChannelOf(c) {
+  const base = state.cache[c.pid];
+  return (base && base.channels.find((x) => x.uid === c.catchup.chUid)) || { ...c, uid: c.catchup.chUid, url: c.url.replace(/\/timeshift\/([^/]+)\/([^/]+)\/\d+\/[^/]+\/(\d+)\.ts$/, '/live/$1/$2/$3.ts'), catchup: undefined };
+}
+const playLiveOf = (c) => playChannel(liveChannelOf(c));
+// a programme from the channel's archive (the guide, or From start in the player)
+async function playCatchup(ch, prog) {
+  try { playChannel(await catchupItem(ch, prog)); } catch (e) { toast(`Catch-up could not be started: ${e.message}`, 'err'); }
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-startover]')) return;
+  const c = state.current;
+  const now = c && nowNext(c).now;
+  if (now && canCatchup(c, now)) playCatchup(c, now);
+});
+
 /* ─────────────────────────── play / stop / controls ─────────────────────────── */
 function playChannel(ch) {
   ch = dlLocal(ch);   // a downloaded copy plays from disk
@@ -570,8 +761,8 @@ function playChannel(ch) {
   resumeAt = null;
   audReset(ch);   // and the sound track
   const token = ++playToken;
-  pushRecent(ch);
-  if (!isVod(ch)) loadShortEpg(ch);
+  if (!ch.catchup) pushRecent(ch);   // catch-up: the channel stays in the history, not each programme
+  if (!isVod(ch) && !ch.catchup) loadShortEpg(ch);
   if (TV) tvPlay(ch, token);   // the TV's own player, full screen (tv.js)
   else audStart(ch, token);   // startPlayback, after checking a marked live channel's languages when there's a wish
   mirrorTitle(ch.name);
@@ -614,8 +805,10 @@ function togglePlay() { if (!state.current) return; if (video.paused) video.play
 function toggleMute() { video.muted = !video.muted; osd(video.muted ? 'Muted' : 'Volume ' + Math.round(video.volume * 100) + '%'); }
 function changeVolume(d) { video.muted = false; video.volume = Math.max(0, Math.min(1, Math.round((video.volume + d) * 100) / 100)); osd('Volume ' + Math.round(video.volume * 100) + '%'); }
 function seekBy(sec) {
-  if (!state.current || !isVod(state.current)) return;
-  if (tcState.on && tcState.vod) {
+  if (!state.current) return;
+  if (cuOf()) cuSeek(curTime() + sec);
+  else if (!isVod(state.current)) return;
+  else if (tcState.on && tcState.vod) {
     // skipping back usually lands in what the conversion has already delivered: jump there instead of restarting it.
     // Chromium keeps only a few seconds ahead, so forward needs a restart (landing at the buffer's edge stalls).
     const t = video.currentTime + sec;
@@ -639,7 +832,7 @@ function syncMediaSession() {
   const set = (action, fn) => { try { ms.setActionHandler(action, fn); } catch { /* not supported here */ } };
   set('play', () => video.play().catch(() => {}));
   set('pause', () => video.pause());
-  for (const [action, sec] of [['seekbackward', -15], ['seekforward', 15], ['previoustrack', -15], ['nexttrack', 15]]) set(action, vod ? () => seekBy(sec) : null);
+  for (const [action, sec] of [['seekbackward', -15], ['seekforward', 15], ['previoustrack', -15], ['nexttrack', 15]]) set(action, vod || (state.current && state.current.catchup) ? () => seekBy(sec) : null);
   ms.metadata = state.current && window.MediaMetadata ? new MediaMetadata({ title: state.current.name || '', artist: state.current.seriesName || '' }) : null;
 }
 /* ─────────────────────────── picture-in-picture ─────────────────────────── */
@@ -655,7 +848,6 @@ const onPipDoc = (type, fn, capture = false) => { pipHandlers.push([type, fn, ca
 function togglePip() {
   if (pipWin) pipWin.close(); else openPipWindow();
 }
-
 async function openPipWindow() {
   if (!state.current) return;
   const w = window.open('about:blank', 'ag-horizon-pip');

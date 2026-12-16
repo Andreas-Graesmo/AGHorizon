@@ -56,6 +56,7 @@ const xesc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&
 
 function createDemoServer() {
   let base = '';   // http://127.0.0.1:<port>, set once listening
+  let lastTimeshift = null;   // the last catch-up asked for (tests)
   const img = (f) => `${base}/img/${f}`;
   const vodCats = cats(MOVIES), serCats = cats(SERIES), liveCats = cats(CHANNELS);
   const now = Math.floor(Date.now() / 1000);
@@ -99,7 +100,7 @@ function createDemoServer() {
 
   const api = {
     get_live_categories: () => liveCats,
-    get_live_streams: () => CHANNELS.map(([name, group], i) => ({ num: i + 1, name, stream_type: 'live', stream_id: 1 + i, stream_icon: img(`logo-${slug(name)}.png`), epg_channel_id: `${slug(name)}.demo`, category_id: catId(liveCats, group), tv_archive: 0 })),
+    get_live_streams: () => CHANNELS.map(([name, group], i) => ({ num: i + 1, name, stream_type: 'live', stream_id: 1 + i, stream_icon: img(`logo-${slug(name)}.png`), epg_channel_id: `${slug(name)}.demo`, category_id: catId(liveCats, group), tv_archive: i < 3 ? 1 : 0, tv_archive_duration: i < 3 ? 3 : 0 })),
     get_vod_categories: () => vodCats,
     get_vod_streams: () => MOVIES.map((m, i) => ({ num: i + 1, name: m.name, stream_type: 'movie', stream_id: m.id, stream_icon: img(`poster-${m.id}.jpg`), rating: String(m.rating), added: String(addedOf(m.id)), category_id: catId(vodCats, m.cat), container_extension: 'mp4', year: String(m.year), tmdb: String(900000 + m.id) })),
     get_series_categories: () => serCats,
@@ -159,12 +160,22 @@ function createDemoServer() {
       res.writeHead(200, { 'Content-Type': MIME['.m3u8'] });
       return res.end(text);
     }
+    // catch-up (the first three channels have an archive): the clip's segments in one piece
+    if ((m = /^\/timeshift\/[^/]+\/[^/]+\/(\d+)\/([0-9:-]+)\/(\d+)\.ts$/.exec(p))) {
+      const dir = path.join(VID, `live-${m[3]}`);
+      if (!fs.existsSync(dir)) { res.writeHead(404); return res.end(); }
+      lastTimeshift = { minutes: Number(m[1]), start: m[2], stream: Number(m[3]) };
+      const segs = fs.readdirSync(dir).filter((f) => /^seg\d+\.ts$/.test(f)).sort();
+      res.writeHead(200, { 'Content-Type': MIME['.ts'] });
+      return res.end(Buffer.concat(segs.map((f) => fs.readFileSync(path.join(dir, f)))));
+    }
     if ((m = /^\/hls\/(\d+)\/(seg\d+\.ts)$/.exec(p))) return sendFile(req, res, path.join(VID, `live-${m[1]}`, m[2]));
     res.writeHead(404); res.end();
   });
 
   return {
     server,
+    lastTimeshift: () => lastTimeshift,
     listen: (port = 0) => new Promise((resolve) => server.listen(port, '127.0.0.1', () => { base = `http://127.0.0.1:${server.address().port}`; resolve(base); })),
     trending: () => ({
       movie: [102, 110, 103, 105, 117, 101, 109].map((id) => { const m = MOVIES.find((x) => x.id === id); return { id: 900000 + id, title: m.name, original: m.name, year: String(m.year), overview: m.plot, backdrop: img(`backdrop-${id}.jpg`) }; }),

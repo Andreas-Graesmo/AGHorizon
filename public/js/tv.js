@@ -199,7 +199,7 @@ function tvPlay(ch, token) {
   const resume = progressOf(ch.uid);
   const start = vod && resume && !resume.w && resume.t > 10 && (!resume.d || resume.d - resume.t > 20) ? resume.t : 0;
   window.AGHorizonTV.play(JSON.stringify({
-    token, url: ch.url, ua: (p && p.ua) || '', live: !vod, start,
+    token, url: ch.url, ua: (p && p.ua) || '', live: !vod && !ch.catchup, start,   // catch-up: a recording, played as a file
     audioLang: audRemembered(ch) || audPrefLang(), subLang: tvSubLang(ch), subLook: subLookForTv(),   // how subtitles look (#29)
     subPicked: !!LS.get(SUB_PICKS, {})[subPickKey(ch)],   // picked in CC for this series or film: on even when spoken in it
     clock24: clock24(),   // Settings › Appearance › Time format: the player's clock and programme times
@@ -351,13 +351,48 @@ function tvScopeKey(scope) {
   return `ws|${ws.pid}|${ws.mode}|${ws.lv}|${ws.detail ? ws.detail.uid : ''}|${ws.mode === 'live' ? $('#wsLive').dataset.view : ''}`;
 }
 
+// A browser without :is() (a 2021 Samsung TV's): what is around #views is looked through part by part instead
+const TV_HAS_IS = (() => { try { document.querySelector(':is(html)'); return true; } catch { return false; } })();
+function tvAround(id, sel) {
+  const out = [];
+  for (let n = document.getElementById(id); n && n.parentElement; n = n.parentElement) {
+    for (const s of n.parentElement.children) {
+      if (s === n) continue;
+      // what can't hold a focus right now: closed dialogs (each full of buttons), hidden parts, scripts, the icon sprite
+      if (s.hidden || (s.tagName === 'DIALOG' && !s.open) || s.tagName === 'SCRIPT' || s.tagName === 'svg' || s.tagName === 'LINK') continue;
+      if (s.matches(sel)) out.push(s);
+      out.push(...s.querySelectorAll(sel));
+    }
+  }
+  return out;
+}
+// What tvItems finds, kept until the page changes: between two presses of the remote it hardly ever does, and
+// looking through every button on the page (and asking each whether it is shown) was most of a press's time on a TV.
+// Any element added or removed, or shown, hidden or restyled (hidden, class, style, open, …), starts it afresh.
+const tvItemsKept = { scope: null, items: null, watch: null };
+function tvItemsChanged(list) {
+  if (tvItemsKept.items && list.some((r) => r.type === 'childList' || r.oldValue !== r.target.getAttribute(r.attributeName))) tvItemsKept.items = null;
+}
 function tvItems(scope) {
+  if (!tvItemsKept.watch) {   // set up at the first press (this script also loads outside the TV app, and must do nothing there)
+    tvItemsKept.watch = new MutationObserver(tvItemsChanged);
+    tvItemsKept.watch.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ['hidden', 'class', 'style', 'open', 'disabled', 'tabindex', 'inert', 'href'] });
+    addEventListener('resize', () => { tvItemsKept.items = null; });
+  }
+  tvItemsChanged(tvItemsKept.watch.takeRecords());   // what changed in this same task too
+  if (tvItemsKept.items && tvItemsKept.scope === scope) return tvItemsKept.items.slice();
+  const out = tvItemsFind(scope);
+  tvItemsKept.scope = scope;
+  tvItemsKept.items = out;
+  return out.slice();
+}
+function tvItemsFind(scope) {
   const out = [];
   // the page: only the view that is showing, and what is around the views (top bar, menu rail); the hidden views can
   // hold thousands of buttons, and this runs on every press of the remote
-  const all = scope === document.body
-    ? [...document.querySelectorAll(`:is(${TV_ITEMS}):not(#views *)`), ...document.querySelectorAll(`#views > .view:not([hidden]) :is(${TV_ITEMS})`)]
-    : scope.querySelectorAll(TV_ITEMS);
+  const all = scope !== document.body ? scope.querySelectorAll(TV_ITEMS)
+    : TV_HAS_IS ? [...document.querySelectorAll(`:is(${TV_ITEMS}):not(#views *)`), ...document.querySelectorAll(`#views > .view:not([hidden]) :is(${TV_ITEMS})`)]
+    : [...tvAround('views', TV_ITEMS), ...[...document.querySelectorAll('#views > .view:not([hidden])')].flatMap((v) => [...v.querySelectorAll(TV_ITEMS)])];
   for (const el of all) {
     if (scope === document.body && el.closest('dialog, #menu, #player')) continue;
     if (el.id === 'liveList') continue;   // the channel list as a whole (it scrolls with the keyboard on a computer): its rows are the items
@@ -390,7 +425,31 @@ function tvFocus(el, { scroll = true } = {}) {
   tvLock(el);
   el.focus({ preventScroll: true });
   if (scroll) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (scroll) tvDashRow(el);
   return document.activeElement === el;
+}
+// The dashboard: the row the focus is in shows whole (its heading and its cards), with the top of the next one
+// peeking up below it, so there is plainly more further down; the big picture goes back to the top. (Only as far as
+// the card needed, the next row stayed hidden, and a row came up a bit at a time.)
+const TV_PEEK = 44;   // how much of the next row's cards shows, under its heading
+function tvDashRow(el) {
+  const sc = document.getElementById('v-dashboard');
+  if (!sc || !sc.contains(el)) return;
+  if (el.closest('.hero')) { sc.scrollTop = 0; return; }
+  const row = el.closest('.rail');
+  if (!row) return;
+  const box = sc.getBoundingClientRect(), r = row.getBoundingClientRect();
+  const top = box.top + 8;
+  // the next row down: its heading and the top of its cards
+  const rails = [...sc.querySelectorAll('.rail')];
+  const next = rails[rails.indexOf(row) + 1];
+  const cards = next && next.querySelector('.rail-row');
+  const want = cards ? cards.getBoundingClientRect().top + TV_PEEK : r.bottom + 16;
+  let by = 0;
+  if (Math.max(want, r.bottom + 16) > box.bottom) by = Math.max(want, r.bottom + 16) - box.bottom;   // down: the row, and a peek of the next
+  by = Math.min(by, r.top - top);                                              // …never at the cost of its heading
+  if (r.top - by < top) by = r.top - top;                                      // up: its heading in view
+  if (Math.abs(by) > 1) sc.scrollTop += Math.round(by);
 }
 
 // Where the focus starts on a page it hasn't been on.
@@ -520,6 +579,15 @@ function tvMove(dir) {
     const here = document.querySelector('#nav .nav-item.on');
     if (here && items.includes(here)) next = here;
   }
+  // → out of the rail of icons: back to where you were on the page, else where the page starts (the dashboard: its
+  // picture's Details). By position it went to whatever was level with the icon: with the dashboard's picture large,
+  // that was a card below it, or nothing on screen
+  if (dir === 'right' && tvZone(cur) === 'nav') {
+    const back = tv.fromPage && document.contains(tv.fromPage) && items.includes(tv.fromPage) && tvShown(tv.fromPage) ? tv.fromPage : null;
+    const start = back || (ui.route === 'dashboard' ? tvDefault(scope, items) : null);
+    if (start && tvZone(start) === 'page') next = start;
+  }
+  if (next && tvZone(next) === 'nav' && tvZone(cur) === 'page') tv.fromPage = cur;
   // up from a page that is scrolled down first scrolls it back up, before the focus leaves for the top bar
   if (next && dir === 'up' && tvZone(next) === 'top' && tvZone(cur) === 'page' && tvScroll(cur, dir)) return;
   if (next) { tvFocus(next); return; }
@@ -528,7 +596,7 @@ function tvMove(dir) {
   if (dir === 'left' && tvZone(cur) === 'page') {
     const here = document.querySelector('#nav .nav-item.on');
     const to = here && items.includes(here) ? here : items.find((el) => tvZone(el) === 'nav');
-    if (to) tvFocus(to);
+    if (to) { tv.fromPage = cur; tvFocus(to); }
   }
 }
 
@@ -598,7 +666,9 @@ function tvKeyName(e) {
     case 'Enter': case 'Select': return 'ok';
     case 'Escape': case 'GoBack': case 'BrowserBack': return 'back';
     case 'ContextMenu': return 'menu';
-    default: return e.keyCode === 23 ? 'ok' : '';   // the remote's centre button, where it isn't reported as Enter
+    // the remote's centre button, where it isn't reported as Enter (23), and a TV that sends the arrows and OK as
+    // key codes only (a Samsung TV's older browser)
+    default: return { 23: 'ok', 13: 'ok', 37: 'left', 38: 'up', 39: 'right', 40: 'down' }[e.keyCode] || '';
   }
 }
 
@@ -761,7 +831,7 @@ function tvLiveFocus(el) {
 // TV guide: OK on a programme shows what it is about, with a button to watch the channel.
 function tvGuidePicked(cell) {
   tv.guideFrom = tvSig(cell);
-  tvFocus($('#gWatch'));
+  tvFocus($('#guideDetail [data-g]'));
 }
 
 /* ───────────────────────────── start (boot.js calls this) ───────────────────────────── */

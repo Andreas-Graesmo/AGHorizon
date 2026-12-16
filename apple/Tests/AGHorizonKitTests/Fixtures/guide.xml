@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE tv SYSTEM "xmltv.dtd">
+<tv generator-info-name="test">
+  <channel id="NRK1.no"><display-name lang="no">NRK1 HD</display-name><display-name>NRK 1</display-name></channel>
+  <channel id='tv2.no'>
+    <display-name>TV 2 Direkte</display-name>
+  </channel>
+  <channel id="42"><display-name>NRK 1</display-name></channel>
+  <channel id="sport&amp;co"><display-name><![CDATA[Sport & Co]]></display-name></channel>
+  <programme start="20261209180000 +0100" stop="20261209190000 +0100" channel="NRK1.no">
+    <title lang="no">Dagsrevyen</title>
+    <desc lang="no">Nyheter &amp; v&#xE6;r fra &#230;-land &bogus; slutt.</desc>
+  </programme>
+  <programme start="20261209170000 +0100" stop="20261209180000 +0100" channel="NRK1.no"><title>Før &lt;nyhetene&gt;</title></programme>
+  <programme start="20261209190000" stop="20261209200000" channel="NRK1.no"><title><![CDATA[ Kveld & natt ]]></title><desc></desc></programme>
+  <programme start="20261209180000 -0130" stop="20261209183000 -0130" channel='tv2.no' ><title>Sporten</title></programme>
+  <programme start="20261209180000 +0000" stop="20261209190000 +0000" channel="42"><title>Fra 42</title></programme>
+  <programme start="20261209180000 +0000" stop="20261209190000 +0000" channel="sport&amp;co"><title>Fotball</title></programme>
+  <programme start="20200101000000 +0000" stop="20200101010000 +0000" channel="NRK1.no"><title>Gammel</title></programme>
+  <programme start="garbage" stop="20261209190000" channel="NRK1.no"><title>Feil tid</title></programme>
+  <programme start="20261209180000 +0000" stop="20261209190000 +0000"><title>Ingen kanal</title></programme>
+  <programmes-are-not start="20261209180000" stop="20261209190000" channel="x"><title>no</title></programmes-are-not>
+</tv>

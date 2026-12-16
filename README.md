@@ -2,7 +2,7 @@
 
 An IPTV player for Windows, macOS, Linux, **Android TV**, **iPhone and iPad**, and **Samsung TVs**.
 
-- **Dashboard** with a slideshow, *Trending this week* (TMDB, matched to your playlists), your favorites, *Continue watching*, *New episodes* of the series you follow, and what you watched last first (Auto sort)
+- **Dashboard** with a slideshow, *Trending this week* (TMDB, matched to your playlists), your favorites, *Continue watching* (with the next episode of what you watch, and new episodes of the series you follow, which you can follow or unfollow from a card’s menu), and what you watched last first (Auto sort)
 - **Top rated**: TMDB's best rated movies and series that are in your playlists, by genre
 - **Live TV** with channel numbers, search and the programme in the player; a full TV guide that also finds programmes
 - **Catch-up** on channels with an archive (Xtream): watch what was on earlier, or the programme on now from its start

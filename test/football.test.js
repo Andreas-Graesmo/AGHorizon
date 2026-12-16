@@ -218,3 +218,92 @@ test('what is on now but is a replay or a show is not a live match (the dashboar
   assert.ok(!g.main.filter(fbIsLiveMatch).some((x) => /snimak/.test(x.p[2])));
 });
 
+
+test('a guide that only names the competition: those channels at kick-off, as a guess', () => {
+  const { fbNewIndex, fbIndexAdd, fbLeagueAirings, fbLeaguePhrases, fbTeamGuess } = require('../public/js/football-core');
+  const at = Date.UTC(2026, 11, 13, 20, 0), h = 3600e3, now = at - h;
+  const chans = [
+    { uid: 'tnt', name: 'TNT Sports Ultimate', g: [[at - 0.5 * h, at + 2 * h, 'Premier League', '']] },
+    { uid: 'vsp', name: 'V Sport Ultra 4K', g: [[at - 0.25 * h, at + 2.25 * h, 'Fotboll: Engelska Premier League', '']] },
+    { uid: 'sky', name: 'Sky Sports', g: [[at - 0.5 * h, at + 2 * h, 'Premier League: Arsenal v Chelsea', '']] },   // another match, named
+    { uid: 'rep', name: 'Sport 2', g: [[at - 0.5 * h, at + 2 * h, 'Premier League highlights', '']] },               // not the match
+    { uid: 'late', name: 'Sport 3', g: [[at + 3 * h, at + 5 * h, 'Premier League', '']] },                           // another time
+    { uid: 'liga', name: 'Sport 4', g: [[at - 0.5 * h, at + 2 * h, 'La Liga', '']] },                                // another competition
+  ];
+  const index = fbNewIndex();
+  for (const c of chans) fbIndexAdd(index, c, (x) => x.g, now);
+  assert.deepStrictEqual(fbLeaguePhrases('English Premier League'), [' premier league ', ' epl ']);
+  const fx = { home: 'Crystal Palace', away: 'Manchester United', league: 'English Premier League', at, score: '' };
+  const g = fbLeagueAirings(index.sport, fx, now);
+  assert.deepStrictEqual(g.chs.map((c) => c.uid), ['tnt', 'vsp']);
+  // a team's page: only when nothing in the guide names the match
+  const guess = fbTeamGuess([fx], [], index.sport, now);
+  assert.deepStrictEqual(guess.chs.map((c) => c.uid), ['tnt', 'vsp']);
+  assert.strictEqual(guess.guess, 'likely');
+  assert.strictEqual(fbTeamGuess([fx], [{ p: [at - 0.5 * h, at + 2 * h, 'Crystal Palace v Man Utd'], chs: [] }], index.sport, now), null);
+  // being played (TheSportsDB has the score so far): still the match; over (2¼ hours after kick-off): nothing
+  assert.ok(fbLeagueAirings(index.sport, { ...fx, score: '1-0' }, at + 0.5 * h));
+  assert.strictEqual(fbLeagueAirings(index.sport, { ...fx, score: '1-2' }, at + 2.5 * h), null);
+  // another competition
+  assert.deepStrictEqual(fbLeagueAirings(index.sport, { ...fx, league: 'Spanish La Liga' }, now).chs.map((c) => c.uid), ['liga']);
+});
+
+test('TheSportsDB\'s TV channels found among a playlist\'s channels', () => {
+  const { fbTvMatch, fbTeamGuess, fbNewIndex, fbIndexAdd } = require('../public/js/football-core');
+  const chans = ['UK: TNT Sports 1 FHD', 'UK: TNT Sports 10', 'TNT Sports Ultimate 4K', '|NO| V Sport Premier League HD', 'DAZN 1 ES', 'DAZN', 'Sky Sports Main Event']
+    .map((name, i) => ({ uid: `c${i}`, name }));
+  const names = (list) => fbTvMatch(list, chans).map((c) => c.name);
+  assert.deepStrictEqual(names(['TNT Sports 1']), ['UK: TNT Sports 1 FHD']);   // not TNT Sports 10
+  assert.deepStrictEqual(names(['V Sport Premier League']), ['|NO| V Sport Premier League HD']);
+  assert.deepStrictEqual(names(['DAZN']), ['DAZN']);   // one word: only a channel called just that
+  assert.deepStrictEqual(names([]), []);
+  // a team's next match the guide doesn't name: TheSportsDB's channel first, the guide's "Premier League" one a guess
+  const at = Date.UTC(2026, 11, 13, 20, 0), h = 3600e3, now = at - h;
+  const index = fbNewIndex();
+  fbIndexAdd(index, chans[2], () => [[at - 0.5 * h, at + 2 * h, 'Premier League', '']], now);
+  const fx = { id: '1', home: 'Crystal Palace', away: 'Manchester United', league: 'English Premier League', at, score: '' };
+  const tv = fbTvMatch(['TNT Sports 1'], chans);
+  const row = fbTeamGuess([fx], [], index.sport, now, tv);
+  assert.deepStrictEqual(row.chs.map((c) => c.name), ['UK: TNT Sports 1 FHD', 'TNT Sports Ultimate 4K']);
+  assert.deepStrictEqual([...row.maybe], ['c2']);
+  assert.ok(!row.guess);
+  // the guide names the match: TheSportsDB's channel is added to that row
+  const named = { p: [at - 0.5 * h, at + 2 * h, 'Crystal Palace v Man Utd'], chs: [chans[6]] };
+  assert.strictEqual(fbTeamGuess([fx], [named], index.sport, now, tv), null);
+  assert.deepStrictEqual(named.chs.map((c) => c.name), ['Sky Sports Main Event', 'UK: TNT Sports 1 FHD']);
+});
+
+test('a match being played is the next match, with its score so far; over after 2¼ hours', () => {
+  const { fbNextLast } = require('../public/js/football-core');
+  const at = Date.UTC(2026, 11, 13, 19, 0), h = 3600e3;
+  const playing = { id: '2494145', home: 'Crystal Palace', away: 'Manchester United', at, score: '1-0' };
+  const before = { id: '1', home: 'Manchester United', away: 'RB Leipzig', at: at - 96 * h, score: '2-1' };
+  assert.deepStrictEqual(fbNextLast([playing, before], at + h), { next: playing, last: before });
+  assert.deepStrictEqual(fbNextLast([playing, before], at + 2.5 * h), { next: null, last: playing });
+});
+
+test('TNT Sports Ultimate as a guess beside TNT Sports 1', () => {
+  const { fbTvMatch, fbTvSiblings, fbTeamGuess } = require('../public/js/football-core');
+  const chans = ['UK: TNT Sports 1 FHD', 'TNT Sports Ultimate 4K [Live During Events Only]', 'UK: TNT Sports 2'].map((name, i) => ({ uid: `c${i}`, name }));
+  const tv = fbTvMatch(['TNT Sports 1'], chans);
+  assert.deepStrictEqual(fbTvSiblings(['TNT Sports 1'], chans, tv).map((c) => c.name), ['TNT Sports Ultimate 4K [Live During Events Only]']);
+  assert.deepStrictEqual(fbTvSiblings(['TNT Sports 2'], chans, []), []);
+  const at = Date.UTC(2026, 11, 13, 19, 0), now = at + 3600e3;
+  const row = fbTeamGuess([{ id: '1', home: 'Crystal Palace', away: 'Manchester United', league: 'English Premier League', at, score: '2-1' }], [], [], now, tv, fbTvSiblings(['TNT Sports 1'], chans, tv));
+  assert.deepStrictEqual(row.chs.map((c) => c.uid), ['c0', 'c1']);
+  assert.deepStrictEqual([...row.maybe], ['c1']);
+});
+
+test("another competition's programme at a kick-off is not the match (Premier League Review at an EFL Cup match)", () => {
+  const { fbSplitTeam } = require('../public/js/football-core');
+  const city = FB_TEAMS.find((t) => fbMatches(t, 'Manchester City'));
+  const at = Date.UTC(2026, 11, 15, 20, 0), h = 3600e3, now = at + 0.5 * h;
+  const fx = { id: '2625268', home: 'Manchester City', away: 'Bradford City', league: 'EFL Cup', at, score: '2' };
+  const row = (a, b, title, desc, name) => ({ p: [a, b, title, desc], chs: [{ name }] });
+  const s = fbSplitTeam([
+    row(at - 0.5 * h, at + 2.5 * h, 'EFL Cup', 'Manchester City v Bradford City. Live coverage of the quarter-final.', 'Sky Sports Main Event'),
+    row(at, at + h, 'Premier League Review', 'All the action from the weekend, including Manchester City v Chelsea.', 'Sky Sports Premier League'),
+  ], city, [fx], now);
+  assert.deepStrictEqual(s.main.filter((r) => r.tag === 'live').flatMap((r) => r.chs.map((c) => c.name)), ['Sky Sports Main Event']);
+  assert.deepStrictEqual(s.main.filter((r) => r.tag === 'show').map((r) => r.p[2]), ['Premier League Review']);
+});

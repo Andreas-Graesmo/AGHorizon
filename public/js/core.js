@@ -33,9 +33,33 @@ function hashStr(s) {
   return (h >>> 0).toString(36);
 }
 
+/* Profiles: one person's history, favorites, where they stopped, reminders, teams, dashboard and languages are kept
+   apart from the others'. The first profile ("main") keeps the plain keys, as before profiles; another one's keys end
+   in @<its id>. Everything else (playlists, the app's settings) is the same for everyone on this device. */
+const PROFILE_KEYS = new Set(['tuner.recent', 'tuner.favs', 'tuner.favdata', 'tuner.progress', 'tuner.recentGone', 'tuner.reminders',
+  'tuner.newEps', 'tuner.neFollow', 'tuner.fbTeams', 'tuner.fbTeamsAt', 'tuner.fbMain', 'tuner.fbTeam', 'tuner.fbTeamLast', 'tuner.fbDash',
+  'tuner.dashRows', 'tuner.dashAuto', 'tuner.hiddenCats', 'tuner.audioLang', 'tuner.subLang']);
+// Which profile: the one picked last – unless this device starts as a set one (Settings › Profiles › Start as), which
+// it does once per start of the app (not when the page loads again after switching profile).
+const PROFILE_OK = /^[a-z0-9]{1,16}$/;
+let appFirstLoad = true;   // the first page of this start of the app; false when it loads again (a profile switched)
+const profileId = (() => {
+  const read = (k) => { try { const v = JSON.parse(localStorage.getItem(k)); return typeof v === 'string' && PROFILE_OK.test(v) ? v : ''; } catch { return ''; } };
+  let fresh = false;
+  try { fresh = !sessionStorage.getItem('tuner.started'); sessionStorage.setItem('tuner.started', '1'); } catch { /* no session storage */ }
+  appFirstLoad = fresh;
+  const dflt = read('tuner.profileDefault');
+  let known = [];
+  try { known = (JSON.parse(localStorage.getItem('tuner.profiles')) || []).map((p) => p && p.id); } catch { /* none */ }
+  if (fresh && dflt && (dflt === 'main' || known.includes(dflt))) { try { localStorage.setItem('tuner.profile', JSON.stringify(dflt)); } catch { /* blocked */ } return dflt; }
+  return read('tuner.profile') || 'main';
+})();
+// a new start of the app, not a reload: profiles.js then asks who is watching (when there are several, and no "Start as")
+const appFreshStart = (() => { try { return sessionStorage.getItem('tuner.asked') !== '1'; } catch { return false; } })();
+const lsKey = (k) => (profileId !== 'main' && PROFILE_KEYS.has(k) ? `${k}@${profileId}` : k);
 const LS = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full or blocked */ } },
+  get(k, d) { try { const v = localStorage.getItem(lsKey(k)); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(lsKey(k), JSON.stringify(v)); } catch { /* storage full or blocked */ } },
 };
 
 /* IndexedDB – used for playlists loaded from a local file (too big for localStorage) */
@@ -167,8 +191,41 @@ async function loadXtream(p) {
     epgId: s.epg_channel_id || '',
     url: `${base}/live/${enc(p.username)}/${enc(p.password)}/${s.stream_id}.${fmt}`,
     xtream: true,
+    archive: Number(s.tv_archive) === 1 ? Math.max(1, Number(s.tv_archive_duration) || 1) : 0,   // catch-up: days kept
   }));
   return { channels, epgUrl: p.epgUrl || `${base}/xmltv.php?username=${enc(p.username)}&password=${enc(p.password)}` };
+}
+
+/* Catch-up: a channel with an archive (tv_archive) keeps what it showed for some days. A programme that has started
+   plays from its start through the provider's timeshift address, whose start time is in the provider's own time zone
+   (server_info.timezone, asked once per playlist). */
+const xtZones = {};
+function xtTimezone(p) {
+  return (xtZones[p.id] ||= apiJson(xt.api(p, ''), p).then((j) => (j && j.server_info && j.server_info.timezone) || 'UTC').catch(() => { delete xtZones[p.id]; return 'UTC'; }));
+}
+const canCatchup = (ch, prog, now = Date.now()) => !!(ch && ch.archive && ch.xtream && prog && prog[0] < now && prog[0] > now - ch.archive * 86400e3);
+function tzStamp(ms, tz) {
+  let parts;
+  try { parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(ms); }
+  catch { parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(ms); }
+  const g = (t) => parts.find((x) => x.type === t).value;
+  return `${g('year')}-${g('month')}-${g('day')}:${g('hour')}-${g('minute')}`;
+}
+// The programme as something to play: the channel, from the programme's start, as long as the programme lasts
+// `from`: seconds into the programme to start at (seeking). The archive is asked for by the minute, so it starts at
+// the whole minute before; `skip` is the rest, skipped once it plays.
+async function catchupItem(ch, prog, from = 0) {
+  const p = playlistById(ch.pid);
+  const tz = await xtTimezone(p);
+  const len = (prog[1] - prog[0]) / 1000;
+  const whole = Math.max(0, Math.min(Math.floor(from / 60) * 60, Math.floor((len - 60) / 60) * 60));
+  const at = prog[0] + whole * 1000;
+  const mins = Math.max(1, Math.ceil((prog[1] - at) / 60e3));
+  return {
+    ...ch, uid: `${ch.uid}@${prog[0]}`,
+    url: `${normServer(p.server)}/timeshift/${enc(p.username)}/${enc(p.password)}/${mins}/${tzStamp(at, tz)}/${ch.id}.ts`,
+    catchup: { title: prog[2] || 'Untitled', start: prog[0], end: prog[1], chUid: ch.uid, from: whole, skip: Math.max(0, from - whole) },
+  };
 }
 
 async function loadShortEpg(ch) {
@@ -272,6 +329,7 @@ async function loadDetail(it) {
     } else {
       const j = await apiJson(xt.api(p, 'get_series_info', `&series_id=${it.id}`), p);
       state.detail[it.uid] = { info: j.info || {}, seasons: buildSeasons(it, p, j) };
+      if (typeof neDetailLoaded === 'function') neDetailLoaded(it, state.detail[it.uid].seasons);   // newepisodes.js
     }
   } catch (e) {
     if (!had) state.detail[it.uid] = { info: {}, error: e.message };
@@ -405,7 +463,10 @@ async function loadItems(p, mode, force) {
     const base = await loadPlaylist(p, force);
     res = { channels: mode === 'movie' ? base.movies : base.series };
   }
-  return (state.cache[key] = res).channels;
+  state.cache[key] = res;
+  // new episodes of the series followed (newepisodes.js), a little later: the page that asked comes first
+  if (mode === 'series' && typeof newEpScan === 'function') setTimeout(() => newEpScan(p), 3000);
+  return res.channels;
 }
 
 
@@ -491,7 +552,7 @@ const isHiddenItem = (it) => it.kind !== 'episode' && !!it.pid && catsHidden(it.
 const shownOnly = (list) => (Object.keys(hiddenCats).length ? list.filter((it) => !isHiddenItem(it)) : list);
 const logoHtml = (ch) =>
   ch.logo && /^https?:\/\//i.test(ch.logo)
-    ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(ch.logo)}" data-i="${esc(initials(ch.name))}" alt="">`
+    ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(ch.logo)}" data-i="${esc(initials(ch.name))}" alt="">`
     : `<span>${esc(initials(ch.name))}</span>`;
 function logoFailed(e) {
   if (e.target.tagName !== 'IMG' || !e.target.dataset.i) return;

@@ -6,6 +6,8 @@
 @font-face { font-family: 'DM Sans'; font-style: normal; font-weight: 400 800; font-display: swap; src: url(fonts/dm-sans-latin.woff2) format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 :root {
+  --safe-top: env(safe-area-inset-top, 0px); --safe-right: env(safe-area-inset-right, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); --safe-left: env(safe-area-inset-left, 0px);
+  --tabbar: 54px;
   --bg: #131826; --nav: #0a0d14; --side: #0e121e; --panel: #171d2d; --panel-2: #1d2539; --panel-3: #283049; --line: #222a40;
   --tile: #2a2b30; --head: #182036;
   --text: #e7eaf3; --muted: #8791a8; --accent: #6ea1ff; --accent-ink: #06142b; --red: #ff5a63; --green: #4fd1a1;
@@ -69,7 +71,8 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
 .btn.ghost { background: var(--panel-3); color: var(--text); }
 .btn.ghost:hover { filter: brightness(1.12); }
 .btn.small { padding: 6px 12px; font-size: 13px; border-radius: 8px; }
-.btn.white { background: #fff; color: #111; }
+.btn.white { background: #fff; color: #111; text-shadow: none; }
+.btn.white:hover { filter: none; background: #dfe3ea; }   /* brightness can't lighten white: a shade darker instead */
 .btn.white small { display: block; font-weight: 500; font-size: 11px; opacity: .7; line-height: 1.1; }
 .btn.on { color: var(--accent); }
 .icon-btn { appearance: none; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 8px; border-radius: 9px; display: inline-grid; place-items: center; line-height: 1; }
@@ -188,6 +191,11 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .badge { position: absolute; right: 6px; top: 6px; background: rgba(8, 10, 16, .78); color: #fff; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px; display: inline-flex; align-items: center; gap: 3px; }
 .badge .ic { width: 10px; height: 10px; fill: #56d38a; stroke: none; }
 .badge.kind { right: auto; left: 6px; background: var(--accent); color: var(--accent-ink); text-transform: uppercase; letter-spacing: .4px; font-size: 9.5px; }
+/* Continue watching's "New episodes" beside a rating: "New ep" on a narrow card (no container queries: always) */
+.poster-card .c-img { container-type: inline-size; }
+.badge .ne-short { display: none; }
+@container (max-width: 159px) { .badge .ne-long { display: none; } .badge .ne-short { display: inline; } }
+@supports not (container-type: inline-size) { .badge .ne-long { display: none; } .badge .ne-short { display: inline; } }
 .card .fav { position: absolute; right: 5px; bottom: 5px; opacity: 0; padding: 4px; display: grid; place-items: center; }   /* same size as Multi view and × */
 .card:hover .fav, .card .fav.on { opacity: 1; }
 .fav { appearance: none; border: 0; background: rgba(0, 0, 0, .55); color: #fff; font-size: 15px; line-height: 1; cursor: pointer; padding: 5px 7px; border-radius: 8px; }
@@ -209,10 +217,21 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .rail-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .rail-head h3 { font-size: 15.5px; font-weight: 600; }
 .rail-head .link { margin-left: auto; font-size: 12px; color: var(--muted); }
-.rail-row { display: flex; gap: 14px; overflow-x: auto; padding: 4px 4px 14px; margin: 0 -4px; scroll-snap-type: x proximity; }
+.rail-row { display: flex; gap: 14px; overflow-x: auto; padding: 10px 8px 14px; margin: -6px -8px 0; scroll-padding-inline: 8px; scroll-snap-type: x proximity; }   /* room round the cards for the focus ring (4 px out) and a TV card's lift: a row that scrolls cuts off whatever is outside it */
 .rail-row .card { flex: none; width: 134px; scroll-snap-align: start; }
 .rail-row .live-card { width: 168px; }
 .rail-row .chan-card { width: 238px; }
+/* the dashboard's rows: "Show all" as their last card (their scrollbar stays on a computer; a TV has none) */
+.more-card { appearance: none; font: inherit; color: var(--text); border: 1px dashed var(--line); background: var(--panel); border-radius: 10px; cursor: pointer; padding: 0; display: grid; place-items: center; }
+.more-card.poster-card { aspect-ratio: 2 / 3; align-self: start; }
+.more-card.chan-card { display: grid; place-items: center; grid-template-columns: none; align-self: stretch; }
+.more-card .mc-in { display: grid; justify-items: center; gap: 4px; }
+.more-card .mc-in .ic { width: 26px; height: 26px; color: var(--muted); transition: color .12s; }
+.more-card.chan-card .mc-in { grid-auto-flow: column; align-items: center; gap: 8px; }
+.more-card .mc-in b { font-size: 13px; font-weight: 650; transition: color .12s; }
+.more-card:hover { border-color: var(--accent); background: var(--panel-2); }
+/* neutral until pointed at (or, on a TV, focused): then the arrow and "Show all" in the accent colour */
+.more-card:hover .mc-in .ic, .more-card:hover .mc-in b, html.tv .more-card:focus .mc-in .ic, html.tv .more-card:focus .mc-in b { color: var(--accent); }
 .chan-card { flex: none; width: 238px; display: grid; grid-template-columns: 36px 1fr; gap: 3px 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); cursor: pointer; scroll-snap-align: start; text-align: left; }
 .chan-card:hover { border-color: var(--panel-3); background: var(--panel-2); }
 .chan-card .logo { grid-row: 1 / span 2; width: 36px; height: 36px; }
@@ -221,6 +240,16 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .chan-card .cc-live { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin-top: 2px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .chan-card .cc-live .bar { flex: 1; height: 3px; }
 .chan-card .cc-live .bar i { background: var(--red); }
+/* the dashboard's Live football: a card per match, with a button per channel showing it */
+.fb-mcard { flex: none; width: 280px; display: grid; gap: 5px; align-content: start; padding: 11px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); scroll-snap-align: start; }
+.fb-mc-top { display: flex; align-items: center; gap: 8px; font-size: 11px; min-width: 0; }
+.fb-mc-top .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fb-mc-title { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fb-mcard .bar { height: 3px; }
+.fb-mcard .bar i { background: var(--red); }
+.fb-mcard small { font-size: 11px; }
+.fb-mc-chs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 3px; }
+.fb-mc-chs .fb-ch { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 800; letter-spacing: .5px; color: var(--red); text-transform: uppercase; }
 .live-badge i { width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
 /* dashboard: the hero picture fills the whole width and most of the height, the rails run out to the edges */
@@ -236,33 +265,54 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .dash .rail-row .card { width: clamp(134px, 8.6vw, 196px); }   /* posters grow a little on big screens */
 .dash .rail-row .chan-card { width: clamp(238px, 15vw, 310px); }
 .hero { position: relative; height: clamp(380px, 64vh, 780px); padding: 0 var(--dash-pad); display: flex; align-items: flex-end; overflow: hidden; }
+/* Settings › Appearance › Dashboard picture: Large leaves the first row just peeking up, Full screen fills what is in
+   view (--dash-h, ui.js heroFit). No max() here: the Samsung build turns max() into its fixed value */
+:root[data-hero=large] .hero { height: calc(var(--dash-h, 100vh) - 84px); }
+:root[data-hero=full] .hero { height: var(--dash-h, 100vh); }
+:root[data-hero=full] .dash > .hero + .rail, :root[data-hero=full] .dash > .hero + #dashFb > .rail:first-child,
+:root[data-hero=full] .dash > .hero + #dashFb:empty + .rail { margin-top: 0; }
 .hero-wait { align-items: center; justify-content: center; }
 .hero-wait .spinner { position: relative; z-index: 2; margin: 0 0 40px; }
-.hero-img { position: absolute; inset: 0; background-size: cover; background-position: center 25%; }
-.hero-img.poster { inset: -40px; filter: blur(30px) saturate(1.15); opacity: .6; }   /* no wide picture: the poster, blurred, as a backdrop */
+/* the picture stops 2px short of the bottom (that strip is the page's colour, as the shade there is): a TV that
+   scales the page rounded the picture and its shade to different screen pixels, and a row of picture showed under it */
+.hero { background: var(--bg); }
+.hero-img { position: absolute; inset: 0 0 2px; background-size: cover; background-position: center 25%; }
+.hero-img.poster { inset: -40px -40px 2px; filter: blur(30px) saturate(1.15); opacity: .6; }   /* no wide picture: the poster, blurred, as a backdrop */
 .hero-poster { position: absolute; z-index: 1; right: var(--dash-pad); top: 12%; height: 58%; aspect-ratio: 2 / 3; border-radius: 12px; background-size: cover; background-position: center; box-shadow: 0 18px 50px rgba(0, 0, 0, .45); }
 .hero::after { content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(90deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 72%, transparent) 28%, transparent 60%),
-    linear-gradient(0deg, var(--bg) 3%, color-mix(in srgb, var(--bg) 45%, transparent) 30%, transparent 58%); }
-/* light theme: a half-light veil over a dark picture turned it a muddy grey. The text side is cleanly light, the
-   change to the picture is short, and the picture a touch brighter, so it stays a picture, not a grey wash */
+  /* the picture shows to the left edge: only the corner the title and plot sit in is darkened, and a short fade at the
+     bottom runs into the rows below */
+  background: radial-gradient(ellipse 70% 85% at 0% 100%, color-mix(in srgb, var(--bg) 82%, transparent) 0%, color-mix(in srgb, var(--bg) 50%, transparent) 45%, transparent 78%),
+    linear-gradient(0deg, var(--bg) 2%, color-mix(in srgb, var(--bg) 40%, transparent) 20%, transparent 40%); }
+/* light theme: the text stays white, as on most pictures only white reads well. The text's corner is darkened as in
+   the dark theme, and only a short fade at the very bottom runs into the light page */
 :root[data-theme=light] .hero::after {
-  background: linear-gradient(90deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 92%, transparent) 30%, color-mix(in srgb, var(--bg) 35%, transparent) 48%, transparent 62%),
-    linear-gradient(0deg, var(--bg) 4%, color-mix(in srgb, var(--bg) 70%, transparent) 18%, transparent 40%); }
+  background: linear-gradient(0deg, var(--bg) 0%, var(--bg) 5%, color-mix(in srgb, var(--bg) 72%, transparent) 11%, color-mix(in srgb, var(--bg) 38%, transparent) 19%, color-mix(in srgb, var(--bg) 12%, transparent) 26%, transparent 32%),
+    radial-gradient(ellipse 65% 70% at 0% 78%, rgba(8, 10, 16, .62) 0%, rgba(8, 10, 16, .36) 45%, rgba(8, 10, 16, 0) 80%); }
+/* everything stays where it is in the dark theme: only the colours differ */
+:root[data-theme=light] .hero-in { color: #fff; text-shadow: 0 1px 14px rgba(0, 0, 0, .4); }
+:root[data-theme=light] .hero-eyebrow { color: rgba(255, 255, 255, .8); }
+:root[data-theme=light] .hero-meta { color: rgba(255, 255, 255, .88); }
+:root[data-theme=light] .hero-plot { color: rgba(255, 255, 255, .84); }
+:root[data-theme=light] .hero-dots > *::before { background: rgba(255, 255, 255, .45); box-shadow: 0 0 6px rgba(0, 0, 0, .3); }
+:root[data-theme=light] .hero-dots > .on::before, :root[data-theme=light] .hero-dots > button:hover::before { background: #fff; }
 :root[data-theme=light] .hero-img:not(.poster) { filter: brightness(1.1) saturate(1.12); }
 .hero-in { position: relative; z-index: 2; width: 100%; padding: 0 0 76px; }
-.dash > .hero + .rail, .dash > .hero + #dashFb > .rail:first-child, .dash > .hero + #dashFb:empty + .rail { position: relative; z-index: 2; margin-top: -44px; }   /* the first rail overlaps the picture, so content shows without scrolling */
+.dash > .hero + .rail, .dash > .hero + #dashFb > .rail:first-child, .dash > .hero + #dashFb:empty + .rail { position: relative; z-index: 2; margin-top: -20px; }   /* the first rail overlaps the picture a little, so content shows without scrolling */
 .hero-eyebrow { font-size: 10.5px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: color-mix(in srgb, var(--text) 80%, transparent); margin-bottom: 10px; }
 .hero h1 { font-size: clamp(34px, 3.3vw, 58px); line-height: 1.06; font-weight: 700; letter-spacing: -.5px; max-width: min(820px, 58%); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .hero-meta { display: flex; flex-wrap: wrap; margin-top: 12px; font-size: 13px; font-weight: 600; color: color-mix(in srgb, var(--text) 86%, transparent); }
 .hero-meta span + span::before { content: "·"; margin: 0 8px; opacity: .6; }
 .hero-plot { margin-top: 12px; max-width: min(640px, 50%); font-size: 14px; line-height: 1.55; color: color-mix(in srgb, var(--text) 82%, transparent); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .hero-act { display: flex; align-items: center; margin-top: 18px; gap: 10px; }
-.hero-dots { margin-left: auto; display: flex; align-items: center; gap: 9px; margin-right: 6px; }
-.hero-dots button { appearance: none; border: 0; padding: 0; background: color-mix(in srgb, var(--text) 35%, transparent); width: 5px; height: 5px; border-radius: 5px; cursor: pointer; transition: width .2s; }
-.hero-dots button.on { width: 22px; background: var(--text); }
-.hero-dots .hd-pause { background: none; width: auto; height: auto; color: var(--text); display: inline-grid; margin-right: 4px; }
-.hero-dots .hd-pause .ic { width: 12px; height: 12px; }
+.hero-dots { margin-left: auto; display: flex; align-items: center; gap: 6px; margin-right: 6px; }
+/* a slim mark each (::before), in a taller target to click than it looks */
+.hero-dots > * { appearance: none; border: 0; background: none; padding: 0; height: 24px; display: flex; align-items: center; cursor: pointer; }
+.hero-dots > *::before { content: ""; width: 6px; height: 5px; border-radius: 5px; background: color-mix(in srgb, var(--text) 35%, transparent); transition: width .2s, background .2s; }
+.hero-dots > .on::before { width: 22px; background: var(--text); }
+.hero-dots > button:hover::before { background: color-mix(in srgb, var(--text) 70%, transparent); }
+.hero-dots > button.on:hover::before { background: var(--text); }
+html.tv .hero-dots > * { cursor: default; }
 
 /* ── workspace ────────────────────────────────────── */
 .ws-body { flex: 1; min-height: 0; position: relative; }
@@ -459,7 +509,7 @@ html.tv .cat-pick-all .pill-btn { font-size: 15px; }
 .dt-sec > h3:first-child { margin-top: 6px; }
 .dt-sec h3 { font-size: 14.5px; font-weight: 650; margin: 18px 0 14px; }
 .dt-sec h3 small { color: var(--muted); font-weight: 500; margin-left: 6px; }
-.cast-row { display: flex; gap: 18px; overflow-x: auto; padding-bottom: 12px; }
+.cast-row { display: flex; gap: 18px; overflow-x: auto; padding: 8px 8px 12px; margin: -8px -8px 0; }
 .cast { flex: none; width: 82px; text-align: center; }
 .cast .av { position: relative; overflow: hidden; width: 56px; height: 56px; border-radius: 50%; margin: 0 auto 7px; background: var(--panel-2); border: 1px solid var(--panel-3); display: grid; place-items: center; color: var(--muted); font-weight: 700; font-size: 13px; }
 .cast .av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }   /* over the initials, which show if it fails */
@@ -521,6 +571,9 @@ html.has-mini .view:not(.ws):not(.mv), html.has-mini .grid-scroll, html.has-mini
 .pc-livetime .lp-now span { font-size: 12.5px; opacity: .85; white-space: nowrap; font-variant-numeric: tabular-nums; flex: none; }
 /* live: the shade under the controls reaches up behind the programme line, so it reads on a bright picture */
 .player.is-live:not(.mini) .p-ctl { padding-top: 104px; background: linear-gradient(transparent, rgba(0, 0, 0, .62) 38%, rgba(0, 0, 0, .86)); }
+/* catch-up has the seek bar too: the programme line sits above it */
+.player.is-cu .pc-livetime { bottom: 82px; }
+.player.is-live.is-cu:not(.mini) .p-ctl { padding-top: 128px; }
 .pc-livetime .lp-bar { height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .25); overflow: hidden; }
 .pc-livetime .lp-bar i { display: block; height: 100%; background: var(--accent); }
 .pc-livetime .lp-next { font-size: 12px; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -532,7 +585,7 @@ html.has-mini .view:not(.ws):not(.mv), html.has-mini .grid-scroll, html.has-mini
 #pcVol { flex: none; background: linear-gradient(to right, var(--accent) var(--fill, 100%), rgba(255, 255, 255, .3) var(--fill, 100%)); }
 .pc-skip { margin: 0 6px; }
 .pc-skip .ic { width: 26px; height: 26px; stroke-width: 1.7; }
-.player.is-live .pc-skip { display: none; }   /* live TV can't seek */
+.player.is-live:not(.is-cu) .pc-skip { display: none; }   /* live TV can't seek (a programme from the archive can) */
 .player.mini .pc-skip { margin: 0 2px; }
 .player.mini .pc-skip .ic { width: 20px; height: 20px; }
 /* white at rest; the accent colour under the pointer or the keyboard's focus (#34) */
@@ -550,7 +603,7 @@ html.has-mini .view:not(.ws):not(.mv), html.has-mini .grid-scroll, html.has-mini
 .p-ctl .live-badge.behind:hover i, .p-ctl .live-badge.behind:focus-visible i { background: #fff; }
 .pc-behind { color: #c9cfdc; font: 600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
 .player:not(.is-live) .pc-behind { display: none; }
-.player.is-live #pcSeekRow, .player.is-live .pc-speed { display: none; }
+.player.is-live:not(.is-cu) #pcSeekRow, .player.is-live .pc-speed { display: none; }
 .player:not(.is-live) .live-badge, .player:not(.is-live) .pc-livetime { display: none; }
 .player.mini .pc-vol, .player.mini #pcMute, .player.mini .pc-speed, .player.mini #pPip, .player.mini #pMirror, .player.mini #pSubs, .player.mini #pAudio, .player.mini .pc-livetime, .player.mini #pcSeekRow { display: none; }
 /* Subtitles (Settings › Languages › Subtitles › Appearance, set by subtitles.js). The size goes on the container, not on ::cue:
@@ -590,6 +643,9 @@ html.has-mini .view:not(.ws):not(.mv), html.has-mini .grid-scroll, html.has-mini
 .switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .15s; }
 .switch input:checked + span { background: var(--accent); }
 .switch input:checked + span::after { transform: translateX(18px); }
+/* the box itself can't be seen: the focus ring goes round the switch (a TV's remote, Tab) */
+.switch input:focus-visible + span, html.tv .switch input:focus + span { outline: 2px solid var(--accent); outline-offset: 3px; }
+html.tv .switch input:focus + span { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 30%, transparent); }
 
 /* ── toasts, menus, dialogs ───────────────────────── */
 #toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 200; display: grid; gap: 8px; justify-items: center; pointer-events: none; }
@@ -629,7 +685,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); backdrop-filter: blur(3px); }
 dialog[open] { display: flex; flex-direction: column; }
 .dlg-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .dlg-head h2 { font-size: 17px; }
-form { display: grid; gap: 14px; padding: 18px; overflow-y: auto; }
+form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 18px; overflow-y: auto; }
 label { display: grid; gap: 5px; font-weight: 600; font-size: 13px; }
 label .muted { font-weight: 400; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -956,9 +1012,15 @@ dialog.switch-dlg::backdrop { background: rgba(4, 6, 12, .5); backdrop-filter: b
 .player.in-pip { position: fixed; inset: 0; width: auto; height: auto; border: 0; border-radius: 0; box-shadow: none; }
 .player.in-pip #pFull, .player.in-pip #pMirror, .player.in-pip #pMulti { display: none; }   /* no full screen / mirror picture from there */
 .player.in-pip #pPip { color: var(--accent); }   /* pressing it again brings the player back */
-/* the desktop app's picture-in-picture window has no frame: drag it by the title bar (shown on hover) */
-.player.in-pip .p-top { -webkit-app-region: drag; }
-.player.in-pip .p-top button { -webkit-app-region: no-drag; }
+.player.in-pip .p-mini { display: inline-grid; }   /* Go to this video and Stop at every size of the window, not only while it is small */
+/* catch-up: no Go to this video in the small player (the programme has no page); in picture-in-picture it still
+   brings the app back */
+.player.mini .p-mini.no-open { display: none; }
+.player.in-pip .p-mini.no-open { display: inline-grid; }
+/* the desktop app's picture-in-picture window has no frame: drag it by the title bar (shown on hover). The app moves
+   the window when it is pressed (tauri-shell.js), not a drag region: over one the page gets no mouse moves, so the
+   controls and the pointer went away while the pointer was on the bar (seen on Windows). */
+.player.in-pip .p-top { cursor: default; }
 
 /* ── Settings: the index beside the sections ── */
 .set-page { max-width: 1060px; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; align-items: start; }
@@ -972,6 +1034,8 @@ dialog.switch-dlg::backdrop { background: rgba(4, 6, 12, .5); backdrop-filter: b
 /* narrow window: the menu becomes chips that stay at the top, on as many lines as they need (a single scrolling
    row hid the last ones outside the window) */
 @media (max-width: 900px) {
+  /* the TV guide's channel column is narrower here (workspace.js: G.left), and the programmes are placed after it */
+  .g-corner, .g-chan { width: 124px; }
   .set-page { display: block; max-width: 780px; }
   .set-index { top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; margin-bottom: 8px; background: var(--bg); }
   .set-link { flex: none; border-radius: 99px; padding: 6px 12px; background: var(--panel); white-space: nowrap; }
@@ -1063,9 +1127,15 @@ html.tv [data-multi], html.tv .multi-btn, html.tv [data-dl], html.tv .ep-dl, htm
 html.tv #typeTiles [data-type="file"], html.tv #player, html.tv [data-copy], html.tv [data-sync="copy"], html.tv .card .c-remove { display: none !important; }
 /* the top bar on a TV: the playlist and search only. Adding a playlist is on the Playlists page (and the welcome page),
    the theme in Settings › Appearance, reloading on the Playlists page; the categories always show; the remote has Back */
-html.tv #btnAdd, html.tv #btnTheme, html.tv #wsRefresh, html.tv #wsSideToggle, html.tv #btnBack, html.tv [data-act="cats-collapse"] { display: none !important; }
+html.tv #btnTheme, html.tv #wsRefresh, html.tv #wsSideToggle, html.tv #btnBack, html.tv [data-act="cats-collapse"] { display: none !important; }
 html.tv #topbar { -webkit-app-region: no-drag; }
 html.tv, html.tv body { cursor: default; }
+/* the remote scrolls: no scrollbars (Android TV's WebView drew them as a strip down the side of the dashboard's picture) */
+html.tv ::-webkit-scrollbar { width: 0; height: 0; display: none; }
+/* the dashboard scrolls with the wheel, a swipe or the keys: no scrollbar strip beside its picture on a computer either */
+#v-dashboard { scrollbar-width: none; }
+#v-dashboard::-webkit-scrollbar { width: 0; height: 0; display: none; }
+html.tv * { scrollbar-width: none; }
 /* the focus ring: what the remote is on */
 html.tv :focus { outline: 1px solid var(--accent); outline-offset: 2px; scroll-margin: 28px; }
 html.tv .card:focus { outline: none; }
@@ -1139,6 +1209,10 @@ html.tv .chan-col { width: 300px; }
 .fb-tag.show { color: var(--text); background: color-mix(in srgb, #4c8dff 30%, transparent); }
 .fb-when .fb-onnow { font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .fb-what .fb-ok { display: inline-block; margin-top: 3px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* the guide only names the competition at kick-off (football.js FB_GUESS): the channels are a good guess, not certain */
+.fb-guess { color: var(--muted); font-size: 11.5px; font-weight: 600; margin-right: 2px; }
+.fb-ok.fb-guess { background: none; border: 1px dashed var(--line); color: var(--muted); }
+.chip-btn.maybe { border-style: dashed; }
 .fb-pick { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
 .fb-pick select { width: auto; min-width: 240px; }
 .fb-pick .chip-btn .ic { width: 14px; height: 14px; }
@@ -1195,3 +1269,165 @@ dialog.fb-sched { width: min(860px, calc(100vw - 24px)); height: min(720px, calc
 .tr-genres { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
 .tr-foot { display: grid; justify-items: center; gap: 10px; margin: 18px 0 8px; }
 .tr-foot p { margin: 0; text-align: center; }
+
+/* the guide: a programme in the channel's archive (catch-up) or with a reminder set; the picked programme's buttons */
+.g-prog .g-mark { width: 12px; height: 12px; margin-right: 4px; vertical-align: -1px; opacity: .8; }
+.g-prog.arch { cursor: pointer; }
+.guide-detail .g-acts { grid-column: 2; grid-row: 1 / span 3; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.guide-detail .g-acts .btn { grid-column: auto; grid-row: auto; }
+.guide-detail .g-acts .btn.on { background: transparent; border: 1px solid var(--accent); color: var(--accent); }
+/* the live player's programme: From start (catch-up) */
+.lp-restart { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 2px 8px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, .3); background: rgba(255, 255, 255, .1); color: #fff; font: inherit; font-size: 11px; cursor: pointer; }
+.lp-restart:hover, .lp-restart:focus-visible { background: rgba(255, 255, 255, .22); }
+.lp-restart .ic { width: 12px; height: 12px; }
+/* a reminder's notice: stays until Watch or ✕ */
+.toast.rem-notice { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 10px 12px; padding: 10px 12px 10px 16px; }
+.toast.rem-notice > .ic { width: 20px; height: 20px; color: var(--accent); }
+.toast.rem-notice b { display: block; }
+.toast.rem-notice small { color: var(--muted); }
+/* the schedule: a reminder for a match not started yet */
+.fb-when .fb-bell { justify-self: start; width: 28px; height: 28px; color: var(--muted); }
+.fb-when .fb-bell.on { color: var(--accent); }
+/* the mini player floats at the bottom right: the picked programme's buttons stay to the left of it */
+html.has-mini .guide-detail { padding-right: calc(min(390px, 100vw - 24px) + 36px); }
+
+/* profiles: the top bar's avatar, and Settings › Profiles */
+.prof-av { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--pc); color: #fff; font-size: 12px; font-weight: 750; flex: none; }
+.prof-av.lg { width: 34px; height: 34px; font-size: 15px; }
+.prof-btn { width: 34px; }
+/* player.js: a repackaged film that keeps buffering reports what is going on */
+.remux-diag { position: absolute; z-index: 30; top: calc(var(--safe-top) + 8px); left: calc(8px + var(--safe-left)); right: calc(8px + var(--safe-right)); max-height: 60%; overflow: auto; margin: 0;
+  padding: 8px 10px; border-radius: 8px; background: rgba(0, 0, 0, .8); color: #e8e8e8; font: 10.5px/1.35 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
+.remux-diag[hidden] { display: none; }
+#btnSearch { display: none; }   /* phones only: elsewhere the search box is in the top bar */
+.prof-row { display: flex; align-items: center; gap: 12px; }
+.prof-row input[type=text] { flex: 1; min-width: 0; max-width: 320px; }
+.set-note { margin: 10px 4px 0; font-size: 12.5px; }
+/* at start: who is watching? */
+dialog.prof-pick { border: 0; border-radius: 18px; background: var(--panel); color: var(--text); padding: 32px 36px 24px; text-align: center; max-width: min(760px, 94vw); box-shadow: var(--shadow); }
+dialog.prof-pick::backdrop { background: rgba(4, 6, 12, .78); backdrop-filter: blur(6px); }
+.prof-pick h2 { font-size: 24px; margin-bottom: 22px; }
+.prof-pick-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; margin-bottom: 18px; }
+.prof-pick-btn { appearance: none; background: none; border: 2px solid transparent; border-radius: 16px; padding: 12px 14px; color: var(--text); font: inherit; font-weight: 650; cursor: pointer; display: grid; justify-items: center; gap: 10px; min-width: 110px; }
+.prof-pick-btn:hover, .prof-pick-btn:focus-visible { border-color: var(--accent); background: var(--panel-2); outline: none; }
+.prof-av.xl { width: 76px; height: 76px; font-size: 32px; }
+.prof-pick p { font-size: 12.5px; }
+.fb-mc-chs .fb-more { color: var(--muted); }
+.fb-mc-chs .fb-more:hover, .fb-mc-chs .fb-more:focus-visible { color: var(--text); }
+
+/* ───────────────────────────── phones: a tab bar at the bottom (ui.js: More) ───────────────────────────── */
+.nav-more { display: none; }
+.more-sheet[hidden] { display: none; }
+/* The app fills the screen (viewport-fit=cover); what is under the clock, the Dynamic Island or the home indicator is
+   the safe area's to leave free. On a computer all of it is 0. */
+html { background: var(--nav); }
+#topbar { padding-top: var(--safe-top); }
+#app { grid-template-rows: calc(var(--topbar) + var(--safe-top)) minmax(0, 1fr); }
+
+@media (max-width: 700px) {
+  #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: calc(var(--topbar) + var(--safe-top)) minmax(0, 1fr) calc(var(--tabbar) + var(--safe-bottom)); }
+  #topbar { gap: 2px; padding: var(--safe-top) calc(6px + var(--safe-right)) 0 calc(10px + var(--safe-left)); }
+  .brand { margin: 0 6px 0 0; }
+  .pl-switch { flex: 1 1 auto; width: auto; min-width: 0; max-width: 260px; }
+  #btnKeys, #btnTheme, #btnPalette, #wsRefresh { display: none; }
+  #topbar > .grow { flex: 1 1 4px; }   /* search and the profile at the right edge */
+  #btnSearch { display: flex; }
+  html[data-route="search"] #btnSearch { display: none; }
+  /* Search: the box takes the top bar's room (the playlist is chosen on the other pages) */
+  html[data-route="search"] .pl-switch { display: none; }
+  html[data-route="search"] #topSearch { display: flex; flex: 1 1 auto; width: auto; min-width: 0; }
+  .top-search .scope-chip { max-width: 96px; }
+  .top-search input { font-size: 16px; }   /* iOS zooms into a smaller text box */
+  #content { border: 0; border-radius: 0; }
+
+  #nav { grid-row: 3; grid-column: 1; flex-direction: row; align-items: stretch; justify-content: space-around; gap: 0; overflow: visible;
+    padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left); border-top: 1px solid var(--line); }
+  #nav > * { display: none; }
+  #nav > [data-route="dashboard"], #nav > [data-mode="live"], #nav > [data-mode="series"], #nav > [data-mode="movie"], #nav > .nav-more { display: flex; }
+  #nav > [data-route="dashboard"] { order: 1; } #nav > [data-mode="live"] { order: 2; } #nav > [data-mode="series"] { order: 3; } #nav > [data-mode="movie"] { order: 4; } #nav > .nav-more { order: 5; }
+  #nav .nav-item { flex: 1 1 0; width: auto; height: var(--tabbar); flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    border-radius: 0; background: none; box-shadow: none; color: var(--muted); opacity: 1; -webkit-tap-highlight-color: transparent; }
+  #nav .nav-item .ic { width: 22px; height: 22px; }
+  #nav .nav-item.on { color: var(--accent); background: none; box-shadow: none; }
+  #nav .nav-item.on::after { display: none; }
+  #nav .nav-item[disabled] { opacity: .35; }
+  #nav .nav-lbl { display: block; font-size: 10.5px; font-weight: 600; line-height: 1; letter-spacing: .01em; }
+  .nav-tip { display: none !important; }
+
+  .more-sheet { position: fixed; inset: 0; z-index: 300; }
+  .ms-back { position: absolute; inset: 0; background: rgba(0, 0, 0, .45); }
+  .ms-panel { position: absolute; left: 0; right: 0; bottom: calc(var(--tabbar) + var(--safe-bottom)); display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    padding: 14px calc(12px + var(--safe-right)) 14px calc(12px + var(--safe-left)); background: var(--panel); border-top: 1px solid var(--line);
+    border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .4); animation: ms-up .16s ease-out; }
+  @keyframes ms-up { from { transform: translateY(16px); opacity: 0; } }
+  .ms-item { appearance: none; border: 0; background: var(--panel-2); color: var(--text); border-radius: 12px; padding: 14px 6px 12px; display: flex; flex-direction: column;
+    align-items: center; gap: 8px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .ms-item .ic { width: 22px; height: 22px; }
+  .ms-item.on { color: var(--accent); background: var(--sel); }
+  .ms-item[disabled] { opacity: .35; }
+  /* three posters or channel logos across */
+  .grid.posters, .grid.tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; padding: 12px 12px calc(28px + var(--mini-h, 0px)); }
+  .grid.posters .c-title, .grid.tiles .c-title { font-size: 12px; }
+  .grid.posters .c-sub, .grid.tiles .c-sub { font-size: 11px; }
+  /* a channel that plays: the picture on top, 16:9, then the guide's timeline and the channel list */
+  .ws-body > .live > .live-main { order: -1; flex: none; }
+  .ws-body > .live .player-slot { flex: none; aspect-ratio: 16 / 9; min-height: 0; }
+  .ws-body > .live > .chan-col { flex: 1 1 auto; height: auto; min-height: 0; border-top: 1px solid var(--line); }
+  /* Settings: the explanation above its control, not squeezed beside it */
+  .set-row { flex-wrap: wrap; gap: 10px 18px; }
+  .set-row > div:first-child { flex: 1 1 100%; }
+  .set-row select { min-width: 0; width: 100%; }
+  .player .pc-vol { display: none; }   /* a phone's volume is its buttons */
+  /* iOS zooms into a text box whose text is smaller than 16px */
+  input, select, textarea { font-size: 16px; }
+  html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }   /* no double-tap zoom */
+  /* dialogs: the width of the screen, clear of the clock and the home indicator */
+  dialog { width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)); max-height: calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom)); border-radius: 14px; }
+  /* Add playlist: the three kinds on one row, the buttons on as many rows as they need */
+  .type-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .type-tiles button { padding: 10px 4px; }
+  .type-tiles button b { font-size: 12.5px; }
+  .type-tiles button small { display: none; }
+  .form-actions { flex-wrap: wrap; }
+  /* a page scrolls up and down only: what is too wide shortens or wraps instead of letting the page be dragged sideways */
+  .view { overflow-x: hidden; }
+  /* the dashboard's picture: a third of the screen, so the rails show under it */
+  .hero { height: clamp(280px, 44vh, 400px); }
+  .hero-in { padding-bottom: 60px; }
+  .hero h1 { font-size: 28px; }
+  .hero-plot { -webkit-line-clamp: 2; }
+  /* Categories: the whole screen above the tab bar; choosing one closes them (workspace.js) */
+  .ws-body[data-side=on] .cats-col { position: fixed; z-index: 120; left: 0; right: 0; top: calc(var(--topbar) + var(--safe-top)); bottom: calc(var(--tabbar) + var(--safe-bottom)); width: auto; height: auto;
+    padding: 0 var(--safe-right) 0 var(--safe-left); border: 0; border-top: 1px solid var(--line); }
+  .ws-body[data-side=on] .cats-col .cat { min-height: 44px; font-size: 15px; }
+  /* Football: the team picker and its buttons wrap; a match is one column, its channels under it */
+  .fb-pick { flex-wrap: wrap; }
+  .fb-pick select { flex: 1 1 160px; min-width: 0; }
+  .fb-row { grid-template-columns: minmax(0, 1fr); }
+  .fb-sched-row .fb-chs { grid-column: 1; }
+  .page-head { flex-wrap: wrap; }
+  /* the tab bar is under the page: a toast or the mini player stays above it */
+  #toasts { bottom: calc(var(--tabbar) + var(--safe-bottom) + 10px); }
+}
+
+/* Touch screens (no mouse to point with). What a pointer's hover shows (a card's heart and ×, a row's buttons) stays
+   hidden: iOS took the first tap on a card as that hover and opened it only on the second. The card's menu is a long
+   press (ui.js), without the system's own menu or text selection. */
+@media (hover: none) {
+  .card .fav:not(.on), .card .c-remove, .card .multi-btn, .row .multi-btn { display: none; }
+  .card.removable:hover .badge:not(.kind) { opacity: 1; }
+  .card:hover .c-img { transform: none; }
+  .src-row .src-act { opacity: 1; }
+  .ep:not(.playing) .ep-play { opacity: 0; }
+  .card, .row, .ep, .chan-card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  /* a picture is no thing of its own to press: no Save / Share / preview menu of iOS's over the card's */
+  img { -webkit-touch-callout: none; -webkit-user-drag: none; }
+  .card img, .row img, .ep img, .chan-card img { pointer-events: none; }
+}
+/* swipe in from the left edge to go back (ui.js) */
+.swipe-back { position: fixed; z-index: 400; left: -44px; top: 50%; width: 40px; height: 40px; margin-top: -20px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--panel-2); color: var(--muted); box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .12s, background .12s, color .12s; }
+.swipe-back.on { opacity: 1; }
+.swipe-back.go { background: var(--accent); color: var(--accent-ink); }
+.swipe-back:not(.on) { transition: opacity .12s, transform .2s; }
+.swipe-back .ic { width: 20px; height: 20px; }

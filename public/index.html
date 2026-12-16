@@ -26,6 +26,8 @@
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
     <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.9L12 17.8 5.8 21.1 7 14.2 2 9.3l6.9-1z"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-rewind" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
     <symbol id="i-tv" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="m17 2-5 5-5-5"/></symbol>
@@ -106,11 +108,12 @@
       <kbd id="btnPalette" title="Command palette (Ctrl+K)">Ctrl+K</kbd>
     </div>
     <button id="btnKeys" class="tb-btn" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg class="ic"><use href="#i-keyboard"/></svg></button>
-    <button id="btnAdd" class="tb-btn" title="Add playlist" aria-label="Add playlist"><svg class="ic"><use href="#i-plus"/></svg></button>
     <button id="wsSideToggle" class="tb-btn" title="Show / hide categories (Ctrl+B)" aria-label="Toggle categories" hidden><svg class="ic"><use href="#i-panel"/></svg></button>
     <div class="grow"></div>
     <button id="wsRefresh" class="tb-btn" title="Reload playlist and guide" aria-label="Reload" hidden><svg class="ic"><use href="#i-refresh"/></svg></button>
+    <button id="btnSearch" class="tb-btn" title="Search" aria-label="Search"><svg class="ic"><use href="#i-search"/></svg></button>
     <button id="btnTheme" class="tb-btn" title="Switch light / dark theme" aria-label="Switch theme"><svg class="ic"><use href="#i-sun"/></svg></button>
+    <button id="btnProfile" class="tb-btn prof-btn" title="Switch profile" aria-label="Switch profile"></button>
   </header>
 
   <!-- ───────────── icon rail ───────────── -->
@@ -131,6 +134,8 @@
     <button class="nav-item" data-route="multiview" data-count="0" title="Multi view (watch up to 4 channels)"><svg class="ic"><use href="#i-multi"/></svg></button>
     <div class="spacer"></div>
     <button class="nav-item" data-route="settings" title="Settings"><svg class="ic"><use href="#i-gear"/></svg></button>
+    <!-- phones: the tab bar's last tab, the pages that don't fit in it (ui.js, style.css) -->
+    <button class="nav-item nav-more" title="More" aria-haspopup="dialog"><svg class="ic"><use href="#i-more"/></svg></button>
   </nav>
 
   <!-- ───────────── content ───────────── -->
@@ -447,6 +452,10 @@
 <script src="js/ui.js"></script>
 <script src="js/football-core.js"></script>
 <script src="js/football.js"></script>
+<script src="js/reminders.js"></script>
+<script src="js/newepisodes.js"></script>
+<script src="js/posters.js"></script>
+<script src="js/profiles.js"></script>
 <script src="js/toprated.js"></script>
 <script src="js/multiview.js"></script>
 <script src="js/downloads.js"></script>

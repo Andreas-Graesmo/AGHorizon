@@ -119,8 +119,13 @@ const FB_TEAMS = [
 }));
 
 // lower case, no accents, Norwegian letters spelt out, everything but letters and digits a space: "Bodø/Glimt" -> "bodo glimt"
+// Plain ASCII (most channel names and guide titles): the same result without the Unicode steps, several times faster
+// (the guide's tens of thousands of programmes are normalised when the football page's index is built).
+const FB_ASCII = /^[\x20-\x7e]*$/;
 function fbNorm(s) {
-  return String(s || '').toLowerCase()
+  s = String(s || '');
+  if (FB_ASCII.test(s)) return s.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+  return s.toLowerCase()
     .replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/å/g, 'a').replace(/ß/g, 'ss')
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/&/g, ' and ')
@@ -177,6 +182,16 @@ function fbFindTeams(q) {
 // sport: the programmes that look like a match (a pairing, or a competition named): a team is only looked for in
 // those, a small part of a guide (most of it is news, films and shows); a plain text search goes through them all.
 const fbNewIndex = () => ({ chans: [], progs: [], sport: [] });
+// A programme's text, normalised only when it is first read: most of a guide is news, films and shows, which only a
+// plain text search ever reads. (Normalising all of it was most of building the index on a TV.)
+class FbHit {
+  constructor(ch, p, raw, doc = null) { this.ch = ch; this.p = p; this.raw = raw; this.d = doc; }
+  get doc() { return this.d || (this.d = fbDoc(this.raw)); }
+}
+// Can't be about football (plain ASCII with no pairing and no competition named): a cheap test on the text as it is,
+// true for everything FB_CONTEXT or a pairing would find once normalised.
+const FB_MAYBE = new RegExp(`(^|[^a-z0-9])(vs|${FB_CONTEXT.source.trim().slice(1, -1).replace(/ \?/g, '[^a-z0-9]*').replace(/ /g, '[^a-z0-9]+')})($|[^a-z0-9])|\\s(v|vs\\.?|mot|x|-|@)\\s`, 'i');
+const fbNotFootball = (raw) => FB_ASCII.test(raw) && !FB_MAYBE.test(raw);
 function fbIndexAdd(index, ch, guide, now) {
   index.chans.push({ ch, doc: fbDoc(ch.name) });
   const list = guide(ch);
@@ -184,7 +199,9 @@ function fbIndexAdd(index, ch, guide, now) {
   for (const p of list) {
     if (p[1] <= now) continue;
     // the title, and the start of the description (where a match names its teams, if the title doesn't)
-    const h = { ch, p, doc: fbDoc(`${p[2] || ''} ${String(p[3] || '').slice(0, 140)}`) };
+    const raw = `${p[2] || ''} ${String(p[3] || '').slice(0, 140)}`;
+    if (fbNotFootball(raw)) { index.progs.push(new FbHit(ch, p, raw)); continue; }
+    const h = new FbHit(ch, p, raw, fbDoc(raw));
     index.progs.push(h);
     if (fbIsMatchName(h.doc) || FB_CONTEXT.test(h.doc.t)) index.sport.push(h);
   }
@@ -237,6 +254,47 @@ function fbGroup(hits) {
 // -> { main: rows, replays: rows } (rows from fbGroup)
 const FB_SAYS_REPLAY = / (lfc tv|lfctv|mutv|club tv|chelsea tv|barca tv|real madrid tv|bvb tv|inter tv|milan tv|juventus tv|replay|replays|re run|rerun|repeat|repeated|classic|classics|re live|relive|rewind|highlights|extended highlights|full match|match of the day|goals|delayed|archive|reprise|repris|opptak|sammendrag|hoydepunkter|hoydepunktene|hele kampen|snimak|snimka|snimke|snimci|repriza|reprize|sazetak) /;
 const FB_SAYS_LIVE = / (live|direkte|live coverage|kick off|kickoff) /;
+
+// A guide that names only the competition ("Premier League", "Fotboll: Engelska Premier League") and not the teams:
+// at a match's kick-off, an airing like that is probably the match. The words for a competition, from TheSportsDB's
+// name for it ("English Premier League" -> "premier league"):
+const FB_LEAGUE_FROM = /^(english|spanish|italian|german|french|norwegian|swedish|danish|scottish|dutch|portuguese|belgian|turkish|uefa|fifa) /;
+function fbLeaguePhrases(league) {
+  const n = fbNorm(league).replace(FB_LEAGUE_FROM, '').trim();
+  const out = new Set([n]);
+  if (n === 'league championship') out.add('championship');
+  if (n === 'europa conference league') out.add('conference league');
+  if (n === 'la liga') out.add('laliga');
+  if (n === 'premier league') out.add('epl');
+  if (n === 'efl cup' || n === 'league cup') { out.add('efl cup'); out.add('league cup'); out.add('carabao cup'); }
+  return [...out].filter((x) => x.length >= 3).map((x) => ` ${x} `);
+}
+// an airing that names the competition and no match (no pairing), and isn't a replay or a show about it
+// A title without a match in it that is about something else: another competition ("Premier League Review" at the
+// kick-off of an EFL Cup match, with the team in its description), or a programme about football.
+const FB_COMPS = / (premier league|epl|championship|la liga|laliga|serie a|bundesliga|ligue 1|eredivisie|eliteserien|allsvenskan|superliga|champions league|europa league|conference league|fa cup|efl cup|league cup|carabao cup|copa del rey|coppa italia|dfb pokal|world cup|euro 20\d\d|nations league) /;
+const FB_SAYS_SHOW = / (review|preview|reaction|magazine|weekly|news|podcast|countdown|debate|analysis|netbusters) /;
+function fbOtherTitle(title, league) {
+  if (FB_SAYS_SHOW.test(title.t)) return true;
+  const m = title.t.match(FB_COMPS);
+  return !!m && !fbLeaguePhrases(league || '').some((x) => title.t.includes(x));
+}
+const fbLeagueOnly = (doc, phrases) => !fbIsMatchName(doc) && !FB_SAYS_SHOW.test(doc.t) && phrases.some((x) => doc.t.includes(x)) && !FB_SAYS_REPLAY.test(doc.t) && !FB_OTHER_SPORT.test(doc.t);
+// The channels whose guide names only the match's competition at its kick-off: { p, chs } (the first such airing,
+// and every channel with one), or null. hits: the guide's football airings ({ ch, p, doc }: fbIndexAdd's sport list).
+function fbLeagueAirings(hits, fx, now) {
+  if (!fx || !fx.league || !fx.at || fbOver(fx, now)) return null;
+  const phrases = fbLeaguePhrases(fx.league);
+  if (!phrases.length) return null;
+  let p = null;
+  const chs = [];
+  for (const h of hits) {
+    if (h.p[1] <= now || !fbAtKickoff(h.p, fx.at) || chs.includes(h.ch) || !fbLeagueOnly(h.doc, phrases)) continue;
+    chs.push(h.ch);
+    if (!p || h.p[0] < p[0]) p = h.p;
+  }
+  return chs.length ? { p, chs } : null;
+}
 const FB_LIVE_MIN = 100 * 60e3;
 function fbSplitReplays(rows) {
   const info = rows.map((r) => {
@@ -353,9 +411,10 @@ function fbSplitByFixtures(rows, team, kickoffs, now = Date.now()) {
     const replay = FB_SAYS_REPLAY.test(doc.t) || /\((r|rpt|repeat|repris)\)/i.test(doc.raw);
     const title = fbDoc(r.p[2] || '');
     // a title that names a match names this team's ("Chelsea v Arsenal" at the same time, with Man Utd in its description, is not it)
-    const ours = !title.t.includes(' vs ') || fbMatchDoc(team, title);
+    const vs = title.t.includes(' vs ');
+    const ours = !vs || fbMatchDoc(team, title);
     const named = FB_TEAMS.filter((t) => fbMatchDoc(t, title));
-    const fx = !replay && ours ? kickoffs.find((f) => fbAtKickoff(r.p, f.at) && named.every((t) => t.id === team.id || sides.get(f).has(t.id))) : null;
+    const fx = !replay && ours ? kickoffs.find((f) => fbAtKickoff(r.p, f.at) && named.every((t) => t.id === team.id || sides.get(f).has(t.id)) && (vs || named.length || !fbOtherTitle(title, f.league))) : null;
     if (fx) {
       const m = merged.get(fx);
       if (m) { for (const c of r.chs) if (!m.chs.includes(c)) m.chs.push(c); m.texts.push(r.p[3] || ''); }
@@ -384,11 +443,67 @@ function fbEnglishText(texts) {
 }
 
 // The next match and the last result, for under a team's name: { next, last } (either may be null)
+// A team's next match (on now, or within two days) that no airing names, where the guide only says its competition
+// at kick-off: a row for it ({ p, chs, fx, tag, guess }), or null. rows: what the guide named (fbSplitTeam's main).
+// tv: the channels TheSportsDB says show it (fbTvMatch): added to the row the guide has at its kick-off, else a row of
+// their own, with the guide's competition-only channels after them (maybe: those, a guess).
+// also: channels that usually show the same as one of tv (fbTvSiblings), a guess too.
+function fbTeamGuess(fixtures, rows, hits, now, tv = [], also = []) {
+  const { next } = fbNextLast(fixtures, now);
+  if (!next || next.at > now + 48 * 3600e3) return null;
+  const named = rows.find((r) => fbAtKickoff(r.p, next.at));
+  if (named) {
+    for (const ch of tv) if (!named.chs.includes(ch)) named.chs.push(ch);
+    for (const ch of also) if (!named.chs.includes(ch)) { named.chs.push(ch); (named.maybe = named.maybe || new Set()).add(ch.uid); }
+    return null;
+  }
+  const g = fbLeagueAirings(hits, next, now);
+  if (tv.length) {
+    const extra = [...also, ...(g ? g.chs : [])].filter((ch, i, a) => !tv.includes(ch) && a.indexOf(ch) === i);
+    // no airing in the guide: from a quarter of an hour before kick-off until it is over (stoppage time included)
+    return { p: g ? g.p : [next.at - 15 * 60e3, next.at + FB_PLAYED, `${next.home} – ${next.away}`, ''], chs: [...tv, ...extra], fx: next, tag: 'live', maybe: new Set(extra.map((c) => c.uid)) };
+  }
+  return g ? { p: g.p, chs: g.chs, fx: next, tag: 'live', guess: 'likely' } : null;
+}
+// TheSportsDB's TV channels for a match ("TNT Sports 1", "V Sport Premier League") found among a playlist's channels
+// ("UK: TNT Sports 1 FHD", "|NO| V Sport Premier League HD"): the name's words in a row, after a country tag in front
+// and the picture quality are left out. A name of one word (DAZN, Viaplay) only when that is all the channel is called.
+const FB_CH_COUNTRY = /^(uk|gb|en|eng|us|usa|se|swe|no|nor|dk|den|fi|fin|de|ger|nl|es|it|fr|pt|pl|ie|ca|au|ar|mx|br|tr|gr|ro|hu|cz|sk|be|ch|at|nordic|nordics|scandinavia|int) /;
+const FB_CH_QUALITY = / (hd|fhd|uhd|sd|4k|8k|hevc|h265|h264|50fps|60fps|raw|backup|vip|hdr) /g;
+function fbChanKey(name) {
+  let n = ` ${fbNorm(name)} `;
+  for (let i = 0; i < 3; i++) n = n.replace(FB_CH_QUALITY, ' ');
+  return n.trim().replace(FB_CH_COUNTRY, '').trim();
+}
+function fbTvMatch(names, channels) {
+  const keys = [...new Set((names || []).map(fbChanKey).filter(Boolean))];
+  if (!keys.length) return [];
+  const out = [];
+  for (const ch of channels) {
+    const k = fbChanKey(ch.name);
+    if (keys.some((n) => (n.includes(' ') ? ` ${k} `.includes(` ${n} `) : k === n))) out.push(ch);
+  }
+  return out;
+}
+// A match is over two and a quarter hours after kick-off. Not when it has a score: TheSportsDB fills that in while it
+// is played ("1-0" at half-time), and a match on now counted as over (no channels looked up for it).
+const FB_PLAYED = 2.25 * 3600e3;
+const fbOver = (f, now) => now >= f.at + FB_PLAYED;
+const fbPlaying = (f, now) => f.at <= now && !fbOver(f, now);
+// A channel that usually shows what another does: TNT Sports Ultimate (4K) has nearly every match TNT Sports 1 has.
+// Offered as a guess beside the channel TheSportsDB names (its guide often has nothing to tell by).
+const FB_SIBLINGS = [[/^tnt sports 1$/, 'tnt sports ultimate']];
+function fbTvSiblings(names, channels, sure = []) {
+  const want = new Set();
+  for (const n of (names || []).map(fbChanKey)) for (const [re, sib] of FB_SIBLINGS) if (re.test(n)) want.add(sib);
+  if (!want.size) return [];
+  return channels.filter((ch) => !sure.includes(ch) && [...want].some((w) => ` ${fbChanKey(ch.name)} `.includes(` ${w} `)));
+}
 function fbNextLast(fixtures, now) {
   const all = (fixtures || []).filter((f) => f.at > 0);
-  const next = all.filter((f) => f.at + 2 * 3600e3 > now && !f.score).sort((a, b) => a.at - b.at)[0] || null;
-  const last = all.filter((f) => f.score && f.at < now).sort((a, b) => b.at - a.at)[0] || null;
+  const next = all.filter((f) => !fbOver(f, now)).sort((a, b) => a.at - b.at)[0] || null;
+  const last = all.filter((f) => f.score && fbOver(f, now)).sort((a, b) => b.at - a.at)[0] || null;
   return { next, last };
 }
 
-if (typeof module !== 'undefined') module.exports = { FB_TEAMS, FB_LEAGUES, fbNorm, fbDoc, fbMatches, fbMatchDoc, fbFindTeams, fbNewIndex, fbIndexAdd, fbSearchIndex, fbSearch, fbText, fbGroup, fbSplitReplays, fbSplitTeam, fbIsLiveMatch, fbNextLast, fbEnglishText };
+if (typeof module !== 'undefined') module.exports = { FB_TEAMS, FB_LEAGUES, fbNorm, fbDoc, fbMatches, fbMatchDoc, fbFindTeams, fbNewIndex, fbIndexAdd, fbSearchIndex, fbSearch, fbText, fbGroup, fbSplitReplays, fbSplitTeam, fbIsLiveMatch, fbNextLast, fbEnglishText, fbLeaguePhrases, fbLeagueAirings, fbTeamGuess, fbChanKey, fbTvMatch, fbTvSiblings, fbOver, fbPlaying };
