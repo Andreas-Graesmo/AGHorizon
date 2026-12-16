@@ -76,13 +76,13 @@ struct HomeView: View {
         let favs = mine(model.favs.reversed().compactMap { model.favdata[$0] })
         ForEach(model.dashOrder.filter(\.on).map(\.id), id: \.self) { id in
             switch id {
-            case "favorites": snapRail("Live now on your favorites", favs.filter { $0["kind"]?.string == "live" }, sub: nil)
-            case "fav-vod": snapRail("Your favorite series and movies", favs.filter { ["series", "movie"].contains($0["kind"]?.string ?? "") }, sub: nil)
+            case "favorites": snapRail("Live now on your favorites", favs.filter { $0["kind"]?.string == "live" }, sub: nil, all: .favorites)
+            case "fav-vod": snapRail("Your favorite series and movies", favs.filter { ["series", "movie"].contains($0["kind"]?.string ?? "") }, sub: nil, all: .favorites)
             case "football": LiveFootballRow()
             case "continue": continueRail
-            case "recent-live": snapRail("Recently watched live TV", recent("live"), sub: nil, history: true)
-            case "recent-series": snapRail("Recently watched series", recent("series"), sub: nil, history: true)
-            case "recent-movies": snapRail("Recently watched movies", recent("movie"), sub: nil, history: true)
+            case "recent-live": snapRail("Recently watched live TV", recent("live"), sub: nil, history: true, all: .recent)
+            case "recent-series": snapRail("Recently watched series", recent("series"), sub: nil, history: true, all: .recent)
+            case "recent-movies": snapRail("Recently watched movies", recent("movie"), sub: nil, history: true, all: .recent)
             default:
                 if discover.trending.count >= 5 {
                     itemRail("Trending this week", discover.trending.map(\.it))
@@ -200,16 +200,25 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder private func snapRail(_ title: String, _ snaps: [JSON], sub: ((JSON) -> String)?, history: Bool = false) -> some View {
+    /// all: the page with every one of them – a row longer than the dashboard shows ends with a "Show all" card
+    /// for it (ui.js dashRail)
+    @ViewBuilder private func snapRail(_ title: String, _ snaps: [JSON], sub: ((JSON) -> String)?, history: Bool = false, all: MorePage? = nil) -> some View {
         if !snaps.isEmpty {
+            let more = all != nil && snaps.count > Self.railMax
+            let live = (snaps[0]["kind"]?.string ?? "live") == "live"
             Rail(title: title, count: snaps.count) {
-                ForEach(Array(snaps.prefix(20).enumerated()), id: \.offset) { _, s in
+                ForEach(Array(snaps.prefix(more ? Self.railMax - 1 : Self.railMax).enumerated()), id: \.offset) { _, s in
                     SnapCell(snap: s, sub: sub?(s) ?? "", history: history)
                         .frame(width: (s["kind"]?.string ?? "live") == "live" ? 238 : 134)
+                }
+                if more, let all {
+                    ShowAllCard(live: live) { router.go(all) }
+                        .accessibilityLabel("Show all: \(title)")
                 }
             }
         }
     }
+    static let railMax = 20
 }
 
 /// .rail: a heading with a count, and a row of cards that scrolls sideways
@@ -471,6 +480,39 @@ struct SnapCell: View {
             } else {
                 router.open(it, model: model)
             }
+        }
+    }
+}
+
+/// .more-card: the last card of a dashboard row with more in it than it shows – an arrow and "Show all", in plain
+/// colours, the accent colour while pressed; as tall as the row's cards (a poster's picture, or a channel card)
+struct ShowAllCard: View {
+    var live: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) { EmptyView() }
+            .buttonStyle(Style(live: live))
+    }
+
+    private struct Style: ButtonStyle {
+        var live: Bool
+        func makeBody(configuration: Configuration) -> some View {
+            let on = configuration.isPressed
+            let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+            let label = Group {
+                Image(systemName: "chevron.right").font(.system(size: live ? 18 : 22, weight: .semibold))
+                    .foregroundStyle(on ? Theme.accent : Theme.muted)
+                Text("Show all").font(.ag(13, .strong)).foregroundStyle(on ? Theme.accent : Theme.text)
+            }
+            return Group {
+                if live { HStack(spacing: 8) { label } } else { VStack(spacing: 6) { label } }
+            }
+            .frame(width: live ? 150 : 134)
+            .frame(height: live ? 78 : 201)
+            .background(on ? Theme.panel2 : Theme.panel, in: shape)
+            .overlay(shape.strokeBorder(on ? Theme.accent : Theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            .contentShape(shape)
         }
     }
 }
