@@ -196,7 +196,7 @@ function tsdb(req, res, u) {
     ] });
   }
   if (page === 'eventsnext.php' && id === '133612') return json(200, { events: [
-    { strHomeTeam: 'Manchester United', strAwayTeam: 'Liverpool', strLeague: 'English Premier League', strTimestamp: '2026-11-29T16:30:00', intHomeScore: null, intAwayScore: null },
+    { idEvent: '2071001', strHomeTeam: 'Manchester United', strAwayTeam: 'Liverpool', strLeague: 'English Premier League', strTimestamp: '2026-11-29T16:30:00', intHomeScore: null, intAwayScore: null },
     { strHomeTeam: 'Brentford', strAwayTeam: 'Manchester United', strLeague: 'English Premier League', strTimestamp: '2026-12-03T20:00:00+01:00', intHomeScore: '', intAwayScore: '' },
     { strHomeTeam: 'Man Utd', strAwayTeam: 'Everton', strLeague: 'FA Cup', strTimestamp: '', dateEvent: '2026-12-07', strTime: '14:00:00' },
     { strHomeTeam: 'X', strAwayTeam: 'Y', strTimestamp: 'soon' },
@@ -211,6 +211,16 @@ function tsdb(req, res, u) {
     ] });
     if (u.searchParams.get('l') === '500') return json(500, {});
     return json(200, { events: null });
+  }
+  if (page === 'lookuptv.php') {
+    if (id === '2071001') return json(200, { tvevent: [
+      { idEvent: '2071001', strChannel: 'TNT Sports 1', strCountry: 'United Kingdom' },
+      { idEvent: '2071001', strChannel: 'TNT Sports 1', strCountry: 'United Kingdom' },   // twice: once
+      { idEvent: '2071001', strChannel: 'V Sport Premier League', strCountry: 'Norway' },
+      { idEvent: '2071001', strChannel: '', strCountry: 'Sweden' },
+    ] });
+    if (id === '500') return json(500, {});
+    return json(200, { tvevent: null });
   }
   if (page.startsWith('events')) return json(200, { events: null, results: null });
   return json(404, {});
@@ -472,6 +482,25 @@ test('capabilities, and what isn\'t there', async () => {
   for (const [m, p] of [['GET', '/api/nothing'], ['POST', '/api/fetch'], ['GET', '/api/epg'], ['POST', '/api/capabilities']]) {
     const x = await req(p, { method: m, body: m === 'POST' ? '{}' : undefined });
     assert.deepStrictEqual([x.status, x.text], [404, 'Not found'], `${m} ${p}`);
+  }
+});
+
+test('a body no route reads is read before the answer (Windows reset the connection instead of closing it)', async () => {
+  // the headers first, the body 150 ms later: the answer waits for it, so nothing is left unread when the server closes
+  for (const [p, headers] of [['/api/nothing', {}], ['/api/capabilities', {}], ['/api/capabilities', { Host: 'evil.example' }]]) {
+    const r = await new Promise((resolve, reject) => {
+      const sock = net.connect(port, '127.0.0.1');
+      const t0 = Date.now();
+      let first = 0;
+      const chunks = [];
+      sock.write(`POST ${p} HTTP/1.1\r\nHost: ${headers.Host || `127.0.0.1:${port}`}\r\nConnection: close\r\nContent-Length: 7\r\n\r\n`);
+      setTimeout(() => sock.write('{"a":1}'), 150);
+      sock.on('data', (d) => { if (!first) first = Date.now() - t0; chunks.push(d); });
+      sock.on('error', reject);
+      sock.on('end', () => resolve({ first, status: Number(Buffer.concat(chunks).toString('latin1').split(' ')[1]) }));
+    });
+    assert.strictEqual(r.status, headers.Host ? 403 : 404, p);
+    assert.ok(r.first >= 140, `${p}: answered after ${r.first} ms, before the body came`);
   }
 });
 
@@ -766,16 +795,20 @@ test('fixtures: the men\'s football team, its next and last matches, kept', asyn
   assert.deepStrictEqual(j, {
     id: '133612', name: 'Manchester United',
     next: [
-      { home: 'Manchester United', away: 'Liverpool', league: 'English Premier League', at: Date.UTC(2026, 10, 29, 16, 30), score: '' },
-      { home: 'Brentford', away: 'Manchester United', league: 'English Premier League', at: Date.UTC(2026, 11, 3, 19, 0), score: '' },
-      { home: 'Man Utd', away: 'Everton', league: 'FA Cup', at: Date.UTC(2026, 11, 7, 14, 0), score: '' },
-      { home: 'X', away: 'Y', league: '', at: 0, score: '' },
+      { id: '2071001', home: 'Manchester United', away: 'Liverpool', league: 'English Premier League', at: Date.UTC(2026, 10, 29, 16, 30), score: '' },
+      { id: '', home: 'Brentford', away: 'Manchester United', league: 'English Premier League', at: Date.UTC(2026, 11, 3, 19, 0), score: '' },
+      { id: '', home: 'Man Utd', away: 'Everton', league: 'FA Cup', at: Date.UTC(2026, 11, 7, 14, 0), score: '' },
+      { id: '', home: 'X', away: 'Y', league: '', at: 0, score: '' },
     ],
-    last: [{ home: 'Chelsea', away: 'Manchester United', league: 'English Premier League', at: Date.UTC(2026, 10, 22, 17, 30), score: '1-2' }],
+    last: [{ id: '', home: 'Chelsea', away: 'Manchester United', league: 'English Premier League', at: Date.UTC(2026, 10, 22, 17, 30), score: '1-2' }],
   });
   const before = hits.tsdb;
   assert.deepStrictEqual((await req('/api/fixtures?q=man%20utd')).json(), j);   // from the cache: no request
   assert.strictEqual(hits.tsdb, before);
+  // the id given: not looked up by name (TheSportsDB knows no "Nobody"), the matches from the cache
+  assert.deepStrictEqual((await req('/api/fixtures?q=Nobody&id=133612')).json(), { ...j, name: 'Nobody' });
+  assert.strictEqual(hits.tsdb, before);
+  assert.strictEqual((await req('/api/fixtures?q=Nobody&id=13x')).status, 404);   // not an id: looked up by name
   // no alternate name matches: the first men's football team
   assert.deepStrictEqual((await req('/api/fixtures?q=Manchester')).json(), { id: '3', name: 'Wigan', next: [], last: [] });
   for (const [qs, status, error] of [['q=Nobody', 404, 'Team not found'], ['q=Broken', 502, 'TheSportsDB answered HTTP 500'],
@@ -789,8 +822,8 @@ test('schedule: a league\'s matches on a day, kept', async () => {
   let r = await req('/api/schedule?league=4328&d=2026-12-05');
   assert.strictEqual(r.status, 200, r.text);
   assert.deepStrictEqual(r.json(), { events: [
-    { home: 'Arsenal', away: 'Chelsea', league: 'English Premier League', at: Date.UTC(2026, 11, 5, 12, 30), score: '' },
-    { home: 'Everton', away: 'Liverpool', league: 'English Premier League', at: Date.UTC(2026, 11, 5, 17, 30), score: '0-1' },
+    { id: '', home: 'Arsenal', away: 'Chelsea', league: 'English Premier League', at: Date.UTC(2026, 11, 5, 12, 30), score: '' },
+    { id: '', home: 'Everton', away: 'Liverpool', league: 'English Premier League', at: Date.UTC(2026, 11, 5, 17, 30), score: '0-1' },
   ] });
   const before = hits.tsdb;
   await req('/api/schedule?league=4328&d=2026-12-05');
@@ -798,6 +831,20 @@ test('schedule: a league\'s matches on a day, kept', async () => {
   assert.deepStrictEqual((await req('/api/schedule?league=4335&d=2026-12-05')).json(), { events: [] });
   for (const [qs, status, error] of [['league=500&d=2026-12-05', 502, 'TheSportsDB answered HTTP 500'], ['league=x&d=2026-12-05', 400, 'Invalid league'], ['league=4328&d=5.12.2026', 400, 'Invalid day'], ['d=2026-12-05', 400, 'Invalid league']]) {
     r = await req(`/api/schedule?${qs}`);
+    assert.deepStrictEqual([r.status, r.json()], [status, { error }], qs);
+  }
+});
+
+test('tv: a match\'s TV channels, kept', async () => {
+  let r = await req('/api/tv?id=2071001');
+  assert.strictEqual(r.status, 200, r.text);
+  assert.deepStrictEqual(r.json(), { channels: [{ name: 'TNT Sports 1', country: 'United Kingdom' }, { name: 'V Sport Premier League', country: 'Norway' }] });
+  const before = hits.tsdb;
+  await req('/api/tv?id=2071001');
+  assert.strictEqual(hits.tsdb, before, 'from the cache');
+  assert.deepStrictEqual((await req('/api/tv?id=7')).json(), { channels: [] });
+  for (const [qs, status, error] of [['id=500', 502, 'TheSportsDB answered HTTP 500'], ['id=x', 400, 'Invalid match'], ['', 400, 'Invalid match'], ['id=1234567890123', 400, 'Invalid match']]) {
+    r = await req(`/api/tv?${qs}`);
     assert.deepStrictEqual([r.status, r.json()], [status, { error }], qs);
   }
 });

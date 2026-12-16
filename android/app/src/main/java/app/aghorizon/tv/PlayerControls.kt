@@ -229,7 +229,11 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
                     if (down && e.repeatCount == 0) togglePlay()
                     return true
                 }
-                KeyEvent.KEYCODE_DPAD_UP -> return true
+                // up: to Next episode above the bar when it shows (the credits), else nowhere
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (down && btnNextEp.visibility == View.VISIBLE) btnNextEp.requestFocus()
+                    return true
+                }
             }
         }
         return false
@@ -268,7 +272,7 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
             timeRight.text = if (dur > 0) hms(dur) else "–:––"
             // the credits: the last 5 minutes, or the last tenth of a short episode (as on a computer)
             val near = nextEpisode != null && dur > 60_000 && dur - pos <= minOf(300_000L, dur / 10)
-            if (near) btnNextEp.text = "▶  Next episode  ·  $nextEpisode"
+            if (near && btnNextEp.text.isEmpty()) btnNextEp.text = "Next episode"
             val want = if (near) View.VISIBLE else View.GONE
             if (btnNextEp.visibility != want) {
                 if (!near && btnNextEp.hasFocus()) btnPlay.requestFocus()
@@ -494,7 +498,16 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
             addState(intArrayOf(android.R.attr.state_focused), pill(accent))
             addState(intArrayOf(), pill(Color.WHITE))
         }
-        btnNextEp.setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Color.WHITE, Color.rgb(0x10, 0x13, 0x1a))))
+        val nextInk = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Color.WHITE, Color.rgb(0x10, 0x13, 0x1a)))
+        btnNextEp.setTextColor(nextInk)
+        // a play icon before the words, the same colour as them
+        val icon = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 18f, btnNextEp.resources.displayMetrics).toInt()
+        btnNextEp.resources.getDrawable(R.drawable.ic_p_play, null)?.mutate()?.let { d ->
+            d.setBounds(0, 0, icon, icon)
+            d.setTintList(nextInk)
+            btnNextEp.setCompoundDrawablesRelative(d, null, null, null)
+            btnNextEp.compoundDrawablePadding = (icon / 2.25f).toInt()
+        }
         // play / pause: white at rest, the accent colour with the focus (#34), as the desktop player; no ring round it
         if (android.os.Build.VERSION.SDK_INT >= 26) btnPlay.defaultFocusHighlightEnabled = false
         btnPlay.background = StateListDrawable().apply {

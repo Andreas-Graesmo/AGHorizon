@@ -300,7 +300,7 @@ function dlStatusHtml(d) {
 
 function dlThumb(d) {
   const src = d.hasPoster ? `/api/local/${d.id}/poster` : d.poster;
-  return `<div class="dl-thumb">${src ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="">` : ''}<span>${esc(initials(d.kind === 'episode' ? d.seriesName : d.title))}</span></div>`;
+  return `<div class="dl-thumb">${src ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(src)}" alt="">` : ''}<span>${esc(initials(d.kind === 'episode' ? d.seriesName : d.title))}</span></div>`;
 }
 
 // a download that is still on its way, or failed (finished ones are cards)

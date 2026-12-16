@@ -71,7 +71,10 @@ $('#menu').addEventListener('click', (e) => {
   $('#menu').hidden = true;
   if (it && it.run) it.run();
 });
-const closeMenuOutside = (e) => { if (!$('#menu').hidden && !e.target.closest('#menu')) $('#menu').hidden = true; };
+const closeMenuOutside = (e) => {
+  if (longPress.held || Date.now() < longPress.until) return;   // the finger that long-pressed it open, letting go
+  if (!$('#menu').hidden && !e.target.closest('#menu')) $('#menu').hidden = true;
+};
 document.addEventListener('mousedown', closeMenuOutside, true);
 onPipDoc('mousedown', closeMenuOutside, true);
 
@@ -87,12 +90,29 @@ const PALETTES = {
   light: { soft: ['Soft', '#e6e9ef', '#d3d8e1'], paper: ['Paper', '#ebe6de', '#d8d0c3'], bright: ['Bright', '#ffffff', '#e0e5ef'] },
 };
 const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+// Settings › Appearance › Dashboard picture, Large and Full screen: the height the dashboard has in view (under the
+// top bar, above a phone's tab bar), for style.css to size the picture by (--dash-h)
+// Measured only for those two (Standard needs no height), when the setting, the window or the page changes: not each
+// time the dashboard is drawn (reading the layout made the browser lay the whole page out again there).
+function heroFit() {
+  const el = document.getElementById('v-dashboard');
+  if (!el || document.documentElement.dataset.hero === 'standard' || el.hidden) return;
+  let sc = el;
+  while (sc && sc !== document.body && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+  const box = (sc && sc !== document.body ? sc : el).getBoundingClientRect();
+  const bottom = Math.min(box.bottom, window.innerHeight);
+  const h = Math.round(bottom - Math.max(0, box.top));
+  if (h > 200) { document.documentElement.style.setProperty('--dash-h', h + 'px'); heroFit.done = true; }
+}
+window.addEventListener('resize', heroFit);
 function applyTheme() {
   const pref = LS.get('tuner.theme', 'dark');
   const dark = pref === 'system' ? prefersDark.matches : pref === 'dark';
   const root = document.documentElement;
   root.dataset.theme = dark ? 'dark' : 'light';
   root.dataset.palette = dark ? LS.get('tuner.darkPalette', 'midnight') : LS.get('tuner.lightPalette', 'soft');
+  root.dataset.hero = LS.get('tuner.heroSize', 'standard');   // the dashboard's picture: standard, large or full (heroFit)
+  heroFit();
   const [a, ink] = ACCENTS[LS.get('tuner.accent', 'coral')] || ACCENTS.coral;
   root.style.setProperty('--accent', a);
   root.style.setProperty('--accent-ink', ink);
@@ -112,11 +132,28 @@ $('#btnTheme').addEventListener('click', () => {
 /* ─────────────────────────────── navigation ─────────────────────────────── */
 function updateBack() { $('#btnBack').hidden = !(ui.hist.length || (ui.route === 'ws' && ws.detail)); }
 
+// what scrolls on the page shown now: Back puts it where it was
+function pageScroller() {
+  if (ui.route !== 'ws') return $('#v-' + ui.route);
+  if (ws.detail) return $('#wsDetail');
+  return ws.mode === 'live' ? (ws.lv === 'channels' ? $('#liveGridScroll') : null) : $('#vodScroll');
+}
+// a step back to the page as it is now
+function pushHist() {
+  const sc = pageScroller();
+  ui.hist.push({ route: ui.route, ws: ui.route === 'ws' ? { pid: ws.pid, mode: ws.mode, detail: ws.detail ? ws.detail.uid : null } : null, scroll: sc ? sc.scrollTop : 0 });
+  if (ui.hist.length > 40) ui.hist.shift();
+}
+function restoreScroll(y) {
+  if (!y) return;
+  // the page may still be filling in (rails, a grid drawn in parts): try again until it is long enough
+  let n = 0;
+  const put = () => { const sc = pageScroller(); if (!sc) return; sc.scrollTop = y; if (Math.abs(sc.scrollTop - y) > 2 && ++n < 12) setTimeout(put, 120); };
+  requestAnimationFrame(put);
+}
+
 function go(route, { push = true } = {}) {
-  if (push && ui.route && (ui.route !== route || route === 'ws')) {
-    ui.hist.push({ route: ui.route, ws: ui.route === 'ws' ? { pid: ws.pid, mode: ws.mode, detail: ws.detail ? ws.detail.uid : null } : null });
-    if (ui.hist.length > 40) ui.hist.shift();
-  }
+  if (push && ui.route && (ui.route !== route || route === 'ws')) pushHist();
   if (ui.route === 'multiview' && route !== 'multiview') mvLeave();
   ui.route = route;
   document.documentElement.dataset.route = route;   // for style.css (e.g. notifications away from Multi view's pictures)
@@ -130,14 +167,24 @@ function go(route, { push = true } = {}) {
   dlSyncWatching();   // multi view streams count as watching too
 }
 
+// Back goes to where you were before, the way you came: a title opened from the dashboard (or search, favourites…)
+// goes back there, not to the grid of its playlist; one opened from that grid goes back to the grid.
+const wsHere = (h) => ui.route === 'ws' && !ws.loading && ws.pid === h.pid && ws.mode === h.mode;
+const sameAsNow = (h) => h.route === ui.route && (h.route !== 'ws' || (h.ws && wsHere(h.ws) && (h.ws.detail || null) === (ws.detail ? ws.detail.uid : null)));
 async function goBack() {
-  if (ui.route === 'ws' && ws.detail) { closeDetail(); updateBack(); return; }
-  const h = ui.hist.pop();
-  if (!h) { updateBack(); return; }
+  let h = ui.hist.pop();
+  while (h && sameAsNow(h)) h = ui.hist.pop();   // a page closed some other way (its ×) is not a step back
+  if (!h) { if (ui.route === 'ws' && ws.detail) closeDetail(); updateBack(); return; }
   if (h.route === 'ws' && h.ws && playlistById(h.ws.pid)) {
-    await openWorkspace(h.ws.pid, h.ws.mode, { push: false });
-    if (h.ws.detail) { const it = ws.items.find((i) => i.uid === h.ws.detail); if (it) openDetail(it); }
-  } else go(h.route === 'ws' ? 'dashboard' : h.route, { push: false });
+    if (!wsHere(h.ws)) await openWorkspace(h.ws.pid, h.ws.mode, { push: false });
+    const it = h.ws.detail && (ws.items.find((i) => i.uid === h.ws.detail) || ws.all.find((i) => i.uid === h.ws.detail));
+    if (it) { if (!ws.detail || ws.detail.uid !== it.uid) openDetail(it); }
+    else if (ws.detail) closeDetail();
+  } else {
+    if (ui.route === 'ws' && ws.detail) { ws.detail = null; renderWsChrome(); renderVod(); }   // left behind: the tab opens on its grid
+    go(h.route === 'ws' ? 'dashboard' : h.route, { push: false });
+  }
+  restoreScroll(h.scroll);
   updateBack();
 }
 $('#btnBack').addEventListener('click', goBack);
@@ -160,7 +207,6 @@ $('#nav').addEventListener('click', (e) => {
   }
 });
 $('#btnBrand').addEventListener('click', () => go('dashboard'));
-$('#btnAdd').addEventListener('click', () => openPlaylistDialog());
 $('#btnKeys').addEventListener('click', openHelp);
 
 function curPid() {
@@ -237,6 +283,92 @@ const setMini = (on, h = 0) => {
   nav.addEventListener('click', () => { tip.hidden = true; });
   nav.addEventListener('scroll', () => { tip.hidden = true; });
 })();
+// Phones: the top bar's search button opens the search page with the keyboard up (focused within the tap, which
+// iOS needs to show it)
+$('#btnSearch').addEventListener('click', () => { go('search'); $('#topInput').focus(); });
+// Phones (style.css): the rail is a tab bar at the bottom with Dashboard, Live TV, Series and Movies; More opens a
+// sheet above it with the rail's other pages. Their buttons stay in the rail (hidden there): the sheet's press theirs.
+(() => {
+  const nav = $('#nav'), more = $('#nav .nav-more');
+  if (!more) return;
+  const tabs = new Set(['dashboard', 'live', 'series', 'movie']);
+  const items = () => $$('#nav .nav-item').filter((b) => b !== more && !b.hidden && !tabs.has(b.dataset.route || b.dataset.mode));
+  const sheet = document.createElement('div');
+  sheet.className = 'more-sheet';
+  sheet.hidden = true;
+  sheet.setAttribute('role', 'dialog');
+  sheet.setAttribute('aria-label', 'More');
+  document.body.appendChild(sheet);
+  let shown = [];
+  const close = () => { sheet.hidden = true; more.setAttribute('aria-expanded', 'false'); };
+  const open = () => {
+    shown = items();
+    const label = (b) => (b.querySelector('.nav-lbl') || {}).textContent || b.dataset.tip || '';
+    sheet.innerHTML = `<div class="ms-back"></div><div class="ms-panel">${shown.map((b, i) =>
+      `<button class="ms-item${b.classList.contains('on') ? ' on' : ''}" data-i="${i}"${b.disabled ? ' disabled' : ''}>${b.querySelector('svg').outerHTML}<span>${esc(label(b))}</span></button>`).join('')}</div>`;
+    sheet.hidden = false;
+    more.setAttribute('aria-expanded', 'true');
+  };
+  more.addEventListener('click', () => (sheet.hidden ? open() : close()));
+  nav.addEventListener('click', (e) => { if (!e.target.closest('.nav-more')) close(); });
+  sheet.addEventListener('click', (e) => {
+    const it = e.target.closest('.ms-item');
+    if (!it) { if (e.target.classList.contains('ms-back')) close(); return; }
+    const b = shown[Number(it.dataset.i)];
+    close();
+    if (b && !b.disabled) b.click();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) { close(); e.stopPropagation(); } }, true);
+  // More is the selected tab while one of its pages is open
+  const mark = () => {
+    const on = items().some((b) => b.classList.contains('on'));
+    if (more.classList.contains('on') !== on) more.classList.toggle('on', on);
+  };
+  new MutationObserver((list) => { if (list.some((m) => m.target !== more)) mark(); }).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] });
+})();
+
+// Touch screens: a swipe in from the left edge goes back, as the back button does (or closes the categories that
+// cover a phone's screen). An arrow follows the finger and says when letting go goes back.
+(() => {
+  if (TV) return;
+  const EDGE = 28, GO = 80;
+  const arrow = document.createElement('div');
+  arrow.className = 'swipe-back';
+  arrow.innerHTML = '<svg class="ic"><use href="#i-chev-left"/></svg>';
+  document.body.appendChild(arrow);
+  const catsCover = () => matchMedia('(max-width: 700px)').matches && ui.route === 'ws' && $('#wsBody').dataset.side === 'on';
+  const canGoBack = () => !$('#btnBack').hidden || catsCover();
+  let s = null;
+  document.addEventListener('touchstart', (e) => {
+    s = null;
+    const t = e.touches[0];
+    if (e.touches.length !== 1 || t.clientX > EDGE + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-left')) || 0)) return;
+    if (document.querySelector('dialog[open], .more-sheet:not([hidden])') || !$('#menu').hidden || document.fullscreenElement || !canGoBack()) return;
+    s = { x: t.clientX, y: t.clientY, dx: 0, on: false };
+  }, { passive: true, capture: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!s) return;
+    const t = e.touches[0];
+    s.dx = t.clientX - s.x;
+    if (!s.on) {
+      if (Math.abs(t.clientY - s.y) > 24 && Math.abs(t.clientY - s.y) > s.dx) { s = null; return; }   // scrolling up or down
+      if (s.dx < 12) return;
+      s.on = true;
+    }
+    arrow.style.top = `${t.clientY}px`;
+    arrow.style.transform = `translateX(${Math.min(s.dx, GO + 30) * 0.7}px)`;
+    arrow.classList.add('on');
+    arrow.classList.toggle('go', s.dx >= GO);
+  }, { passive: true, capture: true });
+  const end = () => {
+    if (s && s.on && s.dx >= GO) { if (catsCover() && !ws.detail) toggleWsSide(); else goBack(); }
+    s = null;
+    arrow.classList.remove('on', 'go');
+    arrow.style.transform = '';
+  };
+  document.addEventListener('touchend', end, { capture: true });
+  document.addEventListener('touchcancel', end, { capture: true });
+})();
 
 // Rolling text: whatever is cut off with "…" inside what the mouse points at (or the remote moved to) slides along to
 // show the rest, and back, until it is left. Only text that really doesn't fit; not when the system asks for less motion.
@@ -311,6 +443,7 @@ const layoutObserver = new ResizeObserver(schedLayout);
 ['#views', '#liveSlot', '#liveMain', '#wsLive', '#wsDetail'].forEach((s) => layoutObserver.observe($(s)));  // the player follows its slot when it resizes
 
 function playerTitle(c) {
+  if (c.catchup) return `${c.name} · ${c.catchup.title}`;
   if (c.kind === 'episode') return `${c.seriesName || ''} · S${String(c.season || 1).padStart(2, '0')}E${String(c.num || 0).padStart(2, '0')}`;
   return c.name;
 }
@@ -321,14 +454,16 @@ function updatePlayerChrome() {
   if (!c) { document.title = 'AG Horizon'; return; }
   $('#pMulti').hidden = isVod(c);
   $('#pSubs').hidden = !isVod(c);
+  $('#pExpand').classList.toggle('no-open', !!c.catchup);   // a programme from the archive has no page of its own to go to
   $('#pTitle').textContent = playerTitle(c);
-  const fav = state.favs.has(c.uid) || (c.kind === 'episode' && state.favs.has(c.seriesUid));
+  const fav = state.favs.has(c.catchup ? c.catchup.chUid : c.uid) || (c.kind === 'episode' && state.favs.has(c.seriesUid));
   $('#pFav').classList.toggle('on', fav);
   $('#pFav use').setAttribute('href', fav ? '#i-heart-fill' : '#i-heart');
   document.title = playerTitle(c) + ' – AG Horizon';
 }
 // what the player's heart stands for: an episode's series wherever the app has it, else the episode itself
 function playerFavItem(c) {
+  if (c.catchup) return liveChannelOf(c);   // the channel, not the programme from its archive
   if (c.kind !== 'episode' || !c.seriesUid) return c;
   if (ws.detail && ws.detail.uid === c.seriesUid) return ws.detail;
   const own = state.cache[`${c.pid}:series`], base = state.cache[c.pid];
@@ -349,7 +484,7 @@ $('#pExpand').addEventListener('click', () => {
     closePip();
     window.tunerDesktop.focusWindow();
   }
-  openItem(state.current);
+  if (!state.current.catchup) openItem(state.current);
 });
 $('#pClose').addEventListener('click', stopPlayback);
 
@@ -381,17 +516,20 @@ async function openItem(it) {
     playChannel(real);
     setTimeout(() => scrollLiveTo(real.uid), 60);
   } else if (it.kind === 'episode') {
-    openDetail(real);
+    openDetail(real, { push: inPlace });
     const d = await detailReady(real);
     const ep = allEpisodes((d && d.seasons) || {}).find((e) => e.uid === it.uid);
     if (ep) { state.season[real.uid] = ep.season; playChannel(ep); }
   } else {
-    openDetail(real);
+    openDetail(real, { push: inPlace });   // from this page's own grid: back comes back to it; from elsewhere, back goes there
   }
 }
 
 // one click handler for every poster / tile in the app
 document.addEventListener('click', (e) => {
+  // a channel button on a card (a live match's channels on the dashboard)
+  const chip = e.target.closest('[data-ch-uid]');
+  if (chip && cardIndex.has(chip.dataset.chUid)) { openItem(cardIndex.get(chip.dataset.chUid)); return; }
   const card = e.target.closest('.card[data-uid]');
   if (!card) return;
   const it = cardIndex.get(card.dataset.uid);
@@ -420,6 +558,17 @@ function cardMenuItems(it, host) {
       persistProgress(); renderRoute(ui.route);
     } });
   } else items.push({ label: 'Open', icon: 'i-info', run: () => openItem(it) });
+  // new episodes of a series (an episode's: its series'), followed or not (newepisodes.js)
+  const sUid = kind === 'series' ? it.uid : kind === 'episode' ? it.seriesUid : '';
+  if (sUid && it.pid && !it.dlCard) {
+    const on = neFollowing(sUid);
+    items.push({ label: on ? 'Stop following new episodes' : 'Follow new episodes', icon: 'i-bell', run: () => {
+      neSetFollow(sUid, !on);
+      toast(on ? 'You won’t hear about new episodes of this series.' : 'You’ll hear about new episodes of this series.');
+      if (!on) { const p = playlistById(it.pid); if (p) newEpScan(p); }
+      renderRoute(ui.route);
+    } });
+  }
   const favIt = kind === 'episode' ? playerFavItem(it) : it;   // an episode's heart is its series'
   const fav = state.favs.has(favIt.uid);
   items.push({ label: fav ? 'Remove from favorites' : 'Add to favorites', icon: fav ? 'i-heart-fill' : 'i-heart', run: () => toggleFavItem(favIt) });
@@ -432,7 +581,48 @@ async function playItem(it) {
   await openItem(it);
   if (ws.detail && ws.detail.uid === it.uid) { $('#wsDetail').scrollTop = 0; playChannel(withBestUrl(ws.detail)); }   // the picture in view, as the page's Play
 }
+// On a touch screen the menu is a long press. The finger letting go of it opens nothing and doesn't close the menu,
+// and the browser's own long-press menu (where a phone has one, as a contextmenu event) doesn't show a second one.
+let longPress = { held: false, until: 0 };
+(() => {
+  let timer = 0, start = null;
+  const cancel = () => { clearTimeout(timer); start = null; };
+  document.addEventListener('pointerdown', (e) => {
+    cancel();
+    if (e.pointerType !== 'touch') return;
+    const card = e.target.closest('.card[data-uid]');
+    const it = card && cardIndex.get(card.dataset.uid);
+    if (!it || it.dlCard) return;
+    start = { x: e.clientX, y: e.clientY };
+    timer = setTimeout(() => {
+      start = null;
+      if (!card.isConnected) return;
+      longPress.held = true;
+      showMenu(card, cardMenuItems(it, card), { x: e.clientX, y: e.clientY });
+    }, 480);
+  }, true);
+  document.addEventListener('pointermove', (e) => { if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) cancel(); }, true);
+  document.addEventListener('pointerup', () => { clearTimeout(timer); start = null; }, true);
+  document.addEventListener('pointercancel', cancel, true);
+  document.addEventListener('scroll', cancel, true);
+  // no mousedown (it closes the menu) and no click (it opens the card) from the finger letting go. iOS can also take
+  // the touch over (text selection): then it ends in a cancel, and what it sends after that is ignored as well.
+  const released = () => { longPress = { held: false, until: Date.now() + 600 }; };
+  document.addEventListener('touchend', (e) => {
+    if (!longPress.held || e.touches.length) return;
+    released();
+    if (e.cancelable) e.preventDefault();
+  }, { capture: true, passive: false });
+  document.addEventListener('touchcancel', () => { if (longPress.held) released(); }, true);
+  document.addEventListener('pointercancel', () => { if (longPress.held) released(); }, true);
+  document.addEventListener('click', (e) => {
+    if (Date.now() > longPress.until || e.target.closest('#menu')) return;
+    longPress.until = 0;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
+})();
 document.addEventListener('contextmenu', (e) => {
+  if (longPress.held || Date.now() < longPress.until) { e.preventDefault(); return; }
   const card = e.target.closest('.card[data-uid]');
   const it = card && cardIndex.get(card.dataset.uid);
   if (!it || it.dlCard) return;   // the Downloads page has its own buttons
@@ -452,7 +642,7 @@ function rail(title, items, { route, tagFn, subFn } = {}) {
 }
 
 /* ─────────────────────────────────── dashboard ─────────────────────────────────── */
-const hero = { i: 0, items: [], paused: false, timer: 0, settled: false };   // settled: the first real hero has been shown
+const hero = { i: 0, items: [], at: 0, timer: 0, settled: false };   // at: when the slide last changed   // settled: the first real hero has been shown
 const hasImg = (it) => it.logo && /^https?:\/\//i.test(it.logo);
 function chanCard(it) {
   cardIndex.set(it.uid, it);
@@ -468,10 +658,14 @@ function chanCard(it) {
 const RAIL_MAX = 20;
 // list: everything that belongs in the rail; it shows the first RAIL_MAX, and "See all" only when there are more
 // sec: the section of that page "See all" scrolls to
+// More than RAIL_MAX: the last card in the row is "Show all" (that page), not a link in the heading
 function dashRail(title, list, toHtml, route, sec = '') {
   if (!list.length) return '';
   const more = route && list.length > RAIL_MAX;
-  return `<section class="rail"${sec.startsWith('recent-') ? ' data-history' : ''}><div class="rail-head"><h3>${esc(title)}</h3><span class="pill">${list.length}</span>${more ? `<button class="link" data-act="goto" data-route="${route}"${sec ? ` data-sec="${sec}"` : ''}>See all ›</button>` : ''}</div><div class="rail-row">${list.slice(0, RAIL_MAX).map(toHtml).join('')}</div></section>`;
+  const live = list[0] && kindOf(list[0]) === 'live';
+  const all = more ? `<button class="card more-card${live ? ' chan-card' : ' poster-card'}" data-act="goto" data-route="${route}"${sec ? ` data-sec="${sec}"` : ''} aria-label="Show all: ${esc(title)}">
+    <span class="mc-in"><svg class="ic"><use href="#i-chev-right"/></svg><b>Show all</b></span></button>` : '';
+  return `<section class="rail"${sec.startsWith('recent-') ? ' data-history' : ''}><div class="rail-head"><h3>${esc(title)}</h3><span class="pill">${list.length}</span></div><div class="rail-row">${list.slice(0, more ? RAIL_MAX - 1 : RAIL_MAX).map(toHtml).join('')}${all}</div></section>`;
 }
 // TMDB's trending titles: asked once per session and again when 6 hours old (the server keeps them that long).
 // null until they arrive, or when this build has no TMDB key: the dashboard then shows "Recently added".
@@ -535,11 +729,26 @@ function trendVerify(all) {
     if (ui.route === 'dashboard') renderDashboard();
   });
 }
+// The n newest (by added) of some lists, newest first, in one pass: not by sorting tens of thousands of titles.
+// Among those added at the same time, the lists' order (as a stable sort gave).
+function newestOf(lists, n, ok = null) {
+  const top = [];
+  for (const list of lists) for (const it of list) {
+    if (ok && !ok(it)) continue;
+    const a = it.added || 0;
+    if (top.length === n && a <= (top[n - 1].added || 0)) continue;
+    let i = top.length;
+    while (i > 0 && (top[i - 1].added || 0) < a) i--;
+    top.splice(i, 0, it);
+    if (top.length > n) top.pop();
+  }
+  return top;
+}
 function heroCandidates(trending) {
   const hot = trending.filter((x) => x.t.backdrop).slice(0, 5).map(({ it, t }) => ({ it, tag: 'Trending', t }));
   if (hot.length) return hot;
   const all = allCachedItems();
-  const newest = [...all.movie, ...all.series].filter(hasImg).sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, 5).map((it) => ({ it, tag: 'Recently added' }));
+  const newest = newestOf([all.movie, all.series], 5, hasImg).map((it) => ({ it, tag: 'Recently added' }));
   if (newest.length) return newest;
   const rec = state.recent.filter((r) => playlistById(r.pid) && r.kind !== 'live' && hasImg(r)).slice(0, 5).map((it) => ({ it, tag: 'Recently watched' }));
   if (rec.length) return rec;
@@ -575,13 +784,19 @@ function renderHero() {
       ${meta.length ? `<div class="hero-meta">${meta.map((m) => `<span>${esc(m)}</span>`).join('')}</div>` : ''}
       ${plot ? `<p class="hero-plot">${esc(plot)}</p>` : ''}
       <div class="hero-act"><button class="btn white" data-act="hero-open"><svg class="ic"><use href="#i-info"/></svg>Details</button>
-        <div class="hero-dots"><button class="hd-pause" data-act="hero-pause" aria-label="${hero.paused ? 'Resume' : 'Pause'} slideshow"><svg class="ic fill"><use href="#${hero.paused ? 'i-play' : 'i-pause'}"/></svg></button>${hero.items.map((_, k) => `<button data-act="hero-go" data-k="${k}" class="${k === hero.i % hero.items.length ? 'on' : ''}" aria-label="Show ${k + 1}"></button>`).join('')}</div></div></div>`;
+        ${hero.items.length > 1 ? `<div class="hero-dots">${hero.items.map((_, k) => {
+          const on = k === hero.i % hero.items.length ? ' class="on"' : '';
+          // on a TV only to show where you are: not buttons, so the remote's focus can't land on them
+          return TV ? `<span${on}></span>` : `<button data-act="hero-go" data-k="${k}"${on} aria-label="Show ${k + 1}"></button>`;
+        }).join('')}</div>` : ''}</div></div>`;
 }
 // The dashboard's rows, in the order and with the ones shown that Settings › Dashboard sets: [{ id, on }]. A row this
 // version adds (and the list knows nothing of) goes in at its usual place, on.
 const DASH_ROWS = [
   ['favorites', 'Live now on your favorites', 'Your favorite channels.'],
-  ['football', 'Live football', 'Your teams’ matches while they are on (the Football page). Only shows during a match.'],
+  ['fav-vod', 'Your favorite series and movies', ''],
+  ['continue', 'Continue watching', 'Movies and episodes you started and haven’t finished, the next episode of the series you watch, and series you follow that got new episodes.'],
+  ['football', 'Live football', 'Your teams’ matches while they are on, one card per match with the channels showing it. Only shows during a match.'],
   ['recent-live', 'Recently watched live TV', ''],
   ['recent-series', 'Recently watched series', ''],
   ['recent-movies', 'Recently watched movies', ''],
@@ -599,6 +814,41 @@ function dashRows() {
   return out;
 }
 const dashOn = (id) => dashRows().some((r) => r.id === id && r.on);
+// Auto sort (Settings › Dashboard, on unless switched off): your favorites first (channels, then series and movies),
+// live football, then the Recently watched rows with the kind you watched last first, then Trending. Off: the order
+// set with the arrows.
+const dashAuto = () => LS.get('tuner.dashAuto', true) !== false;
+const DASH_RECENT = { live: 'recent-live', episode: 'recent-series', series: 'recent-series', movie: 'recent-movies' };
+function dashOrder() {
+  const rows = dashRows();
+  if (!dashAuto()) return rows;
+  const first = ['favorites', 'fav-vod', 'football', 'continue'];
+  const last = new Map();   // recent row -> how long ago it was watched (its place in the history, newest first)
+  state.recent.forEach((r, i) => { const id = DASH_RECENT[r.kind]; if (id && !last.has(id) && playlistById(r.pid)) last.set(id, i); });
+  const rank = (r) => {
+    const f = first.indexOf(r.id);
+    if (f >= 0) return f;
+    if (last.has(r.id)) return 10 + last.get(r.id);
+    return r.id === 'trending' ? 1e6 : 1e5 + DASH_ROWS.findIndex(([id]) => id === r.id);
+  };
+  return [...rows].sort((a, b) => rank(a) - rank(b));
+}
+
+// The hero's movies and series come from the playlist used last, loaded when the app starts (boot.js). A playlist
+// added since (or one whose lists didn't load then) gets them here, once per session, with the hero's spinner meanwhile.
+const heroLists = { asked: new Set(), busy: false };
+function heroListsLoad() {
+  if (state.heroWait || heroLists.busy) return heroLists.busy;   // at start, boot.js is loading them
+  const p = playlistById(LS.get('tuner.lastPid', '')) || state.playlists[0];
+  if (!p || heroLists.asked.has(p.id) || (state.cache[`${p.id}:movie`] && state.cache[`${p.id}:series`])) return false;
+  heroLists.asked.add(p.id);
+  heroLists.busy = true;
+  Promise.all(['movie', 'series'].map((m) => loadItems(p, m).catch(() => {}))).then(() => {
+    heroLists.busy = false;
+    if (ui.route === 'dashboard') renderDashboard();
+  });
+  return true;
+}
 
 function renderDashboard() {
   const el = $('#v-dashboard');
@@ -617,20 +867,67 @@ function renderDashboard() {
   // Trending with its length check. Otherwise a fallback, like the film watched last, flashes first. Only the first time.
   // At most 6 s: a provider or TMDB that hangs doesn't keep the spinner.
   if (!hero.deadline) { hero.deadline = Date.now() + 6000; setTimeout(() => { if (!hero.settled && ui.route === 'dashboard') renderDashboard(); }, 6100); }
-  const heroWait = !hero.settled && Date.now() < hero.deadline && (state.heroWait || !trend.done || trendChecking);
-  if (!heroWait) hero.settled = true;
+  const listsBusy = heroListsLoad();
+  const heroWait = (!hero.settled && Date.now() < hero.deadline && (state.heroWait || !trend.done || trendChecking)) || (listsBusy && !hero.items.length);
+  if (!heroWait && !listsBusy) hero.settled = true;
   const mine = (list) => list.filter((r) => playlistById(r.pid));
   const live = (list) => mine(list).filter((r) => r.kind === 'live');
   const favLive = live(Object.values(state.favdata).reverse());
+  // favorite series and movies together, the newest favorite first
+  const favVod = mine(Object.values(state.favdata)).filter((r) => r.kind === 'series' || r.kind === 'movie').sort((a, b) => (b.ts || 0) - (a.ts || 0));
   const recLive = live(state.recent);
   // one card per show: its latest episode (or the series itself, if only its page was opened)
   const shows = new Set();
   const recSeries = mine(state.recent).filter((r) => (r.kind === 'episode' || r.kind === 'series') && !shows.has(r.seriesUid || r.uid) && shows.add(r.seriesUid || r.uid));
   const recMovies = mine(state.recent).filter((r) => r.kind === 'movie');
-  const added = [...allCachedItems().movie].sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, RAIL_MAX);
+  // Continue watching, one card per show, the latest first: a film or an episode started and not finished (with how
+  // much is left); the next episode of a show whose last watched one is finished; and a followed series with new
+  // episodes, tagged so (newepisodes.js).
+  const cont = [];
+  const going = new Set();
+  const done = (pr) => pr && (pr.w || (pr.d && pr.t / pr.d > 0.95));
+  for (const r of mine(state.recent)) {
+    const key = r.kind === 'series' ? r.uid : r.seriesUid || r.uid;
+    if (going.has(key) || (r.kind !== 'movie' && r.kind !== 'episode' && r.kind !== 'series')) continue;
+    const pr = progressOf(r.uid);
+    if ((r.kind === 'movie' || r.kind === 'episode') && pr && !pr.w && pr.d && pr.t >= 30 && !done(pr)) {
+      going.add(key);
+      cont.push({ at: r.ts || 0, it: r, left: Math.max(1, Math.round((pr.d - pr.t) / 60)) });
+      continue;
+    }
+    if (r.kind === 'movie') continue;
+    const fresh = newCount(key);
+    const next = r.kind === 'episode' && done(pr) ? neNext(r) : null;
+    const nextIt = next && { pid: r.pid, uid: `${r.pid}:e${next[0]}`, id: next[0], kind: 'episode', name: next[3] || r.name, logo: '', seriesUid: r.seriesUid,
+      seriesName: r.seriesName, seriesLogo: r.seriesLogo, season: next[1], num: next[2] };
+    if (nextIt && done(progressOf(nextIt.uid))) continue;   // watched further on another way: its own entry decides
+    if (!nextIt && !fresh) continue;
+    going.add(key);
+    const rec = newEps[key];
+    cont.push({ at: Math.max(r.ts || 0, fresh ? rec.at : 0), it: nextIt || rec.s || r, next: !!nextIt, fresh });
+  }
+  // followed series with new episodes not in the history (a favorite not watched here)
+  for (const [uid, rec] of Object.entries(newEps)) {
+    if (going.has(uid) || !newCount(uid) || !playlistById(rec.s.pid)) continue;
+    going.add(uid);
+    cont.push({ at: rec.at, it: rec.s, fresh: newCount(uid) });
+  }
+  cont.sort((a, b) => b.at - a.at);
+  const contCard = (c) => {
+    const r = c.it;
+    const ep = r.kind === 'episode' ? `S${String(r.season || 1).padStart(2, '0')}E${String(r.num || 0).padStart(2, '0')}` : '';
+    const o = { tag: '', fresh: c.fresh || 0 };
+    if (c.left) return cardHtml(r, { ...o, sub: `${ep ? `${ep} · ` : ''}${c.left} min left` });
+    if (c.next) return cardHtml(r, { ...o, sub: `Next: ${ep}` });
+    const f = newEps[r.uid].fresh;
+    return cardHtml(r, { ...o, sub: f.length === 1 ? `New: ${epCode(f[0])}` : `${f.length} new episodes` });
+  };
+  const added = newestOf([allCachedItems().movie], RAIL_MAX);
   const card = (s) => cardHtml(s, { tag: '' });
   const rows = {
     favorites: () => dashRail('Live now on your favorites', favLive, chanCard, 'favorites'),
+    'fav-vod': () => dashRail('Your favorite series and movies', favVod, card, 'favorites'),
+    continue: () => dashRail('Continue watching', cont, contCard),
     // filled in afterwards, when the guide has been searched (football.js): it never holds the dashboard up
     football: () => `<div id="dashFb">${typeof fbDashHtml === 'function' ? fbDashHtml() : ''}</div>`,
     'recent-live': () => dashRail('Recently watched live TV', recLive, chanCard, 'recent', 'recent-live'),
@@ -639,15 +936,27 @@ function renderDashboard() {
     trending: () => (trending.length >= 5 ? dashRail('Trending this week', trending.map((x) => x.it), (s) => cardHtml(s))   // too few found: the newest instead
       : dashRail('Recently added', added, (s) => cardHtml(s))),
   };
-  const body = dashRows().filter((r) => r.on).map((r) => rows[r.id]()).join('');
+  const body = dashOrder().filter((r) => r.on).map((r) => rows[r.id]()).join('');
   el.innerHTML = `<div class="dash">
     ${heroWait ? '<div class="hero hero-wait" aria-label="Loading"><div class="spinner"></div></div>'   // same height, so the rails don't jump when it arrives
     : hero.items.length ? '<div class="hero" id="heroBox"></div>'
     : '<div style="height:26px"></div>'}
     ${body.replace(/<div id="dashFb"><\/div>/, '') ? body : '<div id="dashFb"></div><div class="hint-card">Nothing watched yet – open a playlist from the menu above and pick something. Your favorite channels and what you watch appear here.</div>'}
   </div>`;
+  if (!heroFit.done) requestAnimationFrame(heroFit);   // the first time it shows (then on a change of size)
   renderHero();
-  if (hero.items.length > 1) hero.timer = setInterval(() => { if (ui.route !== 'dashboard') { clearInterval(hero.timer); return; } if (!hero.paused) { hero.i = (hero.i + 1) % hero.items.length; renderHero(); } }, 8000);
+  // the next slide every 8 s: not while the pointer is over the hero (it waits until it leaves), and 8 s after a
+  // slide picked by hand
+  hero.at = Date.now();
+  if (hero.items.length > 1) hero.timer = setInterval(() => {
+    if (ui.route !== 'dashboard') { clearInterval(hero.timer); return; }
+    const box = $('#heroBox');
+    if (box && box.matches(':hover')) { hero.at = Date.now(); return; }
+    if (Date.now() - hero.at < 8000) return;
+    hero.i = (hero.i + 1) % hero.items.length;
+    hero.at = Date.now();
+    renderHero();
+  }, 1000);
 }
 
 /* ─────────────────────────────────── playlists ─────────────────────────────────── */
@@ -909,7 +1218,14 @@ function renderSearch() {
   runSearch();
   indexForSearch();
 }
+// Every playlist's channels, movies and series, without hidden categories. Kept until a list or the hidden categories
+// change: with tens of thousands of channels, putting them together took a good part of drawing the dashboard on a TV.
+// (Not to be changed by those who use it.)
+let allCached = { refs: [], ver: -1, out: null };
 function allCachedItems() {
+  const refs = [];
+  for (const p of state.playlists) refs.push(state.cache[p.id], state.cache[`${p.id}:movie`], state.cache[`${p.id}:series`]);
+  if (allCached.out && allCached.ver === hiddenVer && refs.length === allCached.refs.length && refs.every((r, i) => r === allCached.refs[i])) return allCached.out;
   const out = { live: [], movie: [], series: [] };
   for (const p of state.playlists) {
     const base = state.cache[p.id];
@@ -921,6 +1237,7 @@ function allCachedItems() {
     }
   }
   for (const k of Object.keys(out)) out[k] = shownOnly(out[k]);
+  allCached = { refs, ver: hiddenVer, out };
   return out;
 }
 function runSearch() {
@@ -1254,7 +1571,7 @@ function initUpdates() {
     renderUpdBanner();
     if (ui.route === 'settings') renderSettings();
     if (LS.get('tuner.autoUpdate', true)) {
-      updStartup(info);
+      if (appFirstLoad) updStartup(info); else splashHide();   // another profile: the app checked when it started
       setInterval(() => { if (LS.get('tuner.autoUpdate', true)) updCheckAll(); }, 6 * 3600e3);   // an app left running (a TV) checks again
     } else splashHide();
   }).catch(() => splashHide());
@@ -1370,18 +1687,22 @@ function renderSettings() {
     ${pane('Appearance', 'i-sun', TV ? 'Size, theme, palettes and accent colour.' : 'Theme, palettes and accent colour.', `<section class="set-card">
       ${TV ? `<div class="set-row"><div><b>Size</b><p class="muted">How large everything is on the TV.</p></div>${seg('tvWidth', String(tv.info.width || 1120), [['1280', 'Small'], ['1120', 'Normal'], ['960', 'Large']])}</div>` : ''}
       <div class="set-row"><div><b>Theme</b><p class="muted">Dark, light, or follow your system.</p></div>${seg('theme', theme, [['system', 'System'], ['dark', 'Dark'], ['light', 'Light']])}</div>
+      <div class="set-row"><div><b>Dashboard picture</b><p class="muted">How much of the screen the picture at the top of the dashboard fills. Large leaves the first row just peeking up.</p></div>${seg('heroSize', LS.get('tuner.heroSize', 'standard'), [['standard', 'Standard'], ['large', 'Large'], ['full', 'Full screen']])}</div>
       <div class="set-row"><div><b>Time format</b><p class="muted">How times show: in the guide, on the Football page, in the player.</p></div>${seg('clock', clock24() ? '24' : '12', [['24', '24-hour (15:00)'], ['12', '12-hour (3:00 PM)']])}</div>
       <div class="set-row"><div><b>Dark palette</b><p class="muted">Used when the app is dark. OLED black suits OLED screens and dark rooms.</p></div>${palSeg('dark')}</div>
       <div class="set-row"><div><b>Light palette</b><p class="muted">Used when the app is light. Channel logos get a dark backdrop so white logos stay visible.</p></div>${palSeg('light')}</div>
       <div class="set-row"><div><b>Accent colour</b></div><div class="swatches">${Object.entries(ACCENTS).map(([k, [c]]) => `<button class="swatch${accent === k ? ' on' : ''}" data-set="accent" data-val="${k}" style="--c:${c}" title="${k}" aria-label="${k}"></button>`).join('')}</div></div>
     </section>`)}
-    ${pane('Dashboard', 'i-dashboard', 'What the dashboard shows, and in which order.', `<section class="set-card dash-rows">${dashRows().map((r, i, all) => {
+    ${pane('Dashboard', 'i-dashboard', 'What the dashboard shows, and in which order.', `<section class="set-card">
+      <div class="set-row"><div><b>Auto sort</b><p class="muted">What you watched last moves up: watch a series, and Recently watched series comes first. Your favorites always stay at the top. Switch off to set the order yourself.</p></div><label class="switch"><input type="checkbox" data-dash-auto${dashAuto() ? ' checked' : ''}><span></span></label></div></section>
+      <section class="set-card dash-rows">${dashOrder().map((r, i, all) => {
       const [, name, about] = DASH_ROWS.find(([id]) => id === r.id);
       return `<div class="set-row"><div><b>${esc(name)}</b>${about ? `<p class="muted">${esc(about)}</p>` : ''}</div>
-        <div class="dash-move"><button class="icon-btn sm up" data-dash-move="${r.id}" data-dir="-1" title="Move up" aria-label="Move ${esc(name)} up"${i ? '' : ' disabled'}><svg class="ic"><use href="#i-chev-down"/></svg></button>
-        <button class="icon-btn sm" data-dash-move="${r.id}" data-dir="1" title="Move down" aria-label="Move ${esc(name)} down"${i < all.length - 1 ? '' : ' disabled'}><svg class="ic"><use href="#i-chev-down"/></svg></button></div>
+        ${dashAuto() ? '' : `<div class="dash-move"><button class="icon-btn sm up" data-dash-move="${r.id}" data-dir="-1" title="Move up" aria-label="Move ${esc(name)} up"${i ? '' : ' disabled'}><svg class="ic"><use href="#i-chev-down"/></svg></button>
+        <button class="icon-btn sm" data-dash-move="${r.id}" data-dir="1" title="Move down" aria-label="Move ${esc(name)} down"${i < all.length - 1 ? '' : ' disabled'}><svg class="ic"><use href="#i-chev-down"/></svg></button></div>`}
         <label class="switch"><input type="checkbox" data-dash-on="${r.id}"${r.on ? ' checked' : ''} aria-label="Show ${esc(name)}"><span></span></label></div>`;
     }).join('')}</section>`)}
+    ${pane('Profiles', 'i-user', 'Everyone in the house with their own history, favorites and dashboard.', profilesSettingsCard())}
     ${pane('Football', 'i-football', 'Your teams, your main team, and live football on the dashboard.', fbSettingsHtml())}
     ${TV ? '' : pane('Playback', 'i-play', 'Compatibility mode, the next episode, Multi view and mirroring.', `<section class="set-card">
       ${TV ? '' : `<div class="set-row"><div><b>Compatibility mode</b><p class="muted">${state.ffmpeg ? 'ffmpeg found. Streams the player can’t handle are converted on the fly: DTS / AC-3 / E-AC-3 sound to AAC, and the picture to H.264 when needed.' : 'ffmpeg was not found, so unsupported streams can’t be converted.'}</p></div>
@@ -1400,7 +1721,7 @@ function renderSettings() {
     ${TV ? '' : pane('Downloads', 'i-download', 'Where downloads are saved, and when they run.', dlSettingsCard())}
     ${pane('Sync', 'i-cloud', 'The same history, progress and favorites on all your computers.', syncSettingsCard())}
     ${pane('About & updates', 'i-info', 'Your version, and what is new. Updates are checked for each time the app starts.', updatesCard() + tmdbCredit() + ffmpegCredit())}
-    <p class="muted center">AG Horizon · use only with services you’re entitled to watch.</p></div></div>`;
+</div></div>`;
   showSettingsPane();
 }
 
@@ -1442,13 +1763,21 @@ $('#v-settings').addEventListener('click', (e) => {
   (again && !again.disabled ? again : $(`#v-settings [data-dash-move="${b.dataset.dashMove}"]:not([disabled])`))?.focus();
 });
 $('#v-settings').addEventListener('change', (e) => {
+  if (e.target.matches('[data-dash-auto]')) {
+    // switched off: the arrows start from the order auto sort had
+    if (!e.target.checked) LS.set('tuner.dashRows', dashOrder());
+    LS.set('tuner.dashAuto', e.target.checked);
+    renderSettings();
+    $('#v-settings [data-dash-auto]')?.focus();
+    return;
+  }
   const c = e.target.closest('[data-dash-on]');
   if (!c) return;
   LS.set('tuner.dashRows', dashRows().map((r) => (r.id === c.dataset.dashOn ? { ...r, on: c.checked } : r)));
 });
 // "Settings › Playback" in a message becomes a link that opens that page. For text that is already HTML-safe.
 function setLinks(html) {
-  return html.replace(/Settings › (Appearance|Dashboard|Football|Playback|Languages|Downloads|Sync|About &amp; updates)/g,
+  return html.replace(/Settings › (Appearance|Dashboard|Profiles|Football|Playback|Languages|Downloads|Sync|About &amp; updates)/g,
     (text, page) => `<button class="link set-open" data-set-open="${page}">${text}</button>`);
 }
 document.addEventListener('click', (e) => {
@@ -1505,8 +1834,7 @@ $('#views').addEventListener('click', (e) => {
       break;
     }
     case 'hero-open': { const c = hero.items[hero.i % hero.items.length]; if (c) openItem(c.it); break; }
-    case 'hero-pause': hero.paused = !hero.paused; renderHero(); break;
-    case 'hero-go': hero.i = Number(a.dataset.k); renderHero(); break;
+    case 'hero-go': hero.i = Number(a.dataset.k); hero.at = Date.now(); renderHero(); break;
     case 'hist-clear': state.recent = []; LS.set('tuner.recent', []); syncHistoryCleared(); renderRoute(ui.route); toast('History cleared'); break;
     case 'favs-clear': askConfirm({ title: 'Remove all favorites?', text: 'This can’t be undone.', ok: 'Remove all', danger: true })
       .then((yes) => { if (yes) { state.favs.clear(); state.favdata = {}; persistFavs(); renderRoute(ui.route); toast('Favorites cleared'); } }); break;
@@ -1620,7 +1948,7 @@ function onAppKeydown(e) {
   if (key === '?') { e.preventDefault(); openHelp(); return; }
   if (key === '/') { e.preventDefault(); focusContextSearch(); return; }
   if (ui.route === 'multiview') return;     // Multi view has its own keys (multiview.js)
-  if (key === 'Escape') { if (!document.fullscreenElement && ui.route === 'ws' && ws.detail) closeDetail(); return; }
+  if (key === 'Escape') { if (!document.fullscreenElement && ui.route === 'ws' && ws.detail) goBack(); return; }
   if (/^[0-9]$/.test(key) && ui.route === 'ws' && ws.mode === 'live' && ws.items.length) {
     numBuf += key; flash('Channel ' + numBuf);
     clearTimeout(numTimer);

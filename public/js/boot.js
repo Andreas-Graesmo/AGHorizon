@@ -46,8 +46,9 @@ go('dashboard', { push: false });
 // reload that brings in an interface update (ui.js, uiUpdApplySoon): the window was hidden or minimised on purpose.
 const uiReloaded = (() => { try { const v = sessionStorage.getItem('agh.uiReload'); sessionStorage.removeItem('agh.uiReload'); return !!v; } catch { return false; } })();
 // the start-up screen (ui.js, updStartup): from the first frame, while the app looks for an update. Only in the apps,
-// not after a reload that already brought one in.
-if ((window.__TAURI__ || TV) && !uiReloaded && !updStartupReloaded() && LS.get('tuner.autoUpdate', true)) splashShow();
+// only when the app starts (not when the page loads again for another profile), and not after a reload that already
+// brought an update in.
+if ((window.__TAURI__ || TV) && appFirstLoad && !uiReloaded && !updStartupReloaded() && LS.get('tuner.autoUpdate', true)) splashShow();
 // (with the desktop apps' own start-up window, the app shows when that is done: splashHide)
 if (!uiReloaded || TV) requestAnimationFrame(() => setTimeout(() => { if (!bootSplash.native || !bootSplash.el) tunerDesktop.ready(); }));
 

@@ -1,0 +1,27 @@
+﻿#EXTM3U url-tvg="http://epg.example/guide.xml, http://epg.example/two.xml"
+#EXTINF:-1 tvg-id="nrk1.no" tvg-name="NRK1" tvg-logo="http://img/nrk1.png" group-title="Norge",NRK1 HD
+http://p.example/live/u/p/101.ts
+#EXTINF:-1 tvg-id="tv2.no" tvg-logo="",TV 2, Direkte
+http://p.example/live/u/p/102.ts
+#EXTINF:-1 tvg-id="tv2.no",TV 2, Direkte
+http://p.example/live/u/p/102.ts
+#EXTGRP:Sport
+#EXTINF:-1 tvg-name="Eurosport 1",
+http://p.example/live/u/p/103.m3u8?token=1
+#EXTINF:-1,Not a link
+rtmp
+#EXTINF:-1 group-title="Filmer",The Matrix (1999)
+http://p.example/movie/u/p/501.mkv
+#EXTINF:-1 group-title="Filmer",Uten år
+http://p.example/movie/u/p/502
+#EXTINF:-1 tvg-logo="http://img/s.png" group-title="Serier",Lykkeland S02E03
+http://p.example/series/u/p/701.mkv
+#EXTINF:-1 group-title="Serier",Lykkeland S01 E10
+http://p.example/series/u/p/702.mp4
+#EXTINF:-1 group-title="Serier",Lykkeland 2x01
+http://p.example/series/u/p/703.mkv
+#EXTINF:-1 group-title="Serier",Dokumentar uten nummer
+http://p.example/series/u/p/704.avi
+#EXTINF:-1 group-title="Serier",Dokumentar uten nummer
+http://p.example/series/u/p/705.avi
+http://p.example/live/u/p/104.ts

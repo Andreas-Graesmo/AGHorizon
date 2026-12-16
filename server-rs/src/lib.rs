@@ -9,6 +9,7 @@ pub mod epg;
 pub mod ffmpeg;
 pub mod local;
 pub mod opensubs;
+pub mod remux;
 pub mod shared;
 pub mod stream;
 pub mod subtitles;
@@ -85,7 +86,7 @@ impl Config {
 /* ─────────────────────────────── the guard ─────────────────────────────── */
 
 /// requestAllowed(): only the app's own page. Guards against DNS rebinding and other websites using the proxy.
-fn request_allowed(req: &Request<Incoming>) -> bool {
+fn request_allowed<B>(req: &Request<B>) -> bool {
     let h = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok());
     if let Some(site) = h("sec-fetch-site") {
         if site != "same-origin" && site != "none" {
@@ -265,6 +266,20 @@ async fn handle_fetch(q: &Query) -> ApiResult<Resp> {
 static LOCAL_SUBS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^/api/local/[a-f0-9]{8,32}/subs").unwrap());
 
 pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
+    let (parts, body) = req.into_parts();
+    let mut body = Some(body);
+    let resp = route(cfg, Request::from_parts(parts, ()), &mut body).await;
+    // A body no route read (a refused request, an unknown address, a POST that needs none): read and dropped before
+    // the answer goes out, at most 1 MiB within 5 s. Closed with it unread, Windows resets the connection instead of
+    // closing it, and the client can lose the answer (ECONNRESET).
+    if let Some(b) = body {
+        let _ = tokio::time::timeout(Duration::from_secs(5), Limited::new(b, 1024 * 1024).collect()).await;
+    }
+    resp
+}
+
+/// The routes. body: the request's body, taken by the routes that read it
+async fn route(cfg: Arc<Config>, req: Request<()>, body: &mut Option<Incoming>) -> Resp {
     if !request_allowed(&req) {
         return send(403, "Forbidden", &[]);
     }
@@ -286,10 +301,11 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
         return serve_static(&root, &path).await;
     }
     let range = req.headers().get("range").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+    let agent = req.headers().get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let result: ApiResult<Resp> = match (path.as_str(), &method) {
         ("/api/fetch", &Method::GET) => handle_fetch(&q).await,
         ("/api/epg", &Method::POST) => async {
-            let body = parse_json_body(&read_body(req.into_body(), 32 * 1024 * 1024).await?)?;
+            let body = parse_json_body(&read_body(body.take().expect("the body, once"), 32 * 1024 * 1024).await?)?;
             Ok(send_json(200, &epg::handle(body).await?))
         }
         .await,
@@ -301,7 +317,7 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
         )),
         ("/api/ui", &Method::GET) => Ok(send_json(200, &ui_update::status())),
         ("/api/ui/check", &Method::POST) => async {
-            let body = parse_json_body(&read_body(req.into_body(), 16 * 1024).await?)?;
+            let body = parse_json_body(&read_body(body.take().expect("the body, once"), 16 * 1024).await?)?;
             Ok(send_json(200, &ui_update::check(body.get("url").and_then(|v| v.as_str()).unwrap_or("")).await?))
         }
         .await,
@@ -310,6 +326,7 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
         ("/api/tmdb", &Method::GET) => tmdb::handle_tmdb(&cfg.tmdb_base, &cfg.tmdb_key, &q).await,
         ("/api/fixtures", &Method::GET) => fixtures::handle_fixtures(&cfg.tsdb_base, &cfg.tsdb_key, &q).await,
         ("/api/schedule", &Method::GET) => fixtures::handle_schedule(&cfg.tsdb_base, &cfg.tsdb_key, &q).await,
+        ("/api/tv", &Method::GET) => fixtures::handle_tv(&cfg.tsdb_base, &cfg.tsdb_key, &q).await,
         ("/api/trending", &Method::GET) => tmdb::handle_trending(&cfg.tmdb_base, &cfg.tmdb_key).await,
         ("/api/toprated", &Method::GET) => tmdb::handle_toprated(&cfg.tmdb_base, &cfg.tmdb_key, &q).await,
         ("/api/genres", &Method::GET) => tmdb::handle_genres(&cfg.tmdb_base, &cfg.tmdb_key, &q).await,
@@ -317,13 +334,14 @@ pub async fn handle(cfg: Arc<Config>, req: Request<Incoming>) -> Resp {
         ("/api/keyframe", &Method::GET) => ffmpeg::keyframe(ffmpeg(&cfg).await, &q).await,
         ("/api/transcode", &Method::GET) => ffmpeg::transcode(ffmpeg(&cfg).await, &q).await,
         ("/api/shared", &Method::GET) => shared::handle_shared(&q).await,
+        (p, &Method::GET | &Method::HEAD) if p.starts_with("/api/remux/") => remux::logged(p, &q, range.as_deref(), method == Method::HEAD, &agent).await,
         ("/api/shared/stats", &Method::GET) => Ok(shared::handle_stats()),
         // in this order: a download's subtitles, a conversion's subtitles, then the download itself
         (p, &Method::GET) if LOCAL_SUBS.is_match(p) => local::handle_local_subs(cfg.local_files.as_ref(), ffmpeg(&cfg).await, p, &q).await,
         (p, &Method::GET) if p.starts_with("/api/tcsubs/") => local::handle_tc_subs(p).await,
         (p, &Method::GET | &Method::HEAD) if p.starts_with("/api/local/") => local::handle_local(cfg.local_files.as_ref(), p, method == Method::HEAD, range.as_deref()).await,
         (p, &Method::POST) if p.starts_with("/api/subs/") => async {
-            let body = parse_json_body(&read_body(req.into_body(), 64 * 1024).await?)?;
+            let body = parse_json_body(&read_body(body.take().expect("the body, once"), 64 * 1024).await?)?;
             opensubs::handle(opensubs::Os { base: &cfg.opensubtitles_base, key: &cfg.opensubtitles_key }, cfg.local_files.as_ref(), p, body).await
         }
         .await,
@@ -349,11 +367,47 @@ pub async fn start(cfg: Config, port: u16) -> std::io::Result<(u16, tokio::task:
         pubkey: cfg.ui_pubkey.clone(),
         releases: cfg.ui_releases.clone(),
     });
-    let port = listener.local_addr()?.port();
+    let addr = listener.local_addr()?;
+    let port = addr.port();
     let cfg = Arc::new(cfg);
     let task = tokio::spawn(async move {
+        let mut listener = Some(listener);
+        let mut fails = 0u32;
         loop {
-            let Ok((tcp, _)) = listener.accept().await else { continue };
+            // The listening socket can stop working for good: iOS takes it back from an app that was a while in the
+            // background, and then every accept fails at once (the app came back without its pages' styles, and
+            // this loop spun). After a few failures in a row the server listens again, on the same port.
+            let Some(l) = listener.as_ref() else {
+                match tokio::net::TcpListener::bind(addr).await {
+                    Ok(l) => {
+                        eprintln!("listening again on {addr}");
+                        listener = Some(l);
+                    }
+                    Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
+                }
+                continue;
+            };
+            let tcp = match l.accept().await {
+                Ok((tcp, _)) => {
+                    fails = 0;
+                    tcp
+                }
+                Err(e) if matches!(e.raw_os_error(), Some(23 | 24)) => {
+                    tokio::time::sleep(Duration::from_millis(100)).await;   // too many open files: they close again
+                    continue;
+                }
+                Err(e) => {
+                    fails += 1;
+                    if fails >= 3 {
+                        eprintln!("the listening socket failed ({e}): listening again");
+                        listener = None;   // closed before it is opened again
+                        fails = 0;
+                    } else {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                    continue;
+                }
+            };
             let cfg = cfg.clone();
             tokio::spawn(async move {
                 let svc = hyper::service::service_fn(move |req| {
