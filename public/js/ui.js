@@ -1108,6 +1108,14 @@ $('#switchDlg').addEventListener('mousedown', (e) => { if (e.target === $('#swit
 $('#switchDlg').addEventListener('cancel', (e) => { if (!$('#menu').hidden) { e.preventDefault(); $('#menu').hidden = true; } });
 $('#switchDlg').addEventListener('close', () => { $('#menu').hidden = true; });
 
+// A list shown from the copy kept from last time came again from the provider, changed (core.js fetchListNow): the
+// dashboard shows what is new. An open list stays as it is (redrawn it would jump back to the top); it has the new one
+// when it opens next.
+// On a TV whose remote has moved on from where the dashboard put it, it isn't redrawn under them (the focus would jump
+// back to the start): the new lists show the next time the dashboard opens.
+function uiListChanged() {
+  if (ui.route === 'dashboard' && !(TV && !tv.auto)) renderDashboard();
+}
 function uiStatusChanged() {
   updateSwitcher();
   if (ui.route === 'playlists') renderPlaylists();
@@ -1469,12 +1477,12 @@ function startTimesCard() {
   const run = (r) => `<section class="set-card">${r.marks.slice().sort((a, b) => a.at - b.at).map((m) => {
     const what = esc(LABEL[m.what] || m.what) + (m.name ? ` · ${esc(m.name)}` : '');
     const about = m.what === 'dashboard' ? 'The dashboard’s lists have arrived'
-      : !m.ok ? 'Failed' : `${Number(m.n).toLocaleString()} ${UNIT[m.what] || ''}`;
+      : !m.ok ? 'Failed' : `${Number(m.n).toLocaleString()} ${UNIT[m.what] || ''}${m.kept ? ' · kept from last time' : ''}`;
     const time = m.took == null ? `after ${sec(m.at)}` : `${sec(m.took)} <span class="muted">· ready after ${sec(m.at)}</span>`;
     return `<div class="set-row"><div><b>${what}</b><p class="muted">${about}</p></div><span>${time}</span></div>`;
   }).join('') || '<div class="set-row"><p class="muted">Nothing loaded yet.</p></div>'}</section>`;
   return `<h3 class="set-sec">Start-up times</h3>
-    <p class="muted st-note">How long each list and the TV guide took the first time they loaded after the app started (downloading and reading them), and how long after the start they were ready. The last ${runs.length} start${runs.length === 1 ? '' : 's'}, newest first.</p>
+    <p class="muted st-note">How long each list and the TV guide took the first time they loaded after the app started (from the copy kept from last time, or downloaded and read), and how long after the start they were ready. The last ${runs.length} start${runs.length === 1 ? '' : 's'}, newest first.</p>
     ${runs.map((r, i) => `<p class="st-run"><b>${i ? 'Start' : 'This start'}: ${esc(when(r.ts))}</b></p>${run(r)}`).join('')}`;
 }
 /* banner above the views: shown for a newer version until dismissed (remembered per version and step, so a dismissed "available" doesn't return on every start) */

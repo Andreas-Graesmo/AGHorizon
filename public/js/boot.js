@@ -52,7 +52,8 @@ if ((window.__TAURI__ || TV) && appFirstLoad && !uiReloaded && !updStartupReload
 // (with the desktop apps' own start-up window, the app shows when that is done: splashHide)
 if (!uiReloaded || TV) requestAnimationFrame(() => setTimeout(() => { if (!bootSplash.native || !bootSplash.el) tunerDesktop.ready(); }));
 
-/* Reload every playlist when the app starts (last used one first), so lists, guide and status are fresh. */
+/* Every playlist when the app starts (last used one first): from the copy kept from last time when there is one,
+   which is then checked with the provider in the background (core.js loadList), else from the provider. */
 async function startupReload() {
   const heroReady = () => { if (!state.heroWait) return; state.heroWait = false; startMark('dashboard', null, null); if (ui.route === 'dashboard') renderDashboard(); };
   let waiting = false;   // the hero's lists are on their way
@@ -62,7 +63,7 @@ async function startupReload() {
   for (const p of order) {
     if (!playlistById(p.id)) continue;
     try {
-      await loadPlaylist(p, true);
+      await loadPlaylist(p);
     } catch { if (p.id === last) heroReady(); continue; }   // status is already marked "not responding"
     if (p.id === last) {
       waiting = true;
