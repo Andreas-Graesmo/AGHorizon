@@ -54,7 +54,7 @@ if (!uiReloaded || TV) requestAnimationFrame(() => setTimeout(() => { if (!bootS
 
 /* Reload every playlist when the app starts (last used one first), so lists, guide and status are fresh. */
 async function startupReload() {
-  const heroReady = () => { if (!state.heroWait) return; state.heroWait = false; if (ui.route === 'dashboard') renderDashboard(); };
+  const heroReady = () => { if (!state.heroWait) return; state.heroWait = false; startMark('dashboard', null, null); if (ui.route === 'dashboard') renderDashboard(); };
   let waiting = false;   // the hero's lists are on their way
   const lastSaved = LS.get('tuner.lastPid', '');
   const last = playlistById(lastSaved) ? lastSaved : (state.playlists[0] && state.playlists[0].id);
