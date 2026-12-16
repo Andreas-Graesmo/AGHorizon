@@ -1458,6 +1458,25 @@ function updatesCard() {
       : 'Stable: only finished releases.'}${ch === 'stable' && /-/.test(info.version || '') ? ' You have a test version: you get the next finished release once it is newer than this one.' : ''}</p></div>${chSeg}</div>
   </section>`;
 }
+// Settings › About & updates: how long the lists and the guide took at the last starts of the app (core.js startMark)
+function startTimesCard() {
+  const runs = LS.get(START_TIMES, []);
+  if (!runs.length) return '';
+  const LABEL = { live: 'Live channels', movie: 'Movies', series: 'Series', guide: 'TV guide', dashboard: 'Dashboard ready' };
+  const UNIT = { live: 'channels', movie: 'movies', series: 'series', guide: 'channels with guide data' };
+  const sec = (ms) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+  const when = (ts) => `${new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short' })} ${fmtTime(ts)}`;
+  const run = (r) => `<section class="set-card">${r.marks.slice().sort((a, b) => a.at - b.at).map((m) => {
+    const what = esc(LABEL[m.what] || m.what) + (m.name ? ` · ${esc(m.name)}` : '');
+    const about = m.what === 'dashboard' ? 'The dashboard’s lists have arrived'
+      : !m.ok ? 'Failed' : `${Number(m.n).toLocaleString()} ${UNIT[m.what] || ''}`;
+    const time = m.took == null ? `after ${sec(m.at)}` : `${sec(m.took)} <span class="muted">· ready after ${sec(m.at)}</span>`;
+    return `<div class="set-row"><div><b>${what}</b><p class="muted">${about}</p></div><span>${time}</span></div>`;
+  }).join('') || '<div class="set-row"><p class="muted">Nothing loaded yet.</p></div>'}</section>`;
+  return `<h3 class="set-sec">Start-up times</h3>
+    <p class="muted st-note">How long each list and the TV guide took the first time they loaded after the app started (downloading and reading them), and how long after the start they were ready. The last ${runs.length} start${runs.length === 1 ? '' : 's'}, newest first.</p>
+    ${runs.map((r, i) => `<p class="st-run"><b>${i ? 'Start' : 'This start'}: ${esc(when(r.ts))}</b></p>${run(r)}`).join('')}`;
+}
 /* banner above the views: shown for a newer version until dismissed (remembered per version and step, so a dismissed "available" doesn't return on every start) */
 function renderUpdBanner() {
   const el = $('#updBanner');
@@ -1720,7 +1739,7 @@ function renderSettings() {
       ${TV ? `<section class="set-card">${subLookRows()}</section>` : subSettingsCard()}`)}
     ${TV ? '' : pane('Downloads', 'i-download', 'Where downloads are saved, and when they run.', dlSettingsCard())}
     ${pane('Sync', 'i-cloud', 'The same history, progress and favorites on all your computers.', syncSettingsCard())}
-    ${pane('About & updates', 'i-info', 'Your version, and what is new. Updates are checked for each time the app starts.', updatesCard() + tmdbCredit() + ffmpegCredit())}
+    ${pane('About & updates', 'i-info', 'Your version, and what is new. Updates are checked for each time the app starts.', updatesCard() + startTimesCard() + tmdbCredit() + ffmpegCredit())}
 </div></div>`;
   showSettingsPane();
 }

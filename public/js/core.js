@@ -124,6 +124,22 @@ const fmtDur = (sec) => {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = sec % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`;
 };
+/* ─────────────────────────── start-up timings ─────────────────────────── */
+// How long each list and the guide took the first time they loaded after the app started, kept for the last 5 starts
+// (tuner.startTimes), to compare starts before and after a change: Settings › About & updates.
+//   took: the load itself (download and reading), ms;  at: ms from the page starting until it was ready
+const START_TIMES = 'tuner.startTimes';
+const startRun = appFirstLoad ? { ts: Date.now(), marks: [] } : null;
+function startMark(what, p, t0, n, ok = true) {
+  if (!startRun) return;   // the page loaded again (another profile): not a start of the app
+  const key = `${what}|${p ? p.id : ''}`;
+  if (startRun.marks.some((m) => m.key === key)) return;   // the first load only; later reloads aren't the start
+  const now = performance.now();
+  startRun.marks.push({ key, what, name: p ? p.name || '' : '', took: t0 == null ? null : Math.round(now - t0), at: Math.round(now), n: n || 0, ok });
+  const runs = LS.get(START_TIMES, []).filter((r) => r.ts !== startRun.ts);
+  LS.set(START_TIMES, [startRun, ...runs].slice(0, 5));
+}
+
 /* ───────────────────────────── network layer ───────────────────────────── */
 const uaParam = (p) => (p && p.ua ? `&ua=${enc(p.ua)}` : '');
 
@@ -424,8 +440,10 @@ function loadPlaylist(p, force) {
 }
 async function fetchAndCache(p) {
   state.status[p.id] = 'checking';
+  const t0 = performance.now();
   try {
     const res = await fetchPlaylist(p);
+    startMark('live', p, t0, res.channels.length);
     state.cache[p.id] = res;
     state.status[p.id] = 'ok';
     p.updated = Date.now();
@@ -433,6 +451,7 @@ async function fetchAndCache(p) {
     uiStatusChanged();
     return res;
   } catch (e) {
+    startMark('live', p, t0, 0, false);
     state.status[p.id] = 'down';
     uiStatusChanged();
     throw e;
@@ -458,11 +477,15 @@ async function loadItems(p, mode, force) {
   const key = `${p.id}:${mode}`;
   if (!force && state.cache[key]) return state.cache[key].channels;
   let res;
-  if (p.type === 'xtream') res = mode === 'movie' ? await loadXtreamMovies(p) : await loadXtreamSeries(p);
-  else {
-    const base = await loadPlaylist(p, force);
-    res = { channels: mode === 'movie' ? base.movies : base.series };
-  }
+  const t0 = performance.now();
+  try {
+    if (p.type === 'xtream') res = mode === 'movie' ? await loadXtreamMovies(p) : await loadXtreamSeries(p);
+    else {
+      const base = await loadPlaylist(p, force);
+      res = { channels: mode === 'movie' ? base.movies : base.series };
+    }
+  } catch (e) { startMark(mode, p, t0, 0, false); throw e; }
+  startMark(mode, p, p.type === 'xtream' ? t0 : null, res.channels.length);   // M3U: they came with the live channels
   state.cache[key] = res;
   // new episodes of the series followed (newepisodes.js), a little later: the page that asked comes first
   if (mode === 'series' && typeof newEpScan === 'function') setTimeout(() => newEpScan(p), 3000);
@@ -479,6 +502,7 @@ async function loadEpg(p, force) {
   const ids = [];
   const names = [];
   for (const c of info.channels) { if (c.epgId) ids.push(c.epgId); names.push(normName(c.name)); }
+  const t0 = performance.now();
   try {
     const r = await fetch('/api/epg', {
       method: 'POST',
@@ -491,8 +515,10 @@ async function loadEpg(p, force) {
     for (const k in data.programmes) lower[k.toLowerCase()] = data.programmes[k];
     state.epg[p.id] = { ...data, lower };
     state.epgState[p.id] = Object.keys(data.programmes).length ? 'ready' : 'error: the guide loaded but matched none of your channels';
+    startMark('guide', p, t0, Object.keys(data.programmes).length);
   } catch (e) {
     state.epgState[p.id] = 'error: ' + e.message;
+    startMark('guide', p, t0, 0, false);
   }
   uiEpgUpdated();
 }
