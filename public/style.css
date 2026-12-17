@@ -670,6 +670,7 @@ html.tv .switch input:focus + span { box-shadow: 0 0 0 6px color-mix(in srgb, va
 /* ── toasts, menus, dialogs ───────────────────────── */
 #toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 200; display: grid; gap: 8px; justify-items: center; pointer-events: none; }
 .toast { background: var(--panel-3); color: var(--text); border: 1px solid var(--line); padding: 10px 18px; border-radius: 12px; box-shadow: var(--shadow); max-width: min(560px, 92vw); transition: opacity .4s, transform .4s; }
+.toast { pointer-events: auto; }   /* the pointer can rest on it (ui.js toast) and press its links */
 .toast.err { border-color: var(--red); }
 /* in Multi view at the top right, beside the layout buttons, not over the pictures */
 html[data-route="multiview"] #toasts { top: 56px; bottom: auto; left: auto; right: 22px; transform: none; justify-items: end; }
