@@ -301,7 +301,7 @@ function liveRowHtml(r) {
       <div class="now">${esc(nowText)}</div>${now ? `<div class="tm"><span>${fmtTime(now[0])}</span><div class="bar"><i style="width:${pct.toFixed(0)}%"></i></div><span>${fmtTime(now[1])}</span></div>` : ''}
     </div>
     <button class="multi-btn" data-multi title="Add to Multi view" aria-label="Add to Multi view"><svg class="ic"><use href="#i-multi"/></svg></button>
-    <button class="fav${fav ? ' on' : ''}" data-fav title="${fav ? 'Remove from favorites' : 'Add to favorites'}" aria-label="Favorite"><svg class="ic"><use href="#${fav ? 'i-heart-fill' : 'i-heart'}"/></svg></button>
+    <button class="fav${fav ? ' on' : ''}" data-fav title="${fav ? 'Remove from favorites' : 'Add to favorites'}" aria-label="Favorite" aria-pressed="${fav}"><svg class="ic"><use href="#${fav ? 'i-heart-fill' : 'i-heart'}"/></svg></button>
   </div>`;
 }
 
@@ -694,7 +694,7 @@ function cardHtml(it, o = {}) {
     : fresh && o.fresh !== 0 ? `<span class="badge kind new">${fresh} new</span>` : '';
   const remove = o.remove ? `<button class="c-remove" data-remove title="${esc(o.remove)}" aria-label="${esc(o.remove)}"><svg class="ic"><use href="#i-x"/></svg></button>` : '';
   return `<div class="card ${vod ? 'poster-card' : 'live-card'}${remove ? ' removable' : ''}" data-uid="${esc(it.uid)}" tabindex="0" role="group" aria-label="${esc(title)}" title="${esc(title)}">
-    <div class="c-img">${imgHtml(pic, vod)}${rating}${tag}${remove}${vod ? '' : '<button class="multi-btn" data-multi title="Add to Multi view" aria-label="Add to Multi view"><svg class="ic"><use href="#i-multi"/></svg></button>'}${o.fav === false ? '' : `<button class="fav${fav ? ' on' : ''}" data-fav aria-label="Favorite"><svg class="ic"><use href="#${fav ? 'i-heart-fill' : 'i-heart'}"/></svg></button>`}${pct ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
+    <div class="c-img">${imgHtml(pic, vod)}${rating}${tag}${remove}${vod ? '' : '<button class="multi-btn" data-multi title="Add to Multi view" aria-label="Add to Multi view"><svg class="ic"><use href="#i-multi"/></svg></button>'}${o.fav === false ? '' : `<button class="fav${fav ? ' on' : ''}" data-fav aria-label="Favorite" aria-pressed="${fav}"><svg class="ic"><use href="#${fav ? 'i-heart-fill' : 'i-heart'}"/></svg></button>`}${pct ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
     <div class="c-title">${esc(title)}</div>${sub ? `<div class="c-sub">${esc(sub)}</div>` : ''}</div>`;
 }
 
@@ -1105,7 +1105,7 @@ function uiFavChanged(uid) {
   $$('[data-uid]').forEach((el) => {
     if (el.dataset.uid !== uid) return;
     const f = el.querySelector('[data-fav]');
-    if (f) { f.classList.toggle('on', on); f.innerHTML = `<svg class="ic"><use href="#${on ? 'i-heart-fill' : 'i-heart'}"/></svg>`; }
+    if (f) { f.classList.toggle('on', on); f.setAttribute('aria-pressed', on); f.title = on ? 'Remove from favorites' : 'Add to favorites'; f.innerHTML = `<svg class="ic"><use href="#${on ? 'i-heart-fill' : 'i-heart'}"/></svg>`; }
   });
   if (ui.route === 'ws') {
     if (ws.mode === 'live') {

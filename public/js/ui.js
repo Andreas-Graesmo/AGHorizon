@@ -171,7 +171,7 @@ function go(route, { push = true } = {}) {
   ui.route = route;
   document.documentElement.dataset.route = route;   // for style.css (e.g. notifications away from Multi view's pictures)
   $$('#views > .view').forEach((v) => { v.hidden = v.id !== 'v-' + route; });
-  $$('#nav [data-route]').forEach((b) => b.classList.toggle('on', b.dataset.route === route));
+  $$('#nav [data-route]').forEach((b) => navOn(b, b.dataset.route === route));
   updateSwitcher();
   if (route === 'ws') renderWsChrome(); else { renderRoute(route); syncTopSearch(); syncNavState(); }
   updateBack();
@@ -235,12 +235,17 @@ function updateSwitcher() {
   const dot = $('#plDot');
   if (dot) { dot.className = 'dot ' + (p ? statusOf(p) : 'hidden'); }
 }
+// the menu's button for the page shown: marked, and said to be the current page (screen readers)
+function navOn(b, on) {
+  b.classList.toggle('on', on);
+  if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+}
 function syncNavState() {
   const inWs = ui.route === 'ws';
   $$('#nav [data-mode]').forEach((b) => {
     const m = b.dataset.mode;
     const on = inWs && ((m === 'guide' && ws.mode === 'live' && ws.lv === 'guide') || (m === 'live' && ws.mode === 'live' && ws.lv === 'channels') || (m !== 'live' && m !== 'guide' && m === ws.mode));
-    b.classList.toggle('on', on);
+    navOn(b, on);
     b.disabled = !state.playlists.length;
   });
 }
@@ -658,7 +663,7 @@ const emptyState = (icon, title, text, action = '') => `<div class="empty-state"
 const addBtn = '<button class="btn" data-act="add-pl"><svg class="ic"><use href="#i-plus"/></svg>Add playlist</button>';
 function rail(title, items, { route, tagFn, subFn } = {}) {
   if (!items.length) return '';
-  return `<section class="rail"><div class="rail-head"><h3>${esc(title)}</h3>${route ? `<button class="link" data-act="goto" data-route="${route}">See all</button>` : ''}</div>
+  return `<section class="rail"><div class="rail-head"><h2>${esc(title)}</h2>${route ? `<button class="link" data-act="goto" data-route="${route}">See all</button>` : ''}</div>
     <div class="rail-row">${items.map((it) => cardHtml(it, { tag: tagFn && tagFn(it), sub: subFn && subFn(it) })).join('')}</div></section>`;
 }
 
@@ -694,7 +699,7 @@ function dashRail(title, list, toHtml, route, sec = '') {
   const live = list[0] && kindOf(list[0]) === 'live';
   const all = more ? `<button class="card more-card${live ? ' chan-card' : ' poster-card'}" data-act="goto" data-route="${route}"${sec ? ` data-sec="${sec}"` : ''} aria-label="Show all: ${esc(title)}">
     <span class="mc-in"><svg class="ic"><use href="#i-chev-right"/></svg><b>Show all</b></span></button>` : '';
-  return `<section class="rail"${sec.startsWith('recent-') ? ' data-history' : ''}><div class="rail-head"><h3>${esc(title)}</h3><span class="pill">${list.length}</span></div><div class="rail-row">${list.slice(0, more ? RAIL_MAX - 1 : RAIL_MAX).map(toHtml).join('')}${all}</div></section>`;
+  return `<section class="rail"${sec.startsWith('recent-') ? ' data-history' : ''}><div class="rail-head"><h2>${esc(title)}</h2><span class="pill">${list.length}</span></div><div class="rail-row">${list.slice(0, more ? RAIL_MAX - 1 : RAIL_MAX).map(toHtml).join('')}${all}</div></section>`;
 }
 // TMDB's trending titles: asked once per session and again when 6 hours old (the server keeps them that long).
 // null until they arrive, or when this build has no TMDB key: the dashboard then shows "Recently added".
@@ -1246,7 +1251,7 @@ function removeRecent(uid, from = null) {
     const back = () => {
       view.scrollTop = top;
       if (!TV || !near) return;
-      const row = [...view.querySelectorAll('section')].find((sec) => sec.querySelector('h3')?.firstChild?.textContent === near.row);
+      const row = [...view.querySelectorAll('section')].find((sec) => sec.querySelector('h2, h3')?.firstChild?.textContent === near.row);
       const el = (row && row.querySelector(`.card[data-uid="${CSS.escape(near.uid)}"]`)) || view.querySelector(`.card[data-uid="${CSS.escape(near.uid)}"]`);
       if (el) tvFocus(el);
     };
@@ -1261,7 +1266,7 @@ function removeRecent(uid, from = null) {
 function cardNeighbor(card) {
   const sib = (el, dir) => { for (let x = el[dir]; x; x = x[dir]) if (x.matches && x.matches('.card[data-uid]')) return x; return null; };
   const sec = card.closest('section');
-  const title = (sec) => sec?.querySelector('h3')?.firstChild?.textContent || '';
+  const title = (sec) => sec?.querySelector('h2, h3')?.firstChild?.textContent || '';
   const next = sib(card, 'nextElementSibling') || sib(card, 'previousElementSibling');
   if (next) return { uid: next.dataset.uid, row: title(sec) };
   for (let s = sec && sec.nextElementSibling; s; s = s.nextElementSibling) {
@@ -1510,7 +1515,7 @@ function updatesCard() {
   else if (st.state === 'error') { line = `Couldn’t update: ${esc(st.message || 'unknown error')}`; btn = '<button class="btn" data-act="upd-check">Try again</button>' + (info.releasesUrl ? ' <button class="btn ghost" data-act="upd-open">Open releases page</button>' : ''); }
   const auto = LS.get('tuner.autoUpdate', true);
   const ch = updChannel();
-  const chSeg = `<div class="seg">${[['stable', 'Stable'], ['test', 'Test']].map(([v, l]) => `<button data-act="upd-channel" data-val="${v}" class="${ch === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const chSeg = `<div class="seg">${[['stable', 'Stable'], ['test', 'Test']].map(([v, l]) => `<button data-act="upd-channel" data-val="${v}" class="${ch === v ? 'on' : ''}" aria-pressed="${ch === v}">${l}</button>`).join('')}</div>`;
   return `<section class="set-card">
     <div class="set-row"><div><b>AG Horizon ${uiVersion() ? 'v' + esc(uiVersion()) : ''}</b><p class="muted">${line}</p>${uiUpd.st && uiUpd.st.ready && uiUpd.st.ready !== uiUpd.st.version ? `<p class="muted">Version ${esc(uiUpd.st.ready)} is downloaded and is used the next time AG Horizon starts.</p>` : ''}${uiUpd.err ? `<p class="muted">The update to the app’s pages didn’t work: ${esc(uiUpd.err)}</p>` : ''}</div><div class="upd-btns">${whatsNewBtn} ${btn}</div></div>
     <div class="set-row"><div><b>Check for updates when the app starts</b></div><label class="switch"><input type="checkbox" data-set="autoUpdate"${auto ? ' checked' : ''}><span></span></label></div>
@@ -1758,7 +1763,7 @@ function renderSettings() {
   const compat = LS.get('tuner.compat', 'auto');
   const autonext = LS.get('tuner.autonext', true);
   const keepHevc = LS.get('tuner.keepHevc', true);
-  const seg = (key, cur, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${key}" data-val="${v}" class="${cur === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const seg = (key, cur, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${key}" data-val="${v}" class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
   const palSeg = (mode) => seg(mode + 'Palette', LS.get(`tuner.${mode}Palette`, mode === 'dark' ? 'midnight' : 'soft'),
     Object.entries(PALETTES[mode]).map(([k, [l, a, b]]) => [k, `<i class="pal-dot" style="--a:${a};--b:${b}"></i>${l}`]));
   // One sub-page of Settings: its name and icon in the menu, the line under its title, and its cards.
@@ -1771,7 +1776,7 @@ function renderSettings() {
       <div class="set-row"><div><b>Time format</b><p class="muted">How times show: in the guide, on the Football page, in the player.</p></div>${seg('clock', clock24() ? '24' : '12', [['24', '24-hour (15:00)'], ['12', '12-hour (3:00 PM)']])}</div>
       <div class="set-row"><div><b>Dark palette</b><p class="muted">Used when the app is dark. OLED black suits OLED screens and dark rooms.</p></div>${palSeg('dark')}</div>
       <div class="set-row"><div><b>Light palette</b><p class="muted">Used when the app is light. Channel logos get a dark backdrop so white logos stay visible.</p></div>${palSeg('light')}</div>
-      <div class="set-row"><div><b>Accent colour</b></div><div class="swatches">${Object.entries(ACCENTS).map(([k, [c]]) => `<button class="swatch${accent === k ? ' on' : ''}" data-set="accent" data-val="${k}" style="--c:${c}" title="${k}" aria-label="${k}"></button>`).join('')}</div></div>
+      <div class="set-row"><div><b>Accent colour</b></div><div class="swatches">${Object.entries(ACCENTS).map(([k, [c]]) => `<button class="swatch${accent === k ? ' on' : ''}" aria-pressed="${accent === k}" data-set="accent" data-val="${k}" style="--c:${c}" title="${k}" aria-label="${k}"></button>`).join('')}</div></div>
     </section>`)}
     ${pane('Dashboard', 'i-dashboard', 'What the dashboard shows, and in which order.', `<section class="set-card">
       <div class="set-row"><div><b>Auto sort</b><p class="muted">What you watched last moves up: watch a series, and Recently watched series comes first. Your favorites always stay at the top. Switch off to set the order yourself.</p></div><label class="switch"><input type="checkbox" data-dash-auto${dashAuto() ? ' checked' : ''}><span></span></label></div></section>

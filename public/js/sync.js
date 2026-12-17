@@ -309,7 +309,7 @@ function syncSettingsCard() {
     const modeRow = canCloud && canFolder ? `<div class="set-row"><div><b>Where to keep it</b><p class="muted">${mode === 'cloud'
       ? 'On AG Horizon’s sync server, encrypted. Works wherever you are.'
       : 'In a folder your cloud storage already syncs, like Dropbox, iCloud Drive, OneDrive or Google Drive. Encrypted, and no AG Horizon server involved.'}</p></div>
-      <div class="seg">${['cloud', 'folder'].map((m) => `<button data-sync="mode" data-val="${m}" class="${mode === m ? 'on' : ''}">${MODE_LABEL[m]}</button>`).join('')}</div></div>` : '';
+      <div class="seg">${['cloud', 'folder'].map((m) => `<button data-sync="mode" data-val="${m}" class="${mode === m ? 'on' : ''}" aria-pressed="${mode === m}">${MODE_LABEL[m]}</button>`).join('')}</div></div>` : '';
     const folderRow = mode === 'folder' ? `<div class="set-row"><div><b>Folder</b><p class="muted dl-path">${sy.info.folder ? esc(sy.info.folder) : 'None chosen yet. Pick the same synced folder on each computer.'}</p></div>
       <div class="upd-btns"><button class="btn ghost" data-sync="folder">${sy.info.folder ? 'Change' : 'Choose folder…'}</button></div></div>` : '';
     const ready = mode === 'cloud' || !!sy.info.folder;
