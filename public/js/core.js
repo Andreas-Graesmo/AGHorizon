@@ -106,7 +106,7 @@ const savePlaylists = () => LS.set('tuner.playlists', state.playlists);
 function dropCaches(id) {
   for (const k of Object.keys(state.cache)) if (k === id || k.startsWith(id + ':')) { delete state.cache[k]; delete listPrints[k]; listFresh.delete(k); }
   listStore.drop(id);   // the copies kept from last time (an edited playlist is fetched anew)
-  delete state.epg[id]; delete state.epgState[id];
+  delete state.epg[id]; delete state.epgState[id]; delete listPrints[id + ':guide'];
 }
 function persistProgress() {
   const keys = Object.keys(state.progress);
@@ -318,30 +318,32 @@ const listStore = {
   async load(key, sig) {
     const m = await this.get(key);
     if (!m || m.v !== 1 || m.sig !== sig || !(Date.now() - m.at < LIST_MAX_AGE)) return null;
+    // every piece in one go (one transaction): on a TV each round trip to the database costs
+    const want = Object.entries(m.parts).flatMap(([field, n]) => Array.from({ length: n }, (_, i) => [field, `${key}#${m.gen}#${field}#${i}`]));
+    // each piece is taken in as it arrives (its own short task), not all at the end in one long one
     const res = { ...m.extra };
-    for (const [field, n] of Object.entries(m.parts)) {
-      const all = [];
-      for (let i = 0; i < n; i++) {
-        const piece = await this.get(`${key}#${m.gen}#${field}#${i}`);
-        if (!Array.isArray(piece)) return null;
-        for (const it of piece) all.push(it);
+    for (const field of Object.keys(m.parts)) res[field] = [];
+    let whole = true;
+    await this.run('readonly', (s) => {
+      for (const [field, k] of want) {
+        const r = s.get(k);
+        r.onsuccess = () => { const piece = r.result; if (!Array.isArray(piece)) { whole = false; return; } const all = res[field]; for (const it of piece) all.push(it); };
       }
-      res[field] = all;
-    }
-    return { res, print: m.print };
+    });
+    return whole ? { res, print: m.print } : null;
   },
   // written a piece at a time when the page is idle, one list after another
   chain: Promise.resolve(),
-  save(key, res, print, sig) {
+  save(key, res, print, sig, piece = LIST_PIECE) {
     const job = async () => {
       if (listPrints[key] !== print) return;   // replaced, or the playlist edited or removed, before its turn
       const gen = Date.now().toString(36), parts = {}, extra = {};
       for (const [field, v] of Object.entries(res)) {
         if (!Array.isArray(v)) { extra[field] = v; continue; }
-        parts[field] = Math.ceil(v.length / LIST_PIECE);
-        for (let i = 0; i * LIST_PIECE < v.length; i++) {
+        parts[field] = Math.ceil(v.length / piece);
+        for (let i = 0; i * piece < v.length; i++) {
           await listIdle();
-          await this.put(`${key}#${gen}#${field}#${i}`, v.slice(i * LIST_PIECE, (i + 1) * LIST_PIECE));
+          await this.put(`${key}#${gen}#${field}#${i}`, v.slice(i * piece, (i + 1) * piece));
         }
       }
       if (listPrints[key] !== print) { await this.dropPieces(key, gen); return; }   // replaced meanwhile
@@ -355,7 +357,7 @@ const listStore = {
     return (this.chain = this.chain.then(async () => { const m = await this.get(key); if (m) await this.put(key, { ...m, at: Date.now() }); }).catch(() => {}));
   },
   drop(pid) {
-    for (const key of [pid, `${pid}:movie`, `${pid}:series`]) {
+    for (const key of [pid, `${pid}:movie`, `${pid}:series`, `${pid}:guide`]) {
       this.chain = this.chain.then(async () => { await this.run('readwrite', (s) => s.delete(key)); await this.dropPieces(key); }).catch(() => {});
     }
   },
@@ -384,50 +386,48 @@ function listsWorker() {
   }
   return listsW;
 }
-// kind: 'live' | 'movie' | 'series' | 'm3u'; bufs: the answers (bytes, or text); prev: the print of the list shown now
-// -> { same: true } when the answers are what that list was made from, else { print, res }
-function listsRead(kind, p, bufs, prev) {
-  const here = () => {
+// The worker fetches from the app's own server itself, so the answers never pass through the page – except where
+// the page answers /api itself (Samsung: tizen-api.js replaces fetch).
+const workerFetches = () => /\[native code\]/.test(Function.prototype.toString.call(window.fetch));
+async function apiBuf(url, p, init) {
+  const r = await fetch(url, init);
+  if (!r.ok) throw new Error(await errorText(r));
+  return r.arrayBuffer();
+}
+// what each answer is: { url } on the app's server (/api/…), optional: may fail (then null), init: fetch's options
+const fetchBufs = (asks) => Promise.all(asks.map((a) => (a == null ? null : a.text != null ? a.text : a.optional ? apiBuf(a.url, null, a.init).catch(() => null) : apiBuf(a.url, null, a.init))));
+// kind: 'live' | 'movie' | 'series' | 'm3u' | 'epg'; asks: the answers to fetch (see fetchBufs); prev: the print of the
+// list shown now -> { same: true } when the answers are what that list was made from, else { print, res }
+function listsRead(kind, p, asks, prev) {
+  const here = async () => {
+    const bufs = await fetchBufs(asks);
     const dec = new TextDecoder('utf-8');
     const texts = bufs.map((b) => (b == null ? null : typeof b === 'string' ? b : dec.decode(b)));
+    if (kind === 'epg') return { res: JSON.parse(texts[0]) };
     const print = listsPrint(texts);
     return prev && print === prev ? { same: true, print } : { print, res: listsBuild(kind, p, texts) };
   };
   const w = listsWorker();
-  if (!w) return new Promise((ok) => setTimeout(ok)).then(here);
+  if (!w || !workerFetches()) return new Promise((ok) => setTimeout(ok)).then(here);
   return new Promise((ok, no) => {
     const id = ++listsAsked;
-    listsWaiting.set(id, { res: {}, ok, no, here: () => { try { ok(here()); } catch (e) { no(e); } } });
-    w.postMessage({ id, kind, p: { ...p }, bufs, prev: prev || '' });
+    listsWaiting.set(id, { res: {}, ok, no, here: () => here().then(ok, no) });   // the worker failed: here instead
+    w.postMessage({ id, kind, p: p ? { ...p } : null, asks, prev: prev || '' });
   });
 }
-// The guide's answer (/api/epg, as bytes) read away from the page: a big guide would hold the screen up for a moment
-// while it was read, and this runs while the app is in use.
-function epgRead(buf) {
-  const here = () => JSON.parse(new TextDecoder('utf-8').decode(buf));
-  const w = listsWorker();
-  if (!w) return Promise.resolve().then(here);
-  return new Promise((ok, no) => {
-    const id = ++listsAsked;
-    listsWaiting.set(id, { res: {}, ok: (r) => ok({ programmes: {}, ...r.res }), no, here: () => { try { ok(here()); } catch (e) { no(e); } } });
-    w.postMessage({ id, kind: 'epg', p: null, bufs: [buf], prev: '' });
-  });
-}
-async function apiBuf(url, p) {
-  const r = await fetch(`/api/fetch?url=${enc(url)}${uaParam(p)}`);
-  if (!r.ok) throw new Error(await errorText(r));
-  return r.arrayBuffer();
-}
+const fetchAsk = (url, p, optional = false) => ({ url: `/api/fetch?url=${enc(url)}${uaParam(p)}`, optional });
+// The guide's answer (/api/epg) read away from the page: a big guide would hold the screen up for a moment while it
+// was read, and this runs while the app is in use.
+const epgRead = (body) => listsRead('epg', null, [{ url: '/api/epg', init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body } }], '').then((r) => ({ programmes: {}, ...r.res }));
 const XT_ACTIONS = { live: ['get_live_categories', 'get_live_streams'], movie: ['get_vod_categories', 'get_vod_streams'], series: ['get_series_categories', 'get_series'] };
 async function fetchList(p, mode, prev) {
   if (p.type === 'xtream') {
     if (mode === 'live' && (!normServer(p.server) || !p.username)) throw new Error('Server URL and username are required');
     const [c, l] = XT_ACTIONS[mode];
-    const [cats, list] = await Promise.all([apiBuf(xt.api(p, c), p).catch(() => null), apiBuf(xt.api(p, l), p)]);
-    return listsRead(mode, p, [cats, list], prev);
+    return listsRead(mode, p, [fetchAsk(xt.api(p, c), p, true), fetchAsk(xt.api(p, l), p)], prev);
   }
-  const text = p.type === 'file' ? await idb.get('file:' + p.id) : await apiBuf(p.url, p);
-  return listsRead('m3u', p, [text || null], prev);
+  if (p.type === 'file') return listsRead('m3u', p, [{ text: (await idb.get('file:' + p.id)) || null }], prev);
+  return listsRead('m3u', p, [fetchAsk(p.url, p)], prev);
 }
 
 const listPrints = {};        // cache key -> what the list in state.cache was made from (listsPrint)
@@ -523,37 +523,62 @@ async function loadItems(p, mode, force) {
 }
 
 
-// The guide: one kept from earlier (up to 6 hours old, by the server: in memory or on disk) is shown at once; when it is
-// older than 30 minutes a new one is fetched behind it and takes its place quietly. background: that fetch, which
-// leaves the guide shown alone if it fails.
-const EPG_FRESH = 30 * 60e3;
+// The guide: the one shown last time is kept here too (at most 6 hours old) and shown at once, before the server is
+// asked; the server keeps its own (in memory, or on disk on a computer or Android TV). When the one shown is older than
+// 30 minutes a new one is fetched behind it and takes its place quietly. background: such a fetch, which leaves the
+// guide shown alone if it fails or brings nothing new.
+const EPG_FRESH = 30 * 60e3, EPG_KEPT = 6 * 3600e3, EPG_PIECE = 150;
 const epgBehind = {};   // playlist id -> a background fetch is waiting or running
+const epgSig = (p, url) => listSig(p) + '|' + hashStr(url);
+function epgShow(p, data) {
+  const lower = {};
+  for (const k in data.programmes) lower[k.toLowerCase()] = data.programmes[k];
+  state.epg[p.id] = { ...data, lower };
+}
 async function loadEpg(p, force, { background = false } = {}) {
   const info = state.cache[p.id];
   const url = info && info.epgUrl;
   if (!url) { if (!background) { state.epgState[p.id] = 'none'; uiEpgUpdated(); } return; }
+  const gkey = `${p.id}:guide`;
+  if (!force && !background) {
+    const t0 = performance.now();
+    const kept = await listStore.load(gkey, epgSig(p, url)).catch(() => null);
+    const g = kept && kept.res;
+    if (g && Date.now() - g.parsedAt < EPG_KEPT && state.cache[p.id] === info && !state.epg[p.id]) {
+      const programmes = {};
+      for (const [id, list] of g.entries) programmes[id] = list;
+      epgShow(p, { programmes, byName: g.byName, totalChannels: g.totalChannels, parsedAt: g.parsedAt });
+      listPrints[gkey] = kept.print;
+      state.epgState[p.id] = 'ready';
+      startMark('guide', p, t0, g.entries.length, true, true);
+      uiEpgUpdated();
+      if (Date.now() - g.parsedAt > EPG_FRESH) epgRefreshBehind(p);   // a new one, behind it
+      return;
+    }
+  }
   if (!background) { state.epgState[p.id] = 'loading'; uiEpgUpdated(); }
   const ids = [];
   const names = [];
   for (const c of info.channels) { if (c.epgId) ids.push(c.epgId); names.push(normName(c.name)); }
   const t0 = performance.now();
   try {
-    const r = await fetch('/api/epg', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, ua: p.ua || '', force: !!force, kept: !force, ids: [...new Set(ids)], names: [...new Set(names)] }),
-    });
-    if (!r.ok) throw new Error(await errorText(r));
-    const data = await epgRead(await r.arrayBuffer());
+    const data = await epgRead(JSON.stringify({ url, ua: p.ua || '', force: !!force, kept: !force, ids: [...new Set(ids)], names: [...new Set(names)] }));
     const n = Object.keys(data.programmes).length;
-    if (background && (!n || state.cache[p.id] !== info)) return;   // keep the guide shown; the list changed under it
-    const lower = {};
-    for (const k in data.programmes) lower[k.toLowerCase()] = data.programmes[k];
-    state.epg[p.id] = { ...data, lower };
+    const shown = state.epg[p.id];
+    if (background && (!n || state.cache[p.id] !== info || (shown && shown.parsedAt === data.parsedAt))) {
+      return;   // keep the guide shown: nothing new, or the list changed under it
+    }
+    const kept = data.kept;
+    delete data.kept;
+    epgShow(p, data);
     state.epgState[p.id] = n ? 'ready' : 'error: the guide loaded but matched none of your channels';
-    const age = data.parsedAt ? Date.now() - data.parsedAt : 0;
-    if (!background) startMark('guide', p, t0, n, true, age > 60e3);
-    if (!force && age > EPG_FRESH) epgRefreshBehind(p);
+    if (!background) startMark('guide', p, t0, n, true, !!kept);
+    if (n) {   // kept for the next start, a little at a time when the page is idle
+      const print = `${data.parsedAt}|${n}`;
+      listPrints[gkey] = print;
+      listStore.save(gkey, { entries: Object.entries(data.programmes), byName: data.byName, totalChannels: data.totalChannels, parsedAt: data.parsedAt }, print, epgSig(p, url), EPG_PIECE);
+    }
+    if (!force && data.parsedAt && Date.now() - data.parsedAt > EPG_FRESH) epgRefreshBehind(p);
   } catch (e) {
     if (background) return;
     state.epgState[p.id] = 'error: ' + e.message;
@@ -561,6 +586,7 @@ async function loadEpg(p, force, { background = false } = {}) {
   }
   uiEpgUpdated();
 }
+// a new guide from the provider, behind the one shown
 function epgRefreshBehind(p) {
   if (epgBehind[p.id]) return;
   epgBehind[p.id] = true;
