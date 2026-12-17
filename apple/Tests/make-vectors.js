@@ -7,7 +7,8 @@ const normName = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 // core.js runs in the page: lift out the parts the port mirrors
 const fs = require('fs');
 const vm = require('vm');
-const core = fs.readFileSync(path.join(root, 'public/js/core.js'), 'utf8');
+// (the list reading is in lists-core.js, which the page loads before core.js)
+const core = ['lists-core.js', 'core.js'].map((f) => fs.readFileSync(path.join(root, 'public/js', f), 'utf8')).join('\n');
 const fn = (name) => new RegExp(`^function ${name}\\([\\s\\S]*?^\\}`, 'm').exec(core)[0];
 const line = (start) => new RegExp(`^${start}.*$`, 'm').exec(core)[0];
 const ctx = { URL };
