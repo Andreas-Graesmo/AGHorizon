@@ -209,7 +209,7 @@ function fbResults(test, emptyText, all = false, team = null) {
 function fbSettingsHtml() {
   const teams = fbTeamsChosen(), main = fbMainTeam();
   const dashAll = LS.get('tuner.fbDash', 'main') === 'all';
-  const seg = `<div class="seg">${[['main', 'Main team'], ['all', 'All your teams']].map(([v, l]) => `<button data-fb-dash="${v}" class="${(dashAll ? 'all' : 'main') === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const seg = `<div class="seg">${[['main', 'Main team'], ['all', 'All your teams']].map(([v, l]) => `<button data-fb-dash="${v}" class="${(dashAll ? 'all' : 'main') === v ? 'on' : ''}" aria-pressed="${(dashAll ? 'all' : 'main') === v}">${l}</button>`).join('')}</div>`;
   return `<section class="set-card">
       <div class="set-row"><div><b>Main team</b><p class="muted">The Football page opens on it.</p></div>${teams.length
         ? `<select data-fb-main aria-label="Main team">${teams.map((t) => `<option value="${t.id}"${t === main ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`

@@ -325,6 +325,7 @@ struct FootballView: View {
                         Image(systemName: reminders.has(rem.key) ? "bell.fill" : "bell")
                     }
                     .buttonStyle(.borderless)
+                    .accessibilityLabel(reminders.has(rem.key) ? "Reminder set" : "Remind me")
                 }
             }
             Text(title).font(.ag(14, .semibold))

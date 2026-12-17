@@ -39,8 +39,12 @@ function toast(msg, kind = '') {
   el.className = 'toast ' + kind;
   el.innerHTML = setLinks(esc(msg));   // "Settings › Playback" in a message opens that page
   $('#toasts').appendChild(el);
-  setTimeout(() => el.classList.add('out'), 3800);
-  setTimeout(() => el.remove(), 4300);
+  // an error stays longer, to be read; any notice stays while the pointer is on it
+  let left = kind === 'err' ? 9000 : 3800, from = Date.now(), timer = 0;
+  const go = () => { timer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 500); }, left); };
+  el.addEventListener('mouseenter', () => { clearTimeout(timer); left = Math.max(1500, left - (Date.now() - from)); });
+  el.addEventListener('mouseleave', () => { from = Date.now(); go(); });
+  go();
 }
 
 // at: { x, y } opens it at the pointer (a right-click) instead of under the anchor
@@ -79,10 +83,14 @@ document.addEventListener('mousedown', closeMenuOutside, true);
 onPipDoc('mousedown', closeMenuOutside, true);
 
 /* ───────────────────────────────── theme ───────────────────────────────── */
+/* accents: [colour, the text on it, the colour on a light palette]. The light palettes take the third, a deeper shade
+   with white text on it: the bright colours are made for dark backgrounds and are too pale for text, icons and the
+   focus ring on light ones (at least 4.5:1 against every light palette's surfaces). The player keeps the bright one
+   (--accent-vivid), since it sits on the picture. */
 const ACCENTS = {
-  blue: ['#6ea1ff', '#06142b'], violet: ['#a78bfa', '#150a33'], green: ['#3ecf8e', '#04170f'],
-  pink: ['#ff6b9d', '#2a0615'], amber: ['#ffb347', '#1a1204'], teal: ['#2dd4bf', '#03201c'],
-  coral: ['#ff7a59', '#2a0c04'], slate: ['#94a3b8', '#0f1520'],
+  blue: ['#6ea1ff', '#06142b', '#175ad3'], violet: ['#a78bfa', '#150a33', '#6940e2'], green: ['#3ecf8e', '#04170f', '#276e4e'],
+  pink: ['#ff6b9d', '#2a0615', '#be154e'], amber: ['#ffb347', '#1a1204', '#89570f'], teal: ['#2dd4bf', '#03201c', '#226d63'],
+  coral: ['#ff7a59', '#2a0c04', '#b53414'], slate: ['#94a3b8', '#0f1520', '#566377'],
 };
 /* palettes per mode: [label, background, panel] – the two colours are only for the preview dot in Settings */
 const PALETTES = {
@@ -113,9 +121,11 @@ function applyTheme() {
   root.dataset.palette = dark ? LS.get('tuner.darkPalette', 'midnight') : LS.get('tuner.lightPalette', 'soft');
   root.dataset.hero = LS.get('tuner.heroSize', 'standard');   // the dashboard's picture: standard, large or full (heroFit)
   heroFit();
-  const [a, ink] = ACCENTS[LS.get('tuner.accent', 'coral')] || ACCENTS.coral;
-  root.style.setProperty('--accent', a);
-  root.style.setProperty('--accent-ink', ink);
+  const [a, ink, deep] = ACCENTS[LS.get('tuner.accent', 'coral')] || ACCENTS.coral;
+  root.style.setProperty('--accent', dark ? a : deep);
+  root.style.setProperty('--accent-ink', dark ? ink : '#fff');
+  root.style.setProperty('--accent-vivid', a);
+  root.style.setProperty('--accent-vivid-ink', ink);
   $('#btnTheme use').setAttribute('href', dark ? '#i-sun' : '#i-moon');
   // the system's window buttons sit on the top bar: give them its colours
   const bar = getComputedStyle($('#topbar'));
@@ -130,6 +140,13 @@ $('#btnTheme').addEventListener('click', () => {
 });
 
 /* ─────────────────────────────── navigation ─────────────────────────────── */
+// Skip to content: the first thing on the page shown now that takes the focus, or the page itself
+$('#skipLink').addEventListener('click', (e) => {
+  e.preventDefault();
+  const view = [...$$('#views .view')].find((v) => !v.hidden) || $('#views');
+  const first = [...view.querySelectorAll('button:not([disabled]), a[href], input, select, [tabindex="0"]')].find((el) => el.offsetParent);
+  (first || $('#views')).focus();
+});
 function updateBack() { $('#btnBack').hidden = !(ui.hist.length || (ui.route === 'ws' && ws.detail)); }
 
 // what scrolls on the page shown now: Back puts it where it was
@@ -158,7 +175,7 @@ function go(route, { push = true } = {}) {
   ui.route = route;
   document.documentElement.dataset.route = route;   // for style.css (e.g. notifications away from Multi view's pictures)
   $$('#views > .view').forEach((v) => { v.hidden = v.id !== 'v-' + route; });
-  $$('#nav [data-route]').forEach((b) => b.classList.toggle('on', b.dataset.route === route));
+  $$('#nav [data-route]').forEach((b) => navOn(b, b.dataset.route === route));
   updateSwitcher();
   if (route === 'ws') renderWsChrome(); else { renderRoute(route); syncTopSearch(); syncNavState(); }
   updateBack();
@@ -222,12 +239,17 @@ function updateSwitcher() {
   const dot = $('#plDot');
   if (dot) { dot.className = 'dot ' + (p ? statusOf(p) : 'hidden'); }
 }
+// the menu's button for the page shown: marked, and said to be the current page (screen readers)
+function navOn(b, on) {
+  b.classList.toggle('on', on);
+  if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+}
 function syncNavState() {
   const inWs = ui.route === 'ws';
   $$('#nav [data-mode]').forEach((b) => {
     const m = b.dataset.mode;
     const on = inWs && ((m === 'guide' && ws.mode === 'live' && ws.lv === 'guide') || (m === 'live' && ws.mode === 'live' && ws.lv === 'channels') || (m !== 'live' && m !== 'guide' && m === ws.mode));
-    b.classList.toggle('on', on);
+    navOn(b, on);
     b.disabled = !state.playlists.length;
   });
 }
@@ -539,7 +561,15 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('[data-remove]')) { removeRecent(it.uid, card); return; }
   openItem(it);
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('card')) e.target.click(); });
+// Enter or the space bar on a card, a row, an episode or a programme: what a click on it does (they are not buttons:
+// there are buttons inside some of them). Not on a TV: the remote's OK is handled in tv.js.
+const KEY_CLICKS = '.card, .row.ch, .ep[data-act], .g-prog, .g-chan';
+document.addEventListener('keydown', (e) => {
+  if (TV || (e.key !== 'Enter' && e.key !== ' ') || e.ctrlKey || e.altKey || e.metaKey || !e.target.matches || !e.target.matches(KEY_CLICKS)) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();   // the space bar here is not play / pause (onAppKeydown)
+  e.target.click();
+});
 
 // A card's menu (#27): a right-click on a computer, a long press on OK on the TV (tv.js tvContext). Only what fits
 // the card: Remove from history only where it is history (the dashboard's "Recently watched" rails and Recently viewed).
@@ -637,7 +667,7 @@ const emptyState = (icon, title, text, action = '') => `<div class="empty-state"
 const addBtn = '<button class="btn" data-act="add-pl"><svg class="ic"><use href="#i-plus"/></svg>Add playlist</button>';
 function rail(title, items, { route, tagFn, subFn } = {}) {
   if (!items.length) return '';
-  return `<section class="rail"><div class="rail-head"><h3>${esc(title)}</h3>${route ? `<button class="link" data-act="goto" data-route="${route}">See all</button>` : ''}</div>
+  return `<section class="rail"><div class="rail-head"><h2>${esc(title)}</h2>${route ? `<button class="link" data-act="goto" data-route="${route}">See all</button>` : ''}</div>
     <div class="rail-row">${items.map((it) => cardHtml(it, { tag: tagFn && tagFn(it), sub: subFn && subFn(it) })).join('')}</div></section>`;
 }
 
@@ -673,7 +703,7 @@ function dashRail(title, list, toHtml, route, sec = '') {
   const live = list[0] && kindOf(list[0]) === 'live';
   const all = more ? `<button class="card more-card${live ? ' chan-card' : ' poster-card'}" data-act="goto" data-route="${route}"${sec ? ` data-sec="${sec}"` : ''} aria-label="Show all: ${esc(title)}">
     <span class="mc-in"><svg class="ic"><use href="#i-chev-right"/></svg><b>Show all</b></span></button>` : '';
-  return `<section class="rail"${sec.startsWith('recent-') ? ' data-history' : ''}><div class="rail-head"><h3>${esc(title)}</h3><span class="pill">${list.length}</span></div><div class="rail-row">${list.slice(0, more ? RAIL_MAX - 1 : RAIL_MAX).map(toHtml).join('')}${all}</div></section>`;
+  return `<section class="rail"${sec.startsWith('recent-') ? ' data-history' : ''}><div class="rail-head"><h2>${esc(title)}</h2><span class="pill">${list.length}</span></div><div class="rail-row">${list.slice(0, more ? RAIL_MAX - 1 : RAIL_MAX).map(toHtml).join('')}${all}</div></section>`;
 }
 // TMDB's trending titles: asked once per session and again when 6 hours old (the server keeps them that long).
 // null until they arrive, or when this build has no TMDB key: the dashboard then shows "Recently added".
@@ -793,6 +823,9 @@ function renderHero() {
   const meta = [String(info.releasedate || info.release_date || it.year || '').slice(0, 4), runtimeLabel(info),
     splitNames(info.genre || it.genre).slice(0, 3).join(', '), goodRating(info.rating || it.rating) && '★ ' + goodRating(info.rating || it.rating)].filter(Boolean);
   const plot = info.plot || info.description || it.plot || '';
+  // the slide is drawn anew: what had the keyboard's focus in it gets it back (Details, a dot, pause)
+  const had = box.contains(document.activeElement) && document.activeElement.dataset;
+  const refocus = had ? (had.act === 'hero-go' ? `[data-act="hero-go"][data-k="${had.k}"]` : had.act ? `[data-act="${had.act}"]` : '') : '';
   box.innerHTML = `<div class="hero-img${wide ? '' : ' poster'}" style="background-image:${esc(cssUrl(wide ? bd : poster))}"></div>
     ${wide ? '' : `<div class="hero-poster" style="background-image:${esc(cssUrl(poster))}"></div>`}
     <div class="hero-in"><div class="hero-eyebrow">${esc(KIND_LABEL[kindOf(it)] || 'Movie')} · ${esc(tag)}${pl ? ' · ' + esc(pl.name) : ''}</div>
@@ -800,12 +833,16 @@ function renderHero() {
       ${meta.length ? `<div class="hero-meta">${meta.map((m) => `<span>${esc(m)}</span>`).join('')}</div>` : ''}
       ${plot ? `<p class="hero-plot">${esc(plot)}</p>` : ''}
       <div class="hero-act"><button class="btn white" data-act="hero-open"><svg class="ic"><use href="#i-info"/></svg>Details</button>
-        ${hero.items.length > 1 ? `<div class="hero-dots">${hero.items.map((_, k) => {
+        ${hero.items.length > 1 ? `<div class="hero-dots">${TV ? '' : `<button class="hero-pause" data-act="hero-pause" aria-label="${heroStill() ? 'Play the slideshow' : 'Pause the slideshow'}" title="${heroStill() ? 'Play the slideshow' : 'Pause the slideshow'}"><svg class="ic fill"><use href="#${heroStill() ? 'i-play' : 'i-pause'}"/></svg></button>`}${hero.items.map((_, k) => {
           const on = k === hero.i % hero.items.length ? ' class="on"' : '';
           // on a TV only to show where you are: not buttons, so the remote's focus can't land on them
-          return TV ? `<span${on}></span>` : `<button data-act="hero-go" data-k="${k}"${on} aria-label="Show ${k + 1}"></button>`;
+          return TV ? `<span${on}></span>` : `<button data-act="hero-go" data-k="${k}"${on} aria-label="Show ${k + 1} of ${hero.items.length}"${on ? ' aria-current="true"' : ''}></button>`;
         }).join('')}</div>` : ''}</div></div>`;
+  if (refocus) { const el = box.querySelector(refocus); if (el) el.focus({ preventScroll: true }); }
 }
+// The slideshow stands still when paused by hand, or when the system asks for less motion
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const heroStill = () => (hero.paused == null ? reducedMotion.matches : hero.paused);   // paused: true, false, or not chosen
 // The dashboard's rows, in the order and with the ones shown that Settings › Dashboard sets: [{ id, on }]. A row this
 // version adds (and the list knows nothing of) goes in at its usual place, on.
 const DASH_ROWS = [
@@ -974,7 +1011,9 @@ function renderDashboard() {
   if (hero.items.length > 1) hero.timer = setInterval(() => {
     if (ui.route !== 'dashboard') { clearInterval(hero.timer); return; }
     const box = $('#heroBox');
-    if (box && box.matches(':hover')) { hero.at = Date.now(); return; }
+    // not while the pointer is over it, nor while the keyboard's focus is in it (on a computer: a TV's remote starts there)
+    if (box && (box.matches(':hover') || (!TV && box.contains(document.activeElement)))) { hero.at = Date.now(); return; }
+    if (heroStill()) { hero.at = Date.now(); return; }
     if (Date.now() - hero.at < 8000) return;
     hero.i = (hero.i + 1) % hero.items.length;
     hero.at = Date.now();
@@ -1044,7 +1083,7 @@ function renderPlaylists() {
         ${few && all.length < 2 ? '' : `<button class="pill-btn" data-act="src-sort"><svg class="ic"><use href="#i-sort"/></svg>${esc(sortLabel)}<svg class="ic chev"><use href="#i-chev-down"/></svg></button>`}
         ${few ? '<button class="btn" data-act="add-pl"><svg class="ic"><use href="#i-plus"/></svg>Add playlist</button>' : ''}
       </div>
-      <div class="src-list">${list.length ? list.map((p) => `<div class="src-row${p.id === cur ? ' on' : ''}" data-pid="${esc(p.id)}" tabindex="0" role="button">
+      <div class="src-list">${list.length ? list.map((p) => `<div class="src-row${p.id === cur ? ' on' : ''}" data-pid="${esc(p.id)}" tabindex="0" role="group" aria-label="${esc(p.name)}">
         ${srcIcon(p)}
         <div class="src-info"><b>${esc(p.name)}</b><small>${srcMeta(p)}</small></div>
         <div class="src-act">
@@ -1216,7 +1255,7 @@ function removeRecent(uid, from = null) {
     const back = () => {
       view.scrollTop = top;
       if (!TV || !near) return;
-      const row = [...view.querySelectorAll('section')].find((sec) => sec.querySelector('h3')?.firstChild?.textContent === near.row);
+      const row = [...view.querySelectorAll('section')].find((sec) => sec.querySelector('h2, h3')?.firstChild?.textContent === near.row);
       const el = (row && row.querySelector(`.card[data-uid="${CSS.escape(near.uid)}"]`)) || view.querySelector(`.card[data-uid="${CSS.escape(near.uid)}"]`);
       if (el) tvFocus(el);
     };
@@ -1231,7 +1270,7 @@ function removeRecent(uid, from = null) {
 function cardNeighbor(card) {
   const sib = (el, dir) => { for (let x = el[dir]; x; x = x[dir]) if (x.matches && x.matches('.card[data-uid]')) return x; return null; };
   const sec = card.closest('section');
-  const title = (sec) => sec?.querySelector('h3')?.firstChild?.textContent || '';
+  const title = (sec) => sec?.querySelector('h2, h3')?.firstChild?.textContent || '';
   const next = sib(card, 'nextElementSibling') || sib(card, 'previousElementSibling');
   if (next) return { uid: next.dataset.uid, row: title(sec) };
   for (let s = sec && sec.nextElementSibling; s; s = s.nextElementSibling) {
@@ -1480,7 +1519,7 @@ function updatesCard() {
   else if (st.state === 'error') { line = `Couldn’t update: ${esc(st.message || 'unknown error')}`; btn = '<button class="btn" data-act="upd-check">Try again</button>' + (info.releasesUrl ? ' <button class="btn ghost" data-act="upd-open">Open releases page</button>' : ''); }
   const auto = LS.get('tuner.autoUpdate', true);
   const ch = updChannel();
-  const chSeg = `<div class="seg">${[['stable', 'Stable'], ['test', 'Test']].map(([v, l]) => `<button data-act="upd-channel" data-val="${v}" class="${ch === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const chSeg = `<div class="seg">${[['stable', 'Stable'], ['test', 'Test']].map(([v, l]) => `<button data-act="upd-channel" data-val="${v}" class="${ch === v ? 'on' : ''}" aria-pressed="${ch === v}">${l}</button>`).join('')}</div>`;
   return `<section class="set-card">
     <div class="set-row"><div><b>AG Horizon ${uiVersion() ? 'v' + esc(uiVersion()) : ''}</b><p class="muted">${line}</p>${uiUpd.st && uiUpd.st.ready && uiUpd.st.ready !== uiUpd.st.version ? `<p class="muted">Version ${esc(uiUpd.st.ready)} is downloaded and is used the next time AG Horizon starts.</p>` : ''}${uiUpd.err ? `<p class="muted">The update to the app’s pages didn’t work: ${esc(uiUpd.err)}</p>` : ''}</div><div class="upd-btns">${whatsNewBtn} ${btn}</div></div>
     <div class="set-row"><div><b>Check for updates when the app starts</b></div><label class="switch"><input type="checkbox" data-set="autoUpdate"${auto ? ' checked' : ''}><span></span></label></div>
@@ -1728,7 +1767,7 @@ function renderSettings() {
   const compat = LS.get('tuner.compat', 'auto');
   const autonext = LS.get('tuner.autonext', true);
   const keepHevc = LS.get('tuner.keepHevc', true);
-  const seg = (key, cur, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${key}" data-val="${v}" class="${cur === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  const seg = (key, cur, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${key}" data-val="${v}" class="${cur === v ? 'on' : ''}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
   const palSeg = (mode) => seg(mode + 'Palette', LS.get(`tuner.${mode}Palette`, mode === 'dark' ? 'midnight' : 'soft'),
     Object.entries(PALETTES[mode]).map(([k, [l, a, b]]) => [k, `<i class="pal-dot" style="--a:${a};--b:${b}"></i>${l}`]));
   // One sub-page of Settings: its name and icon in the menu, the line under its title, and its cards.
@@ -1741,7 +1780,7 @@ function renderSettings() {
       <div class="set-row"><div><b>Time format</b><p class="muted">How times show: in the guide, on the Football page, in the player.</p></div>${seg('clock', clock24() ? '24' : '12', [['24', '24-hour (15:00)'], ['12', '12-hour (3:00 PM)']])}</div>
       <div class="set-row"><div><b>Dark palette</b><p class="muted">Used when the app is dark. OLED black suits OLED screens and dark rooms.</p></div>${palSeg('dark')}</div>
       <div class="set-row"><div><b>Light palette</b><p class="muted">Used when the app is light. Channel logos get a dark backdrop so white logos stay visible.</p></div>${palSeg('light')}</div>
-      <div class="set-row"><div><b>Accent colour</b></div><div class="swatches">${Object.entries(ACCENTS).map(([k, [c]]) => `<button class="swatch${accent === k ? ' on' : ''}" data-set="accent" data-val="${k}" style="--c:${c}" title="${k}" aria-label="${k}"></button>`).join('')}</div></div>
+      <div class="set-row"><div><b>Accent colour</b></div><div class="swatches">${Object.entries(ACCENTS).map(([k, [c]]) => `<button class="swatch${accent === k ? ' on' : ''}" aria-pressed="${accent === k}" data-set="accent" data-val="${k}" style="--c:${c}" title="${k}" aria-label="${k}"></button>`).join('')}</div></div>
     </section>`)}
     ${pane('Dashboard', 'i-dashboard', 'What the dashboard shows, and in which order.', `<section class="set-card">
       <div class="set-row"><div><b>Auto sort</b><p class="muted">What you watched last moves up: watch a series, and Recently watched series comes first. Your favorites always stay at the top. Switch off to set the order yourself.</p></div><label class="switch"><input type="checkbox" data-dash-auto${dashAuto() ? ' checked' : ''}><span></span></label></div></section>
@@ -1885,6 +1924,7 @@ $('#views').addEventListener('click', (e) => {
     }
     case 'hero-open': { const c = hero.items[hero.i % hero.items.length]; if (c) openItem(c.it); break; }
     case 'hero-go': hero.i = Number(a.dataset.k); hero.at = Date.now(); renderHero(); break;
+    case 'hero-pause': hero.paused = !heroStill(); hero.at = Date.now(); renderHero(); break;
     case 'hist-clear': state.recent = []; LS.set('tuner.recent', []); syncHistoryCleared(); renderRoute(ui.route); toast('History cleared'); break;
     case 'favs-clear': askConfirm({ title: 'Remove all favorites?', text: 'This can’t be undone.', ok: 'Remove all', danger: true })
       .then((yes) => { if (yes) { state.favs.clear(); state.favdata = {}; persistFavs(); renderRoute(ui.route); toast('Favorites cleared'); } }); break;

@@ -420,8 +420,8 @@ function subSettingsCard() {
 // The appearance controls, shared by Settings › Languages and the Appearance panel in the player.
 function subLookControls() {
   const l = subLook();
-  const seg = (key, opts) => `<div class="seg">${opts.map(([v, label]) => `<button data-sublook="${key}" data-val="${v}" class="${l[key] === v ? 'on' : ''}">${label}</button>`).join('')}</div>`;
-  const swatches = (key, opts) => `<div class="swatches">${opts.map(([v, label]) => `<button class="swatch${l[key] === v ? ' on' : ''}" data-sublook="${key}" data-val="${v}" style="--c:${v}" title="${label}" aria-label="${label}"></button>`).join('')}</div>`;
+  const seg = (key, opts) => `<div class="seg">${opts.map(([v, label]) => `<button data-sublook="${key}" data-val="${v}" class="${l[key] === v ? 'on' : ''}" aria-pressed="${l[key] === v}">${label}</button>`).join('')}</div>`;
+  const swatches = (key, opts) => `<div class="swatches">${opts.map(([v, label]) => `<button class="swatch${l[key] === v ? ' on' : ''}" aria-pressed="${l[key] === v}" data-sublook="${key}" data-val="${v}" style="--c:${v}" title="${label}" aria-label="${label}"></button>`).join('')}</div>`;
   return {
     size: seg('size', SUB_SIZES),
     font: `<select data-sublook="font">${SUB_FONTS.map(([v, label]) => `<option value="${v}"${l.font === v ? ' selected' : ''}>${label}</option>`).join('')}</select>`,
