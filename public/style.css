@@ -1154,9 +1154,9 @@ html.tv ::-webkit-scrollbar { width: 0; height: 0; display: none; }
 #v-dashboard::-webkit-scrollbar { width: 0; height: 0; display: none; }
 html.tv * { scrollbar-width: none; }
 /* the focus ring: what the remote is on */
-html.tv :focus { outline: 1px solid var(--accent); outline-offset: 2px; scroll-margin: 28px; }
+html.tv :focus { outline: 2px solid var(--accent); outline-offset: 2px; scroll-margin: 28px; }   /* 2 px: 1 px was hard to see from the sofa, 3 px heavy */
 html.tv .card:focus { outline: none; }
-html.tv .card:focus .c-img, html.tv .chan-card:focus { outline: 1px solid var(--accent); outline-offset: 2px; }
+html.tv .card:focus .c-img, html.tv .chan-card:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 html.tv .card:focus .c-img { transform: translateY(-2px); box-shadow: var(--shadow); }
 html.tv .card:focus .c-title { color: var(--text); }
 html.tv .row.ch:focus, html.tv .ep:focus, html.tv .sw-row:focus, html.tv .cat:focus, html.tv .menu-i:focus, html.tv .g-prog:focus, html.tv .g-chan:focus { outline-offset: -1px; }

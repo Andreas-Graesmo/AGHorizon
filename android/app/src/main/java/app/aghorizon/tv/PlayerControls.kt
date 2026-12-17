@@ -488,7 +488,7 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
             b.background = null
             if (android.os.Build.VERSION.SDK_INT >= 26) b.defaultFocusHighlightEnabled = false
             tintIn(b, if (b.hasFocus()) accent else Color.WHITE)
-            b.setOnFocusChangeListener { v, has -> tintIn(v, if (has) accent else Color.WHITE) }
+            b.setOnFocusChangeListener { v, has -> tintIn(v, if (has) accent else Color.WHITE); grow(v, has, 1.2f) }
         }
         // "Next episode": a white pill, the accent colour with the focus, like play / pause
         if (android.os.Build.VERSION.SDK_INT >= 26) btnNextEp.defaultFocusHighlightEnabled = false
@@ -498,7 +498,8 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
             addState(intArrayOf(android.R.attr.state_focused), pill(accent))
             addState(intArrayOf(), pill(Color.WHITE))
         }
-        val nextInk = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(Color.WHITE, Color.rgb(0x10, 0x13, 0x1a)))
+        // the words on the accent in its dark ink, as on the app's buttons: white on a light accent was hard to read
+        val nextInk = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(INK, Color.rgb(0x10, 0x13, 0x1a)))
         btnNextEp.setTextColor(nextInk)
         // a play icon before the words, the same colour as them
         val icon = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 18f, btnNextEp.resources.displayMetrics).toInt()
@@ -518,6 +519,7 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
             arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
             intArrayOf(INK, Color.parseColor("#0b0f19")),
         )
+        btnPlay.setOnFocusChangeListener { v, has -> grow(v, has, 1.1f) }
         // the bar: what has played and the dot in white; with the focus both in the accent colour, the dot larger (#35;
         // owner's request: the whole bar, handle included). Set as the focus comes and goes, like the buttons above.
         seek.thumb = StateListDrawable().apply {
@@ -534,6 +536,11 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
     }
 
     private fun oval(color: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+
+    /** A button with the focus a little larger: the accent colour alone was hard to tell from white with a pale accent. */
+    private fun grow(v: View, has: Boolean, by: Float) {
+        v.animate().scaleX(if (has) by else 1f).scaleY(if (has) by else 1f).setDuration(120).start()
+    }
 
     /** The icons and text in v (the button, or the views it is made of) in this colour. */
     private fun tintIn(v: View, color: Int) {
