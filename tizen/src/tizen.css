@@ -85,7 +85,7 @@ html.tv .dt-bg.blur::before { filter: brightness(.35); }
 .tzp-pick { position: absolute; left: 46px; bottom: 132px; min-width: 320px; max-width: 560px; max-height: calc(100vh - 250px); overflow: auto; padding: 6px; border-radius: 12px;
   background: #171d2d; border: 1px solid #222a40; box-shadow: 0 12px 40px rgba(0, 0, 0, .6); }
 .tzp-pick[hidden] { display: none; }
-.tzp-pick-t { padding: 8px 14px; color: #8791a8; font-size: 14px; text-transform: uppercase; letter-spacing: .06em; }
+.tzp-pick-t { padding: 8px 14px; color: #909aaf; font-size: 14px; text-transform: uppercase; letter-spacing: .06em; }
 .tzp-pick p { padding: 8px 14px; margin: 0; color: #e7eaf3; }
 .tzp .tzp-pick button { display: block; width: 100%; height: auto; min-height: 46px; margin: 0; padding: 0 20px 0 14px; border: 2px solid transparent; border-radius: 8px;
   text-align: left; font-size: 17px; font-weight: 500; color: #e7eaf3; }

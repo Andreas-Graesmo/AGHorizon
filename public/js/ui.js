@@ -79,10 +79,14 @@ document.addEventListener('mousedown', closeMenuOutside, true);
 onPipDoc('mousedown', closeMenuOutside, true);
 
 /* ───────────────────────────────── theme ───────────────────────────────── */
+/* accents: [colour, the text on it, the colour on a light palette]. The light palettes take the third, a deeper shade
+   with white text on it: the bright colours are made for dark backgrounds and are too pale for text, icons and the
+   focus ring on light ones (at least 4.5:1 against every light palette's surfaces). The player keeps the bright one
+   (--accent-vivid), since it sits on the picture. */
 const ACCENTS = {
-  blue: ['#6ea1ff', '#06142b'], violet: ['#a78bfa', '#150a33'], green: ['#3ecf8e', '#04170f'],
-  pink: ['#ff6b9d', '#2a0615'], amber: ['#ffb347', '#1a1204'], teal: ['#2dd4bf', '#03201c'],
-  coral: ['#ff7a59', '#2a0c04'], slate: ['#94a3b8', '#0f1520'],
+  blue: ['#6ea1ff', '#06142b', '#175ad3'], violet: ['#a78bfa', '#150a33', '#6940e2'], green: ['#3ecf8e', '#04170f', '#276e4e'],
+  pink: ['#ff6b9d', '#2a0615', '#be154e'], amber: ['#ffb347', '#1a1204', '#89570f'], teal: ['#2dd4bf', '#03201c', '#226d63'],
+  coral: ['#ff7a59', '#2a0c04', '#b53414'], slate: ['#94a3b8', '#0f1520', '#566377'],
 };
 /* palettes per mode: [label, background, panel] – the two colours are only for the preview dot in Settings */
 const PALETTES = {
@@ -113,9 +117,11 @@ function applyTheme() {
   root.dataset.palette = dark ? LS.get('tuner.darkPalette', 'midnight') : LS.get('tuner.lightPalette', 'soft');
   root.dataset.hero = LS.get('tuner.heroSize', 'standard');   // the dashboard's picture: standard, large or full (heroFit)
   heroFit();
-  const [a, ink] = ACCENTS[LS.get('tuner.accent', 'coral')] || ACCENTS.coral;
-  root.style.setProperty('--accent', a);
-  root.style.setProperty('--accent-ink', ink);
+  const [a, ink, deep] = ACCENTS[LS.get('tuner.accent', 'coral')] || ACCENTS.coral;
+  root.style.setProperty('--accent', dark ? a : deep);
+  root.style.setProperty('--accent-ink', dark ? ink : '#fff');
+  root.style.setProperty('--accent-vivid', a);
+  root.style.setProperty('--accent-vivid-ink', ink);
   $('#btnTheme use').setAttribute('href', dark ? '#i-sun' : '#i-moon');
   // the system's window buttons sit on the top bar: give them its colours
   const bar = getComputedStyle($('#topbar'));
