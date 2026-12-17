@@ -799,6 +799,9 @@ function renderHero() {
   const meta = [String(info.releasedate || info.release_date || it.year || '').slice(0, 4), runtimeLabel(info),
     splitNames(info.genre || it.genre).slice(0, 3).join(', '), goodRating(info.rating || it.rating) && '★ ' + goodRating(info.rating || it.rating)].filter(Boolean);
   const plot = info.plot || info.description || it.plot || '';
+  // the slide is drawn anew: what had the keyboard's focus in it gets it back (Details, a dot, pause)
+  const had = box.contains(document.activeElement) && document.activeElement.dataset;
+  const refocus = had ? (had.act === 'hero-go' ? `[data-act="hero-go"][data-k="${had.k}"]` : had.act ? `[data-act="${had.act}"]` : '') : '';
   box.innerHTML = `<div class="hero-img${wide ? '' : ' poster'}" style="background-image:${esc(cssUrl(wide ? bd : poster))}"></div>
     ${wide ? '' : `<div class="hero-poster" style="background-image:${esc(cssUrl(poster))}"></div>`}
     <div class="hero-in"><div class="hero-eyebrow">${esc(KIND_LABEL[kindOf(it)] || 'Movie')} · ${esc(tag)}${pl ? ' · ' + esc(pl.name) : ''}</div>
@@ -806,12 +809,16 @@ function renderHero() {
       ${meta.length ? `<div class="hero-meta">${meta.map((m) => `<span>${esc(m)}</span>`).join('')}</div>` : ''}
       ${plot ? `<p class="hero-plot">${esc(plot)}</p>` : ''}
       <div class="hero-act"><button class="btn white" data-act="hero-open"><svg class="ic"><use href="#i-info"/></svg>Details</button>
-        ${hero.items.length > 1 ? `<div class="hero-dots">${hero.items.map((_, k) => {
+        ${hero.items.length > 1 ? `<div class="hero-dots">${TV ? '' : `<button class="hero-pause" data-act="hero-pause" aria-label="${heroStill() ? 'Play the slideshow' : 'Pause the slideshow'}" title="${heroStill() ? 'Play the slideshow' : 'Pause the slideshow'}"><svg class="ic fill"><use href="#${heroStill() ? 'i-play' : 'i-pause'}"/></svg></button>`}${hero.items.map((_, k) => {
           const on = k === hero.i % hero.items.length ? ' class="on"' : '';
           // on a TV only to show where you are: not buttons, so the remote's focus can't land on them
-          return TV ? `<span${on}></span>` : `<button data-act="hero-go" data-k="${k}"${on} aria-label="Show ${k + 1}"></button>`;
+          return TV ? `<span${on}></span>` : `<button data-act="hero-go" data-k="${k}"${on} aria-label="Show ${k + 1} of ${hero.items.length}"${on ? ' aria-current="true"' : ''}></button>`;
         }).join('')}</div>` : ''}</div></div>`;
+  if (refocus) { const el = box.querySelector(refocus); if (el) el.focus({ preventScroll: true }); }
 }
+// The slideshow stands still when paused by hand, or when the system asks for less motion
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const heroStill = () => (hero.paused == null ? reducedMotion.matches : hero.paused);   // paused: true, false, or not chosen
 // The dashboard's rows, in the order and with the ones shown that Settings › Dashboard sets: [{ id, on }]. A row this
 // version adds (and the list knows nothing of) goes in at its usual place, on.
 const DASH_ROWS = [
@@ -980,7 +987,9 @@ function renderDashboard() {
   if (hero.items.length > 1) hero.timer = setInterval(() => {
     if (ui.route !== 'dashboard') { clearInterval(hero.timer); return; }
     const box = $('#heroBox');
-    if (box && box.matches(':hover')) { hero.at = Date.now(); return; }
+    // not while the pointer is over it, nor while the keyboard's focus is in it (on a computer: a TV's remote starts there)
+    if (box && (box.matches(':hover') || (!TV && box.contains(document.activeElement)))) { hero.at = Date.now(); return; }
+    if (heroStill()) { hero.at = Date.now(); return; }
     if (Date.now() - hero.at < 8000) return;
     hero.i = (hero.i + 1) % hero.items.length;
     hero.at = Date.now();
@@ -1891,6 +1900,7 @@ $('#views').addEventListener('click', (e) => {
     }
     case 'hero-open': { const c = hero.items[hero.i % hero.items.length]; if (c) openItem(c.it); break; }
     case 'hero-go': hero.i = Number(a.dataset.k); hero.at = Date.now(); renderHero(); break;
+    case 'hero-pause': hero.paused = !heroStill(); hero.at = Date.now(); renderHero(); break;
     case 'hist-clear': state.recent = []; LS.set('tuner.recent', []); syncHistoryCleared(); renderRoute(ui.route); toast('History cleared'); break;
     case 'favs-clear': askConfirm({ title: 'Remove all favorites?', text: 'This can’t be undone.', ok: 'Remove all', danger: true })
       .then((yes) => { if (yes) { state.favs.clear(); state.favdata = {}; persistFavs(); renderRoute(ui.route); toast('Favorites cleared'); } }); break;

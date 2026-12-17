@@ -312,9 +312,15 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .hero-meta span + span::before { content: "·"; margin: 0 8px; opacity: .6; }
 .hero-plot { margin-top: 12px; max-width: min(640px, 50%); font-size: 14px; line-height: 1.55; color: color-mix(in srgb, var(--text) 82%, transparent); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .hero-act { display: flex; align-items: center; margin-top: 18px; gap: 10px; }
-.hero-dots { margin-left: auto; display: flex; align-items: center; gap: 6px; margin-right: 6px; }
+.hero-dots { margin-left: auto; display: flex; align-items: center; gap: 0; margin-right: 0; }
 /* a slim mark each (::before), in a taller target to click than it looks */
-.hero-dots > * { appearance: none; border: 0; background: none; padding: 0; height: 24px; display: flex; align-items: center; cursor: pointer; }
+.hero-dots > * { appearance: none; border: 0; background: none; padding: 0; height: 24px; min-width: 24px; display: flex; align-items: center; justify-content: center; cursor: pointer; }   /* 24 × 24 to click on */
+html.tv .hero-dots > * { min-width: 0; margin: 0 3px; }
+.hero-dots > .hero-pause { color: var(--text); opacity: .7; margin-right: 4px; border-radius: 6px; }
+.hero-dots > .hero-pause::before { display: none; }
+.hero-dots > .hero-pause:hover { opacity: 1; }
+.hero-pause .ic { width: 12px; height: 12px; }
+:root[data-theme=light] .hero-pause { color: #fff; }
 .hero-dots > *::before { content: ""; width: 6px; height: 5px; border-radius: 5px; background: color-mix(in srgb, var(--text) 35%, transparent); transition: width .2s, background .2s; }
 .hero-dots > .on::before { width: 22px; background: var(--text); }
 .hero-dots > button:hover::before { background: color-mix(in srgb, var(--text) 70%, transparent); }
@@ -683,6 +689,8 @@ html[data-route="multiview"] #toasts { top: 56px; bottom: auto; left: auto; righ
 html.tv .bs-logo { width: 110px; height: 110px; }
 html.tv .bs-text { font-size: 20px; }
 @media (prefers-reduced-motion: reduce) { .bs-logo, .bs-bar.busy i { animation: none; } }
+/* less motion asked for by the system: no sliding, growing or fading, and the slideshow stands still (ui.js heroStill) */
+@media (prefers-reduced-motion: reduce) { *:not(.spinner), *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }
 .flash { position: fixed; top: 76px; right: 24px; z-index: 200; background: rgba(0, 0, 0, .78); color: #fff; font-size: 22px; font-weight: 700; padding: 10px 20px; border-radius: 12px; font-variant-numeric: tabular-nums; }
 .menu { position: fixed; z-index: 300; min-width: 220px; max-width: min(560px, calc(100vw - 16px)); max-height: min(70vh, 560px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 6px; }
 .menu-h { padding: 6px 10px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); font-weight: 700; }
