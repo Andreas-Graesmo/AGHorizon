@@ -159,6 +159,7 @@ struct SearchView: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.search)
                 if !query.isEmpty {
                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }
+                        .accessibilityLabel("Clear search")
                 }
             }
             .padding(.horizontal, 12).frame(height: 40)
