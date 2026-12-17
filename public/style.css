@@ -356,6 +356,9 @@ html.tv .hero-dots > * { cursor: default; }
 .cat:hover { background: var(--panel); }
 .cat.on { background: var(--sel); border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--accent); }
 .cat.on .count { color: var(--accent); }
+/* light palettes: the words in the text colour, since the accent's tint behind them darkens the background too much for
+   the accent itself (the tint and the edge still mark the one picked) */
+:root[data-theme=light] .cat.on, :root[data-theme=light] .cat.on .count, :root[data-theme=light] .set-link[aria-current] { color: var(--text); }
 .cat-list.compact .cat { min-height: 24px; padding-top: 3px; padding-bottom: 3px; font-size: 13px; }
 /* choosing which categories show (the sliders button) */
 .cat-note { margin: 4px 4px 8px; font-size: 12px; color: var(--muted); line-height: 1.4; }
