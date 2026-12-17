@@ -455,12 +455,16 @@ test('static files: types, index, missing, outside the folder', async () => {
   assert.strictEqual(r.headers['cache-control'], 'no-cache');
   assert.strictEqual(r.headers['content-length'], String(r.body.length));
   assert.strictEqual(r.text, '<!doctype html><title>parity</title>');
+  // the pages run only the app's own scripts (and the checked player libraries from the CDN): no inline ones
+  assert.match(r.headers['content-security-policy'], /script-src 'self' https:\/\/cdn\.jsdelivr\.net;/);
+  assert.match(r.headers['content-security-policy'], /object-src 'none'.*frame-ancestors 'none'/);
   // a validator, so the web view keeps the scripts it compiled: the same file again is "not modified"
   assert.match(r.headers.etag, /^"[0-9a-f]+-[0-9a-f]+"$/);
   const again = await req('/', { headers: { 'If-None-Match': r.headers.etag } });
   assert.deepStrictEqual([again.status, again.body.length, again.headers.etag], [304, 0, r.headers.etag]);
   assert.strictEqual((await req('/', { headers: { 'If-None-Match': '"other"' } })).status, 200);
   assert.strictEqual((await req('/style.css')).headers['content-type'], 'text/css; charset=utf-8');
+  assert.strictEqual((await req('/style.css')).headers['content-security-policy'], undefined);   // pages only
   assert.strictEqual((await req('/data.bin')).headers['content-type'], 'application/octet-stream');
   r = await req('/sub/a%20b.js');
   assert.deepStrictEqual([r.status, r.headers['content-type'], r.text], [200, 'text/javascript; charset=utf-8', 'x=1']);

@@ -136,6 +136,14 @@ fn mime(path: &Path) -> &'static str {
     }
 }
 
+/// The pages' Content-Security-Policy: scripts only the app's own (and the player libraries from the CDN, which the
+/// page checks by hash, player.js), no inline script or event attribute, no plugins, never inside another site's frame.
+/// Pictures, video and requests go wherever the person's playlists, guides and the services the app uses are; inline
+/// styles (style="…") stay allowed; ipc: and http://ipc.localhost are Tauri's own channel to the desktop app.
+const PAGE_CSP: &str = "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; \
+    img-src * data: blob:; media-src * data: blob:; connect-src * data: blob: ipc: http://ipc.localhost; font-src 'self' data:; \
+    worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+
 /// serveStatic(): decodeURIComponent, no NUL, "/" is index.html, nothing outside the folder.
 async fn serve_static(public: &Path, pathname: &str, if_none_match: Option<&str>) -> Resp {
     let Ok(p) = percent_encoding::percent_decode_str(pathname).decode_utf8() else { return send(400, "Bad request", &[]) };
@@ -187,14 +195,16 @@ async fn serve_static(public: &Path, pathname: &str, if_none_match: Option<&str>
         Err(_) => return send(404, "Not found", &[]),
     };
     let body = http_body_util::StreamBody::new(futures_util::StreamExt::map(tokio_util_like::ReaderStream::new(f), |r| r.map(hyper::body::Frame::data)));
-    hyper::Response::builder()
+    let mut b = hyper::Response::builder()
         .status(200)
         .header("content-type", mime(&file))
         .header("content-length", meta.len().to_string())
         .header("cache-control", "no-cache")
-        .header("etag", &etag)
-        .body(body.boxed())
-        .expect("valid response")
+        .header("etag", &etag);
+    if mime(&file).starts_with("text/html") {
+        b = b.header("content-security-policy", PAGE_CSP);
+    }
+    b.body(body.boxed()).expect("valid response")
 }
 
 /// A file as a stream of chunks (what tokio-util's ReaderStream does), without the extra crate.
