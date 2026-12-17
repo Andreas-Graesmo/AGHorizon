@@ -137,7 +137,7 @@ fn mime(path: &Path) -> &'static str {
 }
 
 /// serveStatic(): decodeURIComponent, no NUL, "/" is index.html, nothing outside the folder.
-async fn serve_static(public: &Path, pathname: &str) -> Resp {
+async fn serve_static(public: &Path, pathname: &str, if_none_match: Option<&str>) -> Resp {
     let Ok(p) = percent_encoding::percent_decode_str(pathname).decode_utf8() else { return send(400, "Bad request", &[]) };
     if p.contains('\0') {
         return send(400, "Bad request", &[]);
@@ -170,6 +170,18 @@ async fn serve_static(public: &Path, pathname: &str) -> Resp {
         Ok(m) if m.is_file() => m,
         _ => return send(404, "Not found", &[]),
     };
+    // a validator: the page's scripts come back as "not modified", so the web view keeps the code it compiled
+    // last time instead of compiling them again on every start (which a TV feels)
+    let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
+    let etag = format!("\"{:x}-{:x}\"", meta.len(), modified);
+    if if_none_match.is_some_and(|v| v.split(',').any(|t| t.trim() == etag)) {
+        return hyper::Response::builder()
+            .status(304)
+            .header("etag", &etag)
+            .header("cache-control", "no-cache")
+            .body(http_body_util::Empty::new().map_err(|never| match never {}).boxed())
+            .expect("valid response");
+    }
     let f = match tokio::fs::File::open(&file).await {
         Ok(f) => f,
         Err(_) => return send(404, "Not found", &[]),
@@ -180,6 +192,7 @@ async fn serve_static(public: &Path, pathname: &str) -> Resp {
         .header("content-type", mime(&file))
         .header("content-length", meta.len().to_string())
         .header("cache-control", "no-cache")
+        .header("etag", &etag)
         .body(body.boxed())
         .expect("valid response")
 }
@@ -298,7 +311,8 @@ async fn route(cfg: Arc<Config>, req: Request<()>, body: &mut Option<Incoming>) 
     if !path.starts_with("/api/") {
         // the pages: the built-in ones, or an interface update's (ui_update.rs)
         let root = ui_update::root().unwrap_or_else(|| cfg.public_dir.clone());
-        return serve_static(&root, &path).await;
+        let inm = req.headers().get("if-none-match").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+        return serve_static(&root, &path, inm.as_deref()).await;
     }
     let range = req.headers().get("range").and_then(|v| v.to_str().ok()).map(|s| s.to_string());
     let agent = req.headers().get("user-agent").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();

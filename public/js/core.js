@@ -334,7 +334,7 @@ const listStore = {
   },
   // written a piece at a time when the page is idle, one list after another
   chain: Promise.resolve(),
-  save(key, res, print, sig, piece = LIST_PIECE) {
+  save(key, res, print, sig, piece = LIST_PIECE, prep = null) {
     const job = async () => {
       if (listPrints[key] !== print) return;   // replaced, or the playlist edited or removed, before its turn
       const gen = Date.now().toString(36), parts = {}, extra = {};
@@ -343,7 +343,8 @@ const listStore = {
         parts[field] = Math.ceil(v.length / piece);
         for (let i = 0; i * piece < v.length; i++) {
           await listIdle();
-          await this.put(`${key}#${gen}#${field}#${i}`, v.slice(i * piece, (i + 1) * piece));
+          const part = v.slice(i * piece, (i + 1) * piece);
+          await this.put(`${key}#${gen}#${field}#${i}`, prep ? part.map(prep) : part);
         }
       }
       if (listPrints[key] !== print) { await this.dropPieces(key, gen); return; }   // replaced meanwhile
@@ -531,9 +532,21 @@ const EPG_FRESH = 30 * 60e3, EPG_KEPT = 6 * 3600e3, EPG_PIECE = 150;
 const epgBehind = {};   // playlist id -> a background fetch is waiting or running
 const epgSig = (p, url) => listSig(p) + '|' + hashStr(url);
 function epgShow(p, data) {
-  const lower = {};
-  for (const k in data.programmes) lower[k.toLowerCase()] = data.programmes[k];
+  const lower = {};   // guide id in lower case -> the id
+  for (const k of Object.keys(data.programmes)) lower[k.toLowerCase()] = k;
   state.epg[p.id] = { ...data, lower };
+}
+// A kept guide's channels are kept as text, and each is read only when it is first looked at: reading thousands of
+// channels' programmes at start held a TV up for seconds.
+function epgLazy(entries) {
+  const out = {};
+  for (const [id, text] of entries) {
+    Object.defineProperty(out, id, {
+      enumerable: true, configurable: true,
+      get() { let v; try { v = typeof text === 'string' ? JSON.parse(text) : text; } catch { v = []; } Object.defineProperty(out, id, { value: v, enumerable: true, writable: true, configurable: true }); return v; },
+    });
+  }
+  return out;
 }
 async function loadEpg(p, force, { background = false } = {}) {
   const info = state.cache[p.id];
@@ -544,10 +557,8 @@ async function loadEpg(p, force, { background = false } = {}) {
     const t0 = performance.now();
     const kept = await listStore.load(gkey, epgSig(p, url)).catch(() => null);
     const g = kept && kept.res;
-    if (g && Date.now() - g.parsedAt < EPG_KEPT && state.cache[p.id] === info && !state.epg[p.id]) {
-      const programmes = {};
-      for (const [id, list] of g.entries) programmes[id] = list;
-      epgShow(p, { programmes, byName: g.byName, totalChannels: g.totalChannels, parsedAt: g.parsedAt });
+    if (g && g.v === 2 && Date.now() - g.parsedAt < EPG_KEPT && state.cache[p.id] === info && !state.epg[p.id]) {
+      epgShow(p, { programmes: epgLazy(g.entries), byName: g.byName, totalChannels: g.totalChannels, parsedAt: g.parsedAt });
       listPrints[gkey] = kept.print;
       state.epgState[p.id] = 'ready';
       startMark('guide', p, t0, g.entries.length, true, true);
@@ -576,7 +587,8 @@ async function loadEpg(p, force, { background = false } = {}) {
     if (n) {   // kept for the next start, a little at a time when the page is idle
       const print = `${data.parsedAt}|${n}`;
       listPrints[gkey] = print;
-      listStore.save(gkey, { entries: Object.entries(data.programmes), byName: data.byName, totalChannels: data.totalChannels, parsedAt: data.parsedAt }, print, epgSig(p, url), EPG_PIECE);
+      listStore.save(gkey, { entries: Object.keys(data.programmes), byName: data.byName, totalChannels: data.totalChannels, parsedAt: data.parsedAt, v: 2 }, print, epgSig(p, url), EPG_PIECE,
+        (id) => [id, JSON.stringify(data.programmes[id])]);
     }
     if (!force && data.parsedAt && Date.now() - data.parsedAt > EPG_FRESH) epgRefreshBehind(p);
   } catch (e) {
@@ -600,7 +612,7 @@ function epgRefreshBehind(p) {
 function programmesFor(ch) {
   const e = state.epg[ch.pid];
   if (e) {
-    let list = ch.epgId && (e.programmes[ch.epgId] || e.lower[ch.epgId.toLowerCase()]);
+    let list = ch.epgId && (e.programmes[ch.epgId] || e.programmes[e.lower[ch.epgId.toLowerCase()]]);
     if (!list) {
       const id = e.byName[normName(ch.name)];
       if (id) list = e.programmes[id];
