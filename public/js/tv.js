@@ -203,7 +203,7 @@ function tvPlay(ch, token) {
     audioLang: audRemembered(ch) || audPrefLang(), subLang: tvSubLang(ch), subLook: subLookForTv(),   // how subtitles look (#29)
     subPicked: !!LS.get(SUB_PICKS, {})[subPickKey(ch)],   // picked in CC for this series or film: on even when spoken in it
     clock24: clock24(),   // Settings › Appearance › Time format: the player's clock and programme times
-    accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),   // the player's controls follow the theme
+    accent: getComputedStyle(document.documentElement).getPropertyValue('--accent-vivid').trim(),   // the player's controls follow the theme (its bright accent: they sit on the picture)
     nextEp: tvNextLabel(ch),   // "Next episode" in the credits
 
     ...tvTitles(ch),

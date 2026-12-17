@@ -10,8 +10,10 @@
   --tabbar: 54px;
   --bg: #131826; --nav: #0a0d14; --side: #0e121e; --panel: #171d2d; --panel-2: #1d2539; --panel-3: #283049; --line: #222a40;
   --tile: #2a2b30; --head: #182036;
-  --text: #e7eaf3; --muted: #8791a8; --accent: #6ea1ff; --accent-ink: #06142b; --red: #ff5a63; --green: #4fd1a1;
+  --text: #e7eaf3; --muted: #909aaf; --accent: #6ea1ff; --accent-ink: #06142b; --red: #ff5a63; --green: #4fd1a1;
   --sel: color-mix(in srgb, var(--accent) 16%, transparent);
+  /* the edge of a text box or a list to pick from: 3:1 against what is round it on every palette */
+  --field-line: color-mix(in srgb, var(--muted) 75%, var(--panel-2));
   --logo-bg: color-mix(in srgb, var(--panel-3) 60%, transparent); --logo-tile: var(--tile); --logo-ink: var(--muted);
   --shadow: 0 10px 34px rgba(0, 0, 0, .5); --radius: 12px; --row-h: 58px; --topbar: 42px; --rail: 46px;
   font-family: "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -20,28 +22,32 @@
 /* dark palettes (Midnight is the default above) */
 :root[data-theme=dark][data-palette=graphite] {
   --bg: #18191c; --nav: #0f1012; --side: #131416; --panel: #1e1f23; --panel-2: #25262b; --panel-3: #303137; --line: #2a2b30;
-  --tile: #2a2b30; --head: #1c1d21; --text: #e8e8ea; --muted: #8e9099;
+  --tile: #2a2b30; --head: #1c1d21; --text: #e8e8ea; --muted: #999ba3;
 }
 :root[data-theme=dark][data-palette=oled] {
   --bg: #000; --nav: #000; --side: #050506; --panel: #0d0d0f; --panel-2: #141417; --panel-3: #222227; --line: #1a1a1e;
-  --tile: #151518; --head: #0a0a0c; --text: #ececf0; --muted: #84868f;
+  --tile: #151518; --head: #0a0a0c; --text: #ececf0; --muted: #888a93;
 }
 /* light palettes: Soft is the default; channel logos sit on a dark chip because most are drawn for dark backgrounds */
 :root[data-theme=light] {
   --bg: #e6e9ef; --nav: #dde1e8; --side: #e1e5eb; --panel: #eef0f4; --panel-2: #e2e6ec; --panel-3: #d3d8e1; --line: #cfd5de;
   --tile: #d6dbe3; --head: #dde2e9;
-  --text: #1f2430; --muted: #5b6578; --red: #d93a41; --green: #14935f; --shadow: 0 10px 28px rgba(20, 30, 60, .14);
+  --text: #1f2430; --muted: #545d6f; --red: #c1252c; --green: #10734a; --shadow: 0 10px 28px rgba(20, 30, 60, .14);
   --logo-bg: #2b3140; --logo-tile: #2b3140; --logo-ink: #aab3c5;
   color-scheme: light;
 }
 :root[data-theme=light][data-palette=paper] {
   --bg: #ebe6de; --nav: #e2dcd2; --side: #e6e1d8; --panel: #f3efe8; --panel-2: #e6e0d6; --panel-3: #d8d0c3; --line: #d5cdbf;
-  --tile: #dcd5c9; --head: #e2dbd0; --text: #2a251e; --muted: #6e6558; --logo-bg: #322d27; --logo-tile: #322d27;
+  --tile: #dcd5c9; --head: #e2dbd0; --text: #2a251e; --muted: #5f574c; --red: #bd252b; --green: #0f6f48; --logo-bg: #322d27; --logo-tile: #322d27;
 }
 :root[data-theme=light][data-palette=bright] {
   --bg: #f1f3f8; --nav: #ffffff; --side: #fafbfd; --panel: #ffffff; --panel-2: #eef1f7; --panel-3: #e0e5ef; --line: #dde2ec;
-  --tile: #e4e7ee; --head: #e8edf8; --text: #1a1f2b; --muted: #637089; --shadow: 0 10px 30px rgba(20, 30, 60, .16);
+  --tile: #e4e7ee; --head: #e8edf8; --text: #1a1f2b; --muted: #5a657c; --red: #d02830; --green: #117c50; --shadow: 0 10px 30px rgba(20, 30, 60, .16);
 }
+
+/* On a light palette the accent is a deeper shade (ui.js ACCENTS); the player and Multi view sit on the picture,
+   so they keep the bright one */
+:is(.player, .player-slot, .mv-tile, .tzp) { --accent: var(--accent-vivid, #ff7a59); --accent-ink: var(--accent-vivid-ink, #2a0c04); }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -84,8 +90,8 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
 .icon-btn.on { color: var(--accent); }
 .link { appearance: none; border: 0; background: none; color: var(--accent); cursor: pointer; font-weight: 600; padding: 4px 6px; border-radius: 6px; }
 .link:hover { text-decoration: underline; }
-input, select { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; outline: none; width: 100%; }
-input:focus, select:focus { border-color: var(--accent); }
+input, select { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--field-line); border-radius: 10px; padding: 9px 12px; outline: none; width: 100%; }
+input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }   /* a 2 px edge: the focus is seen */
 input[type=checkbox] { width: auto; }
 input[type=file] { padding: 7px; }
 select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 30px; }
@@ -124,12 +130,12 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .brand svg { width: 24px; height: 24px; color: var(--accent); }
 .pl-switch { appearance: none; display: flex; align-items: center; gap: 9px; width: 204px; height: 32px; padding: 0 8px 0 9px; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; cursor: pointer; text-align: left; flex: none; }
 .pl-switch:hover { border-color: var(--panel-3); background: var(--panel-2); }
-.pl-switch .cloud { color: #8c99b4; width: 20px; height: 20px; }
+.pl-switch .cloud { color: var(--muted); width: 20px; height: 20px; }
 .ps-text { flex: 1; min-width: 0; display: grid; line-height: 1.12; }
 .ps-text b { font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ps-text small { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-switch .chev { width: 14px; height: 14px; color: var(--muted); }
-.top-search { display: flex; align-items: center; gap: 8px; width: min(460px, 38vw); height: 32px; padding: 0 8px 0 11px; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; flex: none; }
+.top-search { display: flex; align-items: center; gap: 8px; width: min(460px, 38vw); height: 32px; padding: 0 8px 0 11px; border: 1px solid var(--field-line); background: var(--panel); border-radius: 8px; flex: none; }
 .top-search:has(input:focus) { border-color: var(--accent); }
 .top-search > .ic { width: 15px; height: 15px; color: var(--text); }
 .top-search input { flex: 1; min-width: 0; border: 0; background: none; padding: 0; height: 100%; font-size: 13px; border-radius: 0; }
@@ -189,7 +195,7 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .live-card .c-img .ph { color: var(--logo-ink); }
 .c-img .ph-film { width: 46%; height: auto; color: #fff; opacity: .85; }
 .badge { position: absolute; right: 6px; top: 6px; background: rgba(8, 10, 16, .78); color: #fff; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px; display: inline-flex; align-items: center; gap: 3px; }
-.badge .ic { width: 10px; height: 10px; fill: #56d38a; stroke: none; }
+.badge .ic { width: 10px; height: 10px; fill: #4fd1a1; stroke: none; }
 .badge.kind { right: auto; left: 6px; background: var(--accent); color: var(--accent-ink); text-transform: uppercase; letter-spacing: .4px; font-size: 9.5px; }
 /* Continue watching's "New episodes" beside a rating: "New ep" on a narrow card (no container queries: always) */
 .poster-card .c-img { container-type: inline-size; }
@@ -754,7 +760,7 @@ body.dropping::after { content: "Drop an .m3u playlist to add it"; position: fix
 .card .fav .ic { width: 15px; height: 15px; }
 
 /* ── status dots + source icons ───────────────────── */
-.dot { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--panel); background: #7b849a; }
+.dot { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--panel); background: var(--muted); }
 .dot.ok { background: var(--green); }
 .dot.down { background: var(--red); }
 .dot.checking { background: #f0b34a; animation: dotpulse 1s ease-in-out infinite; }
@@ -1206,7 +1212,7 @@ html.tv .chan-col { width: 300px; }
 .fb-when .bar i { display: block; height: 100%; background: var(--accent); }
 .fb-what b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fb-what .fb-tag { display: inline-block; margin: 3px 6px 0 0; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 650; }
-.fb-tag.live { color: #fff; background: var(--red, #e5484d); }
+.fb-tag.live { color: #fff; background: #c4262e; }   /* one red for every palette: white text on it at 5.5:1 */
 .fb-tag.replay { color: var(--text); background: var(--panel-3); }
 .fb-tag.show { color: var(--text); background: color-mix(in srgb, #4c8dff 30%, transparent); }
 .fb-when .fb-onnow { font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
@@ -1233,7 +1239,7 @@ dialog.fb-sched { width: min(860px, calc(100vw - 24px)); height: min(720px, calc
 .fb-sched-row .fb-chs:empty { display: none; }
 .fb-pick .chip-btn { display: inline-flex; align-items: center; gap: 7px; }
 .fb-pick .chip-btn.on { background: var(--accent); color: #fff; }
-.fb-pick .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #ff4d4f; }
+.fb-pick .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); }
 .fb-pick .chip-btn.on .live-dot { background: #fff; }
 .fb-fx { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: -4px 0 10px; font-size: 13.5px; }
 .fb-fx b { font-weight: 600; }
