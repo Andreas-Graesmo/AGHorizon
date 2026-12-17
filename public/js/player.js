@@ -178,9 +178,11 @@ function playPlan(ch) {
   return compatMode() === 'always' ? ['tc'] : [...base, 'tc'];
 }
 
-function loadScript(src) {
+// integrity: the file's SHA-384 (Subresource Integrity), for one from the CDN: anything else in its place isn't run
+function loadScript(src, integrity) {
   return new Promise((res, rej) => {
     const s = document.createElement('script');
+    if (integrity) { s.integrity = integrity; s.crossOrigin = 'anonymous'; }
     s.src = src; s.onload = res; s.onerror = () => rej(new Error('failed ' + src));
     document.head.appendChild(s);
   });
@@ -190,13 +192,17 @@ function ensureLib(globalName, sources) {
   if (window[globalName]) return Promise.resolve(true);
   return (libPromises[globalName] ||= (async () => {
     for (const src of sources) {
-      try { await loadScript(src); if (window[globalName]) return true; } catch { /* try next */ }
+      try { await loadScript(...[].concat(src)); if (window[globalName]) return true; } catch { /* try next */ }
     }
     return false;
   })());
 }
-const loadHls = () => ensureLib('Hls', ['vendor/hls.min.js', 'https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js']);
-const loadMpegts = () => ensureLib('mpegts', ['vendor/mpegts.js', 'https://cdn.jsdelivr.net/npm/mpegts.js@1.8.2/dist/mpegts.js']);
+// the app's own copy (scripts/get-vendor.js, checked there), else the same file from the CDN, checked here (the same
+// versions and hashes as in get-vendor.js)
+const loadHls = () => ensureLib('Hls', ['vendor/hls.min.js',
+  ['https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js', 'sha384-p9vgU/7IYJWd3I4STrtqxqR/2cAQlhIX7D/HrTnIMEjjcUox165b7se7sxmm3zDg']]);
+const loadMpegts = () => ensureLib('mpegts', ['vendor/mpegts.js',
+  ['https://cdn.jsdelivr.net/npm/mpegts.js@1.8.2/dist/mpegts.js', 'sha384-sQp+4cJv0jChNCYvgy6W0RSfQZB/w6d3ZTDoIBlY4Uorfw4PLS56T2yM2z47bSkl']]);
 
 function teardown() {
   if (hlsPlayer) { try { hlsPlayer.destroy(); } catch { /* ignore */ } hlsPlayer = null; }
