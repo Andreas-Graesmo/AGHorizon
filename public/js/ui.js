@@ -39,8 +39,12 @@ function toast(msg, kind = '') {
   el.className = 'toast ' + kind;
   el.innerHTML = setLinks(esc(msg));   // "Settings › Playback" in a message opens that page
   $('#toasts').appendChild(el);
-  setTimeout(() => el.classList.add('out'), 3800);
-  setTimeout(() => el.remove(), 4300);
+  // an error stays longer, to be read; any notice stays while the pointer is on it
+  let left = kind === 'err' ? 9000 : 3800, from = Date.now(), timer = 0;
+  const go = () => { timer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 500); }, left); };
+  el.addEventListener('mouseenter', () => { clearTimeout(timer); left = Math.max(1500, left - (Date.now() - from)); });
+  el.addEventListener('mouseleave', () => { from = Date.now(); go(); });
+  go();
 }
 
 // at: { x, y } opens it at the pointer (a right-click) instead of under the anchor
