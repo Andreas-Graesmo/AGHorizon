@@ -40,7 +40,7 @@ function fbChannels() {
 // with a pause between, so the page (and a TV's remote) stays responsive while it builds.
 function fbIndex() {
   const chans = fbChannels();
-  const key = hiddenVer + '#' + state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
+  const key = hiddenVer + '#' + state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length + '@' + state.epg[p.id].parsedAt : 0}`).join('|');
   if (fb.index && fb.index.key === key) return fb.index.done ? fb.index.data : null;
   if (fb.index && fb.index.key !== key && fb.index.job) clearTimeout(fb.index.job);
   const job = { key, data: fbNewIndex(), done: false, job: 0 };
