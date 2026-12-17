@@ -62,13 +62,16 @@ async function startupReload() {
   const order = [...state.playlists].sort((x, y) => (y.id === last) - (x.id === last));
   for (const p of order) {
     if (!playlistById(p.id)) continue;
+    // the last-used playlist's movies and series (Xtream: lists of their own) start with its live channels, not after
+    const early = p.id === last && p.type === 'xtream' ? ['movie', 'series'].map((m) => loadItems(p, m)) : null;
+    if (early) early.forEach((x) => x.catch(() => {}));
     try {
       await loadPlaylist(p);
     } catch { if (p.id === last) heroReady(); continue; }   // status is already marked "not responding"
     if (p.id === last) {
       waiting = true;
       if (!state.epgState[p.id]) loadEpg(p);
-      const lists = ['movie', 'series'].map((m) => loadItems(p, m).then(() => { if (ui.route === 'dashboard') renderDashboard(); }).catch(() => {}));
+      const lists = (early || ['movie', 'series'].map((m) => loadItems(p, m))).map((x) => x.then(() => { if (ui.route === 'dashboard') renderDashboard(); }).catch(() => {}));
       Promise.all(lists).then(heroReady);   // loaded or failed: the hero shows, or its placeholder goes
     }
     if (ui.route === 'dashboard') renderDashboard();

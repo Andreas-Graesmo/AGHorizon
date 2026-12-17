@@ -5,9 +5,23 @@
 importScripts('lists-core.js');
 const PIECE = 3000;   // items per message: each is a short task for the page to take in
 const GUIDE_PIECE = 200;   // channels per message for the TV guide
-self.onmessage = (e) => {
-  const { id, kind, p, bufs, prev } = e.data;
+// the answers, fetched here from the app's own server: { url, optional, init } (core.js fetchBufs), or text
+async function fetchBufs(asks) {
+  const get = async (a) => {
+    const r = await fetch(a.url, a.init);
+    if (!r.ok) {
+      let msg = `HTTP ${r.status}`;
+      try { msg = (await r.json()).error || msg; } catch {}
+      throw new Error(msg);
+    }
+    return r.arrayBuffer();
+  };
+  return Promise.all(asks.map((a) => (a == null ? null : a.text != null ? a.text : a.optional ? get(a).catch(() => null) : get(a))));
+}
+self.onmessage = async (e) => {
+  const { id, kind, p, asks, prev } = e.data;
   try {
+    const bufs = await fetchBufs(asks);
     const dec = new TextDecoder('utf-8');
     if (kind === 'epg') {   // the guide's answer (/api/epg): read here, sent on by a few channels at a time
       const data = JSON.parse(dec.decode(bufs[0]));
@@ -21,7 +35,7 @@ self.onmessage = (e) => {
       self.postMessage({ id, done: true, extra: data });
       return;
     }
-    const texts = bufs.map((b) => (b == null ? null : dec.decode(b)));
+    const texts = bufs.map((b) => (b == null ? null : typeof b === 'string' ? b : dec.decode(b)));
     const print = listsPrint(texts);
     if (prev && print === prev) { self.postMessage({ id, same: true, print }); return; }
     const res = listsBuild(kind, p, texts);

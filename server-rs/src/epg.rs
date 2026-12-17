@@ -602,8 +602,12 @@ pub async fn handle(body: Value) -> ApiResult<Value> {
     };
     let ids = list("ids");
     let names = list("names");
+    let asked = now_ms();
     let full = load_epg(url, ua, force, kept).await?;
-    Ok(filter_epg(&full, &ids, &names))
+    let mut out = filter_epg(&full, &ids, &names);
+    // kept: read before this request (in memory, or on disk from an earlier start), not downloaded for it
+    out["kept"] = json!(full.parsed_at < asked);
+    Ok(out)
 }
 
 
