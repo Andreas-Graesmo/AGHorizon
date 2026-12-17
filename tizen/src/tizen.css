@@ -63,14 +63,14 @@ html.tv .dt-bg.blur::before { filter: brightness(.35); }
 .tzp-right { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; }
 .tzp-mid { display: flex; align-items: center; }
 .tzp button { -webkit-appearance: none; appearance: none; border: 0; padding: 0; background: transparent; color: #fff; font: inherit; font-weight: 600; cursor: pointer;
-  border-radius: 50%; width: 60px; height: 60px; display: flex; align-items: center; justify-content: center; margin: 0 2px; transition: color .12s, background .12s; }
+  border-radius: 50%; width: 60px; height: 60px; display: flex; align-items: center; justify-content: center; margin: 0 2px; transition: color .12s, background .12s, -webkit-transform .12s, transform .12s; }
 .tzp button .ic { width: 30px; height: 30px; stroke-width: 1.9; vertical-align: 0; }
-.tzp button.focus { color: var(--accent, #ff7a59); }
+.tzp button.focus { color: var(--accent, #ff7a59); -webkit-transform: scale(1.2); transform: scale(1.2); }   /* larger too: a pale accent (Slate, Amber) is close to white */
 .tzp .tzp-skip { width: 64px; height: 64px; }
 .tzp .tzp-skip .ic { width: 40px; height: 40px; stroke-width: 1.7; }
 .tzp .tzp-play { width: 74px; height: 74px; margin: 0 22px; background: #fff; color: #0b0f19; box-shadow: 0 4px 14px rgba(0, 0, 0, .45); }
 .tzp .tzp-play .ic { width: 30px; height: 30px; }
-.tzp .tzp-play.focus { background: var(--accent, #ff7a59); color: var(--accent-ink, #06142b); }
+.tzp .tzp-play.focus { background: var(--accent, #ff7a59); color: var(--accent-ink, #06142b); -webkit-transform: scale(1.1); transform: scale(1.1); }
 .tzp-live { background: #ff5a63; border-radius: 5px; padding: 3px 11px; font-size: 15px; font-weight: 900; letter-spacing: .05em; }
 
 /* "Next episode" in the credits: above the bar, at its right end; a white pill, the accent colour with the focus */
@@ -85,7 +85,7 @@ html.tv .dt-bg.blur::before { filter: brightness(.35); }
 .tzp-pick { position: absolute; left: 46px; bottom: 132px; min-width: 320px; max-width: 560px; max-height: calc(100vh - 250px); overflow: auto; padding: 6px; border-radius: 12px;
   background: #171d2d; border: 1px solid #222a40; box-shadow: 0 12px 40px rgba(0, 0, 0, .6); }
 .tzp-pick[hidden] { display: none; }
-.tzp-pick-t { padding: 8px 14px; color: #8791a8; font-size: 14px; text-transform: uppercase; letter-spacing: .06em; }
+.tzp-pick-t { padding: 8px 14px; color: #909aaf; font-size: 14px; text-transform: uppercase; letter-spacing: .06em; }
 .tzp-pick p { padding: 8px 14px; margin: 0; color: #e7eaf3; }
 .tzp .tzp-pick button { display: block; width: 100%; height: auto; min-height: 46px; margin: 0; padding: 0 20px 0 14px; border: 2px solid transparent; border-radius: 8px;
   text-align: left; font-size: 17px; font-weight: 500; color: #e7eaf3; }

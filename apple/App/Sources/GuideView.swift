@@ -39,6 +39,7 @@ struct ChannelGuideView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button { player.play(channel, channels: model.list(.live)) } label: { Image(systemName: "play.fill") }
+                    .accessibilityLabel("Watch \(channel.name)")
             }
         }
         .task { await model.loadShortGuide(channel) }
