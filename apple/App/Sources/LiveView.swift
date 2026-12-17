@@ -63,10 +63,12 @@ struct LiveView: View {
             Spacer()
             NavigationLink { ChannelGuideView(channel: channelOf(c)) } label: { Image(systemName: "list.bullet.rectangle") }
                 .buttonStyle(.agSquare)
+                .accessibilityLabel("TV guide")
             Button { model.toggleFav(c) } label: {
                 Image(systemName: model.isFav(c.uid) ? "heart.fill" : "heart")
             }
             .buttonStyle(.agSquare)
+            .accessibilityLabel(model.isFav(c.uid) ? "Remove from favorites" : "Add to favorites")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
