@@ -455,6 +455,11 @@ test('static files: types, index, missing, outside the folder', async () => {
   assert.strictEqual(r.headers['cache-control'], 'no-cache');
   assert.strictEqual(r.headers['content-length'], String(r.body.length));
   assert.strictEqual(r.text, '<!doctype html><title>parity</title>');
+  // a validator, so the web view keeps the scripts it compiled: the same file again is "not modified"
+  assert.match(r.headers.etag, /^"[0-9a-f]+-[0-9a-f]+"$/);
+  const again = await req('/', { headers: { 'If-None-Match': r.headers.etag } });
+  assert.deepStrictEqual([again.status, again.body.length, again.headers.etag], [304, 0, r.headers.etag]);
+  assert.strictEqual((await req('/', { headers: { 'If-None-Match': '"other"' } })).status, 200);
   assert.strictEqual((await req('/style.css')).headers['content-type'], 'text/css; charset=utf-8');
   assert.strictEqual((await req('/data.bin')).headers['content-type'], 'application/octet-stream');
   r = await req('/sub/a%20b.js');

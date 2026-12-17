@@ -55,7 +55,7 @@ if (!uiReloaded || TV) requestAnimationFrame(() => setTimeout(() => { if (!bootS
 /* Every playlist when the app starts (last used one first): from the copy kept from last time when there is one,
    which is then checked with the provider in the background (core.js loadList), else from the provider. */
 async function startupReload() {
-  const heroReady = () => { if (!state.heroWait) return; state.heroWait = false; startMark('dashboard', null, null); if (ui.route === 'dashboard') renderDashboard(); };
+  const heroReady = () => { if (!state.heroWait) return; state.heroWait = false; if (ui.route === 'dashboard') renderDashboard(); startMark('dashboard', null, null); };   // drawn: then ready
   let waiting = false;   // the hero's lists are on their way
   const lastSaved = LS.get('tuner.lastPid', '');
   const last = playlistById(lastSaved) ? lastSaved : (state.playlists[0] && state.playlists[0].id);
@@ -71,10 +71,10 @@ async function startupReload() {
     if (p.id === last) {
       waiting = true;
       if (!state.epgState[p.id]) loadEpg(p);
-      const lists = (early || ['movie', 'series'].map((m) => loadItems(p, m))).map((x) => x.then(() => { if (ui.route === 'dashboard') renderDashboard(); }).catch(() => {}));
+      const lists = (early || ['movie', 'series'].map((m) => loadItems(p, m))).map((x) => x.then(() => { if (ui.route === 'dashboard') renderDashboardSoon(); }).catch(() => {}));
       Promise.all(lists).then(heroReady);   // loaded or failed: the hero shows, or its placeholder goes
     }
-    if (ui.route === 'dashboard') renderDashboard();
+    if (ui.route === 'dashboard') renderDashboardSoon();
   }
   if (!waiting) heroReady();   // no playlists, or the last-used one was removed meanwhile
 }

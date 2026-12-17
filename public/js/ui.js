@@ -644,11 +644,19 @@ function rail(title, items, { route, tagFn, subFn } = {}) {
 /* ─────────────────────────────────── dashboard ─────────────────────────────────── */
 const hero = { i: 0, items: [], at: 0, timer: 0, settled: false };   // at: when the slide last changed   // settled: the first real hero has been shown
 const hasImg = (it) => it.logo && /^https?:\/\//i.test(it.logo);
+// A playlist's channel by uid, from an index built once per list (not a search through tens of thousands per card)
+const chanIndex = new WeakMap();
+function chanByUid(pid, uid) {
+  const base = state.cache[pid];
+  if (!base) return null;
+  let m = chanIndex.get(base.channels);
+  if (!m) { m = new Map(); for (const c of base.channels) m.set(c.uid, c); chanIndex.set(base.channels, m); }
+  return m.get(uid) || null;
+}
 function chanCard(it) {
   cardIndex.set(it.uid, it);
   // favourites / history only keep a light snapshot: look up the full channel so the guide can be matched
-  const base = state.cache[it.pid];
-  const full = (base && base.channels.find((c) => c.uid === it.uid)) || it;
+  const full = chanByUid(it.pid, it.uid) || it;
   const { now } = nowNext(full);
   const pct = now ? Math.max(0, Math.min(100, ((Date.now() - now[0]) / (now[1] - now[0])) * 100)) : 0;
   return `<div class="chan-card card" data-uid="${esc(it.uid)}" tabindex="0" role="button"><div class="logo">${logoHtml(it)}</div>
@@ -731,7 +739,15 @@ function trendVerify(all) {
 }
 // The n newest (by added) of some lists, newest first, in one pass: not by sorting tens of thousands of titles.
 // Among those added at the same time, the lists' order (as a stable sort gave).
+const newestMemo = new Map();   // the last answer for each n and filter: the dashboard asks again on every redraw
 function newestOf(lists, n, ok = null) {
+  const mk = `${n}|${ok ? ok.name || ok : ''}`, was = newestMemo.get(mk);
+  if (was && was.lists.length === lists.length && was.lists.every((l, i) => l === lists[i]) && was.lens.every((x, i) => x === lists[i].length)) return was.top.slice();
+  const top = newestScan(lists, n, ok);
+  newestMemo.set(mk, { lists: [...lists], lens: lists.map((l) => l.length), top: top.slice() });
+  return top;
+}
+function newestScan(lists, n, ok) {
   const top = [];
   for (const list of lists) for (const it of list) {
     if (ok && !ok(it)) continue;
@@ -850,7 +866,14 @@ function heroListsLoad() {
   return true;
 }
 
+let dashDrawn = 0;
+// a redraw soon: several lists arriving at once make one redraw, not one each
+function renderDashboardSoon() {
+  const at = dashDrawn;
+  requestAnimationFrame(() => { if (dashDrawn === at && ui.route === 'dashboard') renderDashboard(); });
+}
 function renderDashboard() {
+  dashDrawn++;
   const el = $('#v-dashboard');
   clearInterval(hero.timer);
   if (!state.playlists.length) {
