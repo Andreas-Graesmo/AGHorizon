@@ -187,7 +187,14 @@ setTimeout(() => { console.error('timed out after 10 minutes'); process.exit(1);
   for (const f of ['ag-horizon', 'aghorizon-server', 'ffmpeg']) {
     if (!fs.existsSync(path.join(bins, f))) throw new Error(`${f} is missing from the app (${bins})`);
   }
-  fs.writeFileSync(path.join(pub, 'index.html'), PAGE);
+  // the pages' Content-Security-Policy (server-rs/src/lib.rs) runs no inline script: the test page's scripts go into
+  // files of their own, in the same order
+  let n = 0;
+  fs.writeFileSync(path.join(pub, 'index.html'), PAGE.replace(/<script>([\s\S]*?)<\/script>/g, (_, code) => {
+    const name = `e2e-${++n}.js`;
+    fs.writeFileSync(path.join(pub, name), code);
+    return `<script src="${name}"></script>`;
+  }));
 
   // H.264 High 3.0 + AAC: what a provider sends; once plain, once fragmented for MSE
   const clip = ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:duration=12',
