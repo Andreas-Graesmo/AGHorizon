@@ -1066,7 +1066,7 @@ dialog.switch-dlg::backdrop { background: rgba(4, 6, 12, .5); backdrop-filter: b
   .set-page { display: block; max-width: 780px; }
   .set-index { top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; margin-bottom: 8px; background: var(--bg); }
   .set-link { flex: none; border-radius: 99px; padding: 6px 12px; background: var(--panel); white-space: nowrap; }
-  .set-link[aria-current] { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+  .set-link[aria-current], :root[data-theme=light] .set-link[aria-current] { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
   .set-title { display: none; }
 }
 
