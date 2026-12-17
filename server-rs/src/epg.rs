@@ -319,6 +319,8 @@ pub fn parse_xmltv(buf: &[u8], from: f64, to: f64) -> ApiResult<Guide> {
 /* ───────────── the cache: a guide is downloaded once per 30 minutes, and once for several askers at a time ───────────── */
 
 const EPG_TTL_MS: f64 = 30.0 * 60.0 * 1000.0;
+/// A guide kept from an earlier start is shown for up to 6 hours, while the page fetches a new one behind it.
+const EPG_KEPT_MS: f64 = 6.0 * 3600e3;
 type Shared = Result<Arc<Guide>, ApiError>;
 
 #[derive(Default)]
@@ -329,12 +331,158 @@ struct Cache {
 
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(|| Mutex::new(Cache::default()));
 
-async fn load_epg(url: String, ua: Option<String>, force: bool) -> Shared {
+/* ───────────── guides kept on disk, so the next start of the app shows one at once ───────────── */
+
+static DISK: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Where parsed guides are kept between starts (the app's data or cache folder). Without it nothing is kept.
+pub fn set_cache_dir(dir: std::path::PathBuf) {
+    let _ = DISK.set(dir);
+}
+
+fn disk_file(url: &str) -> Option<std::path::PathBuf> {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in url.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    DISK.get().map(|d| d.join(format!("guide-{h:016x}.bin")))
+}
+
+const DISK_MAGIC: &[u8; 8] = b"AGHGUID1";
+
+fn put_str(out: &mut Vec<u8>, s: &str) {
+    out.extend_from_slice(&(s.len() as u32).to_le_bytes());
+    out.extend_from_slice(s.as_bytes());
+}
+
+fn guide_bytes(url: &str, g: &Guide) -> Vec<u8> {
+    let mut out = Vec::with_capacity(1 << 20);
+    out.extend_from_slice(DISK_MAGIC);
+    out.extend_from_slice(&g.parsed_at.to_le_bytes());
+    put_str(&mut out, url);
+    out.extend_from_slice(&(g.ch_names.order.len() as u32).to_le_bytes());
+    for k in &g.ch_names.order {
+        let v = &g.ch_names.map[k];
+        put_str(&mut out, k);
+        out.extend_from_slice(&(v.len() as u32).to_le_bytes());
+        for n in v {
+            put_str(&mut out, n);
+        }
+    }
+    out.extend_from_slice(&(g.programmes.order.len() as u32).to_le_bytes());
+    for k in &g.programmes.order {
+        let v = &g.programmes.map[k];
+        put_str(&mut out, k);
+        out.extend_from_slice(&(v.len() as u32).to_le_bytes());
+        for (a, b, t, d) in v {
+            out.extend_from_slice(&a.to_le_bytes());
+            out.extend_from_slice(&b.to_le_bytes());
+            put_str(&mut out, t);
+            put_str(&mut out, d);
+        }
+    }
+    out
+}
+
+struct Rd<'a>(&'a [u8]);
+impl Rd<'_> {
+    fn take(&mut self, n: usize) -> Option<&[u8]> {
+        if self.0.len() < n {
+            return None;
+        }
+        let (a, b) = self.0.split_at(n);
+        self.0 = b;
+        Some(a)
+    }
+    fn u32(&mut self) -> Option<usize> {
+        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?) as usize)
+    }
+    fn f64(&mut self) -> Option<f64> {
+        Some(f64::from_le_bytes(self.take(8)?.try_into().ok()?))
+    }
+    fn str(&mut self) -> Option<String> {
+        let n = self.u32()?;
+        String::from_utf8(self.take(n)?.to_vec()).ok()
+    }
+}
+
+fn guide_from_bytes(url: &str, buf: &[u8]) -> Option<Guide> {
+    let mut r = Rd(buf);
+    if r.take(8)? != DISK_MAGIC {
+        return None;
+    }
+    let parsed_at = r.f64()?;
+    if r.str()? != url {
+        return None;
+    }
+    let mut ch_names: JsMap<Vec<String>> = JsMap::default();
+    for _ in 0..r.u32()? {
+        let k = r.str()?;
+        let n = r.u32()?;
+        let mut v = Vec::with_capacity(n.min(64));
+        for _ in 0..n {
+            v.push(r.str()?);
+        }
+        ch_names.set(&k, v);
+    }
+    let mut programmes: JsMap<Vec<(f64, f64, String, String)>> = JsMap::default();
+    for _ in 0..r.u32()? {
+        let k = r.str()?;
+        let n = r.u32()?;
+        let mut v = Vec::with_capacity(n.min(4096));
+        for _ in 0..n {
+            v.push((r.f64()?, r.f64()?, r.str()?, r.str()?));
+        }
+        programmes.set(&k, v);
+    }
+    Some(Guide { ch_names, programmes, parsed_at })
+}
+
+/// The guide kept for this URL, if it is younger than 6 hours.
+fn disk_load(url: &str) -> Option<Guide> {
+    let file = disk_file(url)?;
+    let buf = std::fs::read(&file).ok()?;
+    let g = guide_from_bytes(url, &buf);
+    if g.is_none() {
+        let _ = std::fs::remove_file(&file);
+    }
+    g.filter(|g| now_ms() - g.parsed_at < EPG_KEPT_MS)
+}
+
+/// Keeps a guide for the next start (at most 3 guides: the oldest go).
+fn disk_save(url: &str, g: &Guide) {
+    let (Some(dir), Some(file)) = (DISK.get(), disk_file(url)) else { return };
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let tmp = file.with_extension("tmp");
+    if std::fs::write(&tmp, guide_bytes(url, g)).is_err() || std::fs::rename(&tmp, &file).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return;
+    }
+    let mut kept: Vec<(std::time::SystemTime, std::path::PathBuf)> = std::fs::read_dir(dir)
+        .map(|it| {
+            it.filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "bin") && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("guide-")))
+                .filter_map(|p| std::fs::metadata(&p).and_then(|m| m.modified()).ok().map(|t| (t, p)))
+                .collect()
+        })
+        .unwrap_or_default();
+    kept.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, p) in kept.into_iter().skip(3) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// kept: a guide up to 6 hours old will do (in memory, or kept on disk from an earlier start); the page then asks
+/// again with force, behind it, when the one it got is older than 30 minutes (parsedAt).
+async fn load_epg(url: String, ua: Option<String>, force: bool, kept: bool) -> Shared {
     let rx = {
         let mut c = CACHE.lock().unwrap();
         if !force {
             if let Some((_, t, g)) = c.done.iter().find(|(u, _, _)| *u == url) {
-                if now_ms() - t < EPG_TTL_MS {
+                if now_ms() - t < if kept { EPG_KEPT_MS } else { EPG_TTL_MS } {
                     return Ok(g.clone());
                 }
             }
@@ -345,18 +493,35 @@ async fn load_epg(url: String, ua: Option<String>, force: bool) -> Shared {
             let (tx, rx) = watch::channel(None);
             c.loading.insert(url.clone(), rx.clone());
             let (u2, ua2) = (url.clone(), ua.clone());
+            let from_disk = kept && !force && DISK.get().is_some();
             tokio::spawn(async move {
-                let result = download_epg(&u2, ua2.as_deref()).await;
-                let mut c = CACHE.lock().unwrap();
-                c.loading.remove(&u2);
-                if let Ok(g) = &result {
-                    c.done.retain(|(u, _, _)| *u != u2); // a refreshed guide counts as the newest
-                    c.done.push((u2.clone(), now_ms(), g.clone()));
-                    while c.done.len() > 6 {
-                        c.done.remove(0);
+                let mut on_disk = None;
+                if from_disk {
+                    let u3 = u2.clone();
+                    on_disk = tokio::task::spawn_blocking(move || disk_load(&u3)).await.ok().flatten().map(Arc::new);
+                }
+                let result = match on_disk.clone() {
+                    Some(g) => Ok(g),
+                    None => download_epg(&u2, ua2.as_deref()).await,
+                };
+                {
+                    let mut c = CACHE.lock().unwrap();
+                    c.loading.remove(&u2);
+                    if let Ok(g) = &result {
+                        c.done.retain(|(u, _, _)| *u != u2); // a refreshed guide counts as the newest
+                        // one from disk counts from when it was read from the provider, so it is fetched again in time
+                        c.done.push((u2.clone(), if on_disk.is_some() { g.parsed_at } else { now_ms() }, g.clone()));
+                        while c.done.len() > 6 {
+                            c.done.remove(0);
+                        }
                     }
                 }
-                let _ = tx.send(Some(result));
+                let _ = tx.send(Some(result.clone()));
+                if let (Ok(g), None) = (result, on_disk) {
+                    if DISK.get().is_some() {
+                        let _ = tokio::task::spawn_blocking(move || disk_save(&u2, &g)).await;
+                    }
+                }
             });
             rx
         }
@@ -413,7 +578,7 @@ fn filter_epg(full: &Guide, ids: &[String], names: &[String]) -> Value {
     json!({ "programmes": programmes, "byName": by_name, "totalChannels": full.programmes.len(), "parsedAt": js_num(full.parsed_at) })
 }
 
-/// POST /api/epg { url, ua?, force?, ids?, names? }
+/// POST /api/epg { url, ua?, force?, kept?, ids?, names? }
 pub async fn handle(body: Value) -> ApiResult<Value> {
     let url = match body.get("url") {
         Some(Value::String(s)) if !s.is_empty() => s.clone(),
@@ -428,6 +593,7 @@ pub async fn handle(body: Value) -> ApiResult<Value> {
         Some(other) => Some(js_string(other)),
     };
     let force = truthy(body.get("force"));
+    let kept = truthy(body.get("kept"));
     let list = |k: &str| -> Vec<String> {
         match body.get(k) {
             Some(Value::Array(a)) => a.iter().map(js_string).collect(),
@@ -436,8 +602,12 @@ pub async fn handle(body: Value) -> ApiResult<Value> {
     };
     let ids = list("ids");
     let names = list("names");
-    let full = load_epg(url, ua, force).await?;
-    Ok(filter_epg(&full, &ids, &names))
+    let asked = now_ms();
+    let full = load_epg(url, ua, force, kept).await?;
+    let mut out = filter_epg(&full, &ids, &names);
+    // kept: read before this request (in memory, or on disk from an earlier start), not downloaded for it
+    out["kept"] = json!(full.parsed_at < asked);
+    Ok(out)
 }
 
 
@@ -471,5 +641,20 @@ mod tests {
         }
         assert_eq!(m.keys(), vec!["2", "10", "b", "a", "02"]);
     }
-}
 
+    #[test]
+    fn kept_guide_round_trip() {
+        let xml = br#"<tv><channel id="nrk1"><display-name>NRK1 HD</display-name><display-name>NRK 1</display-name></channel>
+<programme start="20261023203000 +0200" stop="20261023213000 +0200" channel="nrk1"><title>Dagsrevyen &amp; mer</title><desc>Nyheter</desc></programme>
+<programme start="20261023213000 +0200" stop="20261023223000 +0200" channel="2"><title>&#216;</title></programme></tv>"#;
+        let g = parse_xmltv(xml, 0.0, f64::MAX).unwrap();
+        let bytes = guide_bytes("http://x/guide.xml", &g);
+        assert!(guide_from_bytes("http://other/", &bytes).is_none());
+        assert!(guide_from_bytes("http://x/guide.xml", &bytes[..bytes.len() - 3]).is_none());
+        let back = guide_from_bytes("http://x/guide.xml", &bytes).unwrap();
+        assert_eq!(back.parsed_at, g.parsed_at);
+        assert_eq!(filter_epg(&back, &["NRK1".into()], &["nrk1hd".into()]), filter_epg(&g, &["NRK1".into()], &["nrk1hd".into()]));
+        assert_eq!(back.programmes.keys(), g.programmes.keys());
+        assert_eq!(back.ch_names.get("nrk1"), g.ch_names.get("nrk1"));
+    }
+}

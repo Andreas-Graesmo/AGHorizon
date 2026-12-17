@@ -625,6 +625,8 @@ html.has-mini .view:not(.ws):not(.mv), html.has-mini .grid-scroll, html.has-mini
 .set-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 6px 20px; margin-bottom: 16px; }
 .set-sec { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 22px 4px 8px; }   /* a heading over a card, on a page with several */
 .set-pane > .set-sec:first-child { margin-top: 0; }
+.st-note { margin: 0 4px 12px; font-size: 13px; }   /* Settings › About & updates: Start-up times */
+.st-run { margin: 14px 4px 6px; font-size: 13px; color: var(--muted); }
 .set-row { display: flex; align-items: center; gap: 18px; padding: 14px 0; border-top: 1px solid var(--line); }
 .set-row:first-of-type { border-top: 0; }
 .set-row > div:first-child { flex: 1; min-width: 0; }

@@ -644,11 +644,19 @@ function rail(title, items, { route, tagFn, subFn } = {}) {
 /* ─────────────────────────────────── dashboard ─────────────────────────────────── */
 const hero = { i: 0, items: [], at: 0, timer: 0, settled: false };   // at: when the slide last changed   // settled: the first real hero has been shown
 const hasImg = (it) => it.logo && /^https?:\/\//i.test(it.logo);
+// A playlist's channel by uid, from an index built once per list (not a search through tens of thousands per card)
+const chanIndex = new WeakMap();
+function chanByUid(pid, uid) {
+  const base = state.cache[pid];
+  if (!base) return null;
+  let m = chanIndex.get(base.channels);
+  if (!m) { m = new Map(); for (const c of base.channels) m.set(c.uid, c); chanIndex.set(base.channels, m); }
+  return m.get(uid) || null;
+}
 function chanCard(it) {
   cardIndex.set(it.uid, it);
   // favourites / history only keep a light snapshot: look up the full channel so the guide can be matched
-  const base = state.cache[it.pid];
-  const full = (base && base.channels.find((c) => c.uid === it.uid)) || it;
+  const full = chanByUid(it.pid, it.uid) || it;
   const { now } = nowNext(full);
   const pct = now ? Math.max(0, Math.min(100, ((Date.now() - now[0]) / (now[1] - now[0])) * 100)) : 0;
   return `<div class="chan-card card" data-uid="${esc(it.uid)}" tabindex="0" role="button"><div class="logo">${logoHtml(it)}</div>
@@ -731,7 +739,15 @@ function trendVerify(all) {
 }
 // The n newest (by added) of some lists, newest first, in one pass: not by sorting tens of thousands of titles.
 // Among those added at the same time, the lists' order (as a stable sort gave).
+const newestMemo = new Map();   // the last answer for each n and filter: the dashboard asks again on every redraw
 function newestOf(lists, n, ok = null) {
+  const mk = `${n}|${ok ? ok.name || ok : ''}`, was = newestMemo.get(mk);
+  if (was && was.lists.length === lists.length && was.lists.every((l, i) => l === lists[i]) && was.lens.every((x, i) => x === lists[i].length)) return was.top.slice();
+  const top = newestScan(lists, n, ok);
+  newestMemo.set(mk, { lists: [...lists], lens: lists.map((l) => l.length), top: top.slice() });
+  return top;
+}
+function newestScan(lists, n, ok) {
   const top = [];
   for (const list of lists) for (const it of list) {
     if (ok && !ok(it)) continue;
@@ -850,7 +866,14 @@ function heroListsLoad() {
   return true;
 }
 
+let dashDrawn = 0;
+// a redraw soon: several lists arriving at once make one redraw, not one each
+function renderDashboardSoon() {
+  const at = dashDrawn;
+  requestAnimationFrame(() => { if (dashDrawn === at && ui.route === 'dashboard') renderDashboard(); });
+}
 function renderDashboard() {
+  dashDrawn++;
   const el = $('#v-dashboard');
   clearInterval(hero.timer);
   if (!state.playlists.length) {
@@ -1108,6 +1131,14 @@ $('#switchDlg').addEventListener('mousedown', (e) => { if (e.target === $('#swit
 $('#switchDlg').addEventListener('cancel', (e) => { if (!$('#menu').hidden) { e.preventDefault(); $('#menu').hidden = true; } });
 $('#switchDlg').addEventListener('close', () => { $('#menu').hidden = true; });
 
+// A list shown from the copy kept from last time came again from the provider, changed (core.js fetchListNow): the
+// dashboard shows what is new. An open list stays as it is (redrawn it would jump back to the top); it has the new one
+// when it opens next.
+// On a TV whose remote has moved on from where the dashboard put it, it isn't redrawn under them (the focus would jump
+// back to the start): the new lists show the next time the dashboard opens.
+function uiListChanged() {
+  if (ui.route === 'dashboard' && !(TV && !tv.auto)) renderDashboard();
+}
 function uiStatusChanged() {
   updateSwitcher();
   if (ui.route === 'playlists') renderPlaylists();
@@ -1264,7 +1295,7 @@ function runSearch() {
 /* "On TV": programmes in the guides whose title matches, now and over the next day. The titles are gathered once per
    guide, a slice at a time (a TV's big guide in one go held up the remote), then each search runs over that list. */
 function gsProgIndex() {
-  const key = hiddenVer + '#' + state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
+  const key = hiddenVer + '#' + state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length + '@' + state.epg[p.id].parsedAt : 0}`).join('|');
   const cur = searchState.progs;
   if (cur && cur.key === key && (cur.done || cur.busy)) return cur.done ? cur.list : null;
   const job = { key, list: [], done: false, busy: true };
@@ -1457,6 +1488,25 @@ function updatesCard() {
       ? 'Test: you also get test versions (for example 2.5.0-beta.1) before they are released to everyone. They can have bugs.'
       : 'Stable: only finished releases.'}${ch === 'stable' && /-/.test(info.version || '') ? ' You have a test version: you get the next finished release once it is newer than this one.' : ''}</p></div>${chSeg}</div>
   </section>`;
+}
+// Settings › About & updates: how long the lists and the guide took at the last starts of the app (core.js startMark)
+function startTimesCard() {
+  const runs = LS.get(START_TIMES, []);
+  if (!runs.length) return '';
+  const LABEL = { live: 'Live channels', movie: 'Movies', series: 'Series', guide: 'TV guide', dashboard: 'Dashboard ready' };
+  const UNIT = { live: 'channels', movie: 'movies', series: 'series', guide: 'channels with guide data' };
+  const sec = (ms) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+  const when = (ts) => `${new Date(ts).toLocaleDateString([], { day: 'numeric', month: 'short' })} ${fmtTime(ts)}`;
+  const run = (r) => `<section class="set-card">${r.marks.slice().sort((a, b) => a.at - b.at).map((m) => {
+    const what = esc(LABEL[m.what] || m.what) + (m.name ? ` · ${esc(m.name)}` : '');
+    const about = m.what === 'dashboard' ? 'The dashboard’s lists have arrived'
+      : !m.ok ? 'Failed' : `${Number(m.n).toLocaleString()} ${UNIT[m.what] || ''}${m.kept ? ' · kept from last time' : ''}`;
+    const time = m.took == null ? `after ${sec(m.at)}` : `${sec(m.took)} <span class="muted">· ready after ${sec(m.at)}</span>`;
+    return `<div class="set-row"><div><b>${what}</b><p class="muted">${about}</p></div><span>${time}</span></div>`;
+  }).join('') || '<div class="set-row"><p class="muted">Nothing loaded yet.</p></div>'}</section>`;
+  return `<h3 class="set-sec">Start-up times</h3>
+    <p class="muted st-note">How long each list and the TV guide took the first time they loaded after the app started (from the copy kept from last time, or downloaded and read), and how long after the start they were ready. The last ${runs.length} start${runs.length === 1 ? '' : 's'}, newest first.</p>
+    ${runs.map((r, i) => `<p class="st-run"><b>${i ? 'Start' : 'This start'}: ${esc(when(r.ts))}</b></p>${run(r)}`).join('')}`;
 }
 /* banner above the views: shown for a newer version until dismissed (remembered per version and step, so a dismissed "available" doesn't return on every start) */
 function renderUpdBanner() {
@@ -1720,7 +1770,7 @@ function renderSettings() {
       ${TV ? `<section class="set-card">${subLookRows()}</section>` : subSettingsCard()}`)}
     ${TV ? '' : pane('Downloads', 'i-download', 'Where downloads are saved, and when they run.', dlSettingsCard())}
     ${pane('Sync', 'i-cloud', 'The same history, progress and favorites on all your computers.', syncSettingsCard())}
-    ${pane('About & updates', 'i-info', 'Your version, and what is new. Updates are checked for each time the app starts.', updatesCard() + tmdbCredit() + ffmpegCredit())}
+    ${pane('About & updates', 'i-info', 'Your version, and what is new. Updates are checked for each time the app starts.', updatesCard() + startTimesCard() + tmdbCredit() + ffmpegCredit())}
 </div></div>`;
   showSettingsPane();
 }

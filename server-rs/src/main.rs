@@ -58,6 +58,10 @@ async fn main() {
         downloads::configure(d, &docs, Box::new(|snapshot| line("EVENT", &json!({ "name": "downloads:changed", "payload": snapshot }))));
         sync_folder::configure(d);
     }
+    // parsed TV guides, kept between starts (AGH_GUIDE_DIR: the tests' own folder)
+    if let Some(d) = std::env::var("AGH_GUIDE_DIR").ok().filter(|s| !s.is_empty()).or_else(|| data_dir.as_ref().map(|d| format!("{d}/guides"))) {
+        aghorizon_server::epg::set_cache_dir(std::path::PathBuf::from(d));
+    }
     let (port, task) = match aghorizon_server::start(cfg, port).await {
         Ok(x) => x,
         Err(e) => {

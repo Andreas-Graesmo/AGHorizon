@@ -40,7 +40,7 @@ function fbChannels() {
 // with a pause between, so the page (and a TV's remote) stays responsive while it builds.
 function fbIndex() {
   const chans = fbChannels();
-  const key = hiddenVer + '#' + state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length : 0}`).join('|');
+  const key = hiddenVer + '#' + state.playlists.map((p) => `${p.id}:${state.cache[p.id] ? state.cache[p.id].channels.length : 0}:${state.epg[p.id] ? Object.keys(state.epg[p.id].programmes).length + '@' + state.epg[p.id].parsedAt : 0}`).join('|');
   if (fb.index && fb.index.key === key) return fb.index.done ? fb.index.data : null;
   if (fb.index && fb.index.key !== key && fb.index.job) clearTimeout(fb.index.job);
   const job = { key, data: fbNewIndex(), done: false, job: 0 };
@@ -198,7 +198,8 @@ function fbResults(test, emptyText, all = false, team = null) {
     return `<p class="muted fb-none">${emptyText}${why ? ` ${why}` : ''}</p>`;
   }
   // the channels named after a match first (owner's request), then the matches; replays and highlights last
-  return `${named.length ? `<h4 class="fb-sub">Channels</h4><div class="fb-chs wrap">${named.map((ch) => `<button class="chip-btn fb-ch" data-fb-play="${esc(ch.uid)}">${esc(ch.name)}</button>`).join('')}</div>` : ''}
+  const wait = fbGuideState() === 'loading' ? '<p class="muted fb-none">Loading the TV guide… more matches may show up.</p>' : '';
+  return `${wait}${named.length ? `<h4 class="fb-sub">Channels</h4><div class="fb-chs wrap">${named.map((ch) => `<button class="chip-btn fb-ch" data-fb-play="${esc(ch.uid)}">${esc(ch.name)}</button>`).join('')}</div>` : ''}
     ${nowRows.length ? `<h4 class="fb-sub">On now</h4><div class="fb-list">${nowRows.map((x) => fbRow(x, now)).join('')}</div>` : ''}
     ${later.length ? `<h4 class="fb-sub">Coming up</h4><div class="fb-list">${later.map((x) => fbRow(x, now)).join('')}</div>` : ''}
     ${replays.length ? `<h4 class="fb-sub">Replays, highlights and shows</h4><div class="fb-list fb-replays">${replays.map((x) => fbRow(x, now, true)).join('')}</div>` : ''}`;

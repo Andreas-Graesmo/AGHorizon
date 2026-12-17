@@ -27,12 +27,6 @@ const fmtD = new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric' });
 const fmtDay = (ms) => fmtD.format(ms);
 const initials = (name) => (String(name).match(/[\p{L}\p{N}]/gu) || ['?']).slice(0, 2).join('').toUpperCase();
 
-function hashStr(s) {
-  let h = 5381;
-  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
-  return (h >>> 0).toString(36);
-}
-
 /* Profiles: one person's history, favorites, where they stopped, reminders, teams, dashboard and languages are kept
    apart from the others'. The first profile ("main") keeps the plain keys, as before profiles; another one's keys end
    in @<its id>. Everything else (playlists, the app's settings) is the same for everyone on this device. */
@@ -110,8 +104,9 @@ for (const p of state.playlists) if (!p.added) p.added = Date.now();   // playli
 const playlistById = (id) => state.playlists.find((p) => p.id === id);
 const savePlaylists = () => LS.set('tuner.playlists', state.playlists);
 function dropCaches(id) {
-  for (const k of Object.keys(state.cache)) if (k === id || k.startsWith(id + ':')) delete state.cache[k];
-  delete state.epg[id]; delete state.epgState[id];
+  for (const k of Object.keys(state.cache)) if (k === id || k.startsWith(id + ':')) { delete state.cache[k]; delete listPrints[k]; listFresh.delete(k); }
+  listStore.drop(id);   // the copies kept from last time (an edited playlist is fetched anew)
+  delete state.epg[id]; delete state.epgState[id]; delete listPrints[id + ':guide'];
 }
 function persistProgress() {
   const keys = Object.keys(state.progress);
@@ -124,6 +119,22 @@ const fmtDur = (sec) => {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = sec % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`;
 };
+/* ─────────────────────────── start-up timings ─────────────────────────── */
+// How long each list and the guide took the first time they loaded after the app started, kept for the last 5 starts
+// (tuner.startTimes), to compare starts before and after a change: Settings › About & updates.
+//   took: the load itself (download and reading), ms;  at: ms from the page starting until it was ready
+const START_TIMES = 'tuner.startTimes';
+const startRun = appFirstLoad ? { ts: Date.now(), marks: [] } : null;
+function startMark(what, p, t0, n, ok = true, kept = false) {
+  if (!startRun) return;   // the page loaded again (another profile): not a start of the app
+  const key = `${what}|${p ? p.id : ''}`;
+  if (startRun.marks.some((m) => m.key === key)) return;   // the first load only; later reloads aren't the start
+  const now = performance.now();
+  startRun.marks.push({ key, what, name: p ? p.name || '' : '', took: t0 == null ? null : Math.round(now - t0), at: Math.round(now), n: n || 0, ok, kept });
+  const runs = LS.get(START_TIMES, []).filter((r) => r.ts !== startRun.ts);
+  LS.set(START_TIMES, [startRun, ...runs].slice(0, 5));
+}
+
 /* ───────────────────────────── network layer ───────────────────────────── */
 const uaParam = (p) => (p && p.ua ? `&ua=${enc(p.ua)}` : '');
 
@@ -142,17 +153,6 @@ async function apiJson(url, p) {
 const proxied = (url, p) => `/api/stream?url=${enc(url)}${uaParam(p)}`;
 
 /* ─────────────────────────────── Xtream ─────────────────────────────── */
-function normServer(s) {
-  s = String(s || '').trim();
-  if (!s) return '';
-  if (!/^https?:\/\//i.test(s)) s = 'http://' + s;
-  try {
-    const u = new URL(s);
-    const path = u.pathname.replace(/\/(player_api|get|xmltv|panel_api|portal)\.php.*$/i, '').replace(/\/+$/, '');
-    return u.origin + path;
-  } catch { return s.replace(/\/+$/, ''); }
-}
-
 // Accepts a pasted get.php / player_api.php link and extracts server, username, password.
 function parseXtreamLink(text) {
   try {
@@ -168,33 +168,6 @@ const xt = {
   api: (p, action, extra = '') =>
     `${normServer(p.server)}/player_api.php?username=${enc(p.username)}&password=${enc(p.password)}${action ? `&action=${action}` : ''}${extra}`,
 };
-
-async function loadXtream(p) {
-  const base = normServer(p.server);
-  if (!base || !p.username) throw new Error('Server URL and username are required');
-  const [cats, streams] = await Promise.all([
-    apiJson(xt.api(p, 'get_live_categories'), p).catch(() => []),
-    apiJson(xt.api(p, 'get_live_streams'), p),
-  ]);
-  if (!Array.isArray(streams)) throw new Error('Unexpected reply – check the username/password and that the subscription is active');
-  const names = {};
-  (Array.isArray(cats) ? cats : []).forEach((c) => { names[c.category_id] = c.category_name; });
-  const fmt = p.format || 'm3u8';
-  const channels = streams.map((s, i) => ({
-    uid: `${p.id}:${s.stream_id}`,
-    pid: p.id,
-    id: String(s.stream_id),
-    num: s.num || i + 1,
-    name: s.name || `Channel ${s.stream_id}`,
-    logo: s.stream_icon || '',
-    group: names[s.category_id] || 'Uncategorized',
-    epgId: s.epg_channel_id || '',
-    url: `${base}/live/${enc(p.username)}/${enc(p.password)}/${s.stream_id}.${fmt}`,
-    xtream: true,
-    archive: Number(s.tv_archive) === 1 ? Math.max(1, Number(s.tv_archive_duration) || 1) : 0,   // catch-up: days kept
-  }));
-  return { channels, epgUrl: p.epgUrl || `${base}/xmltv.php?username=${enc(p.username)}&password=${enc(p.password)}` };
-}
 
 /* Catch-up: a channel with an archive (tv_archive) keeps what it showed for some days. A programme that has started
    plays from its start through the provider's timeshift address, whose start time is in the provider's own time zone
@@ -247,50 +220,6 @@ async function loadShortEpg(ch) {
 }
 
 /* ───────────────────────── Xtream: movies & series ───────────────────────── */
-const yearOf = (s) => { const m = /\b((?:19|20)\d{2})\b/.exec(String(s || '')); return m ? m[1] : ''; };
-const tmdbOf = (s) => { const v = String(s.tmdb || s.tmdb_id || ''); return /^\d{1,10}$/.test(v) ? v : ''; };   // newer panels send it: matches Trending exactly
-const goodRating = (r) => { const n = parseFloat(r); return n > 0 ? String(Math.round(n * 10) / 10) : ''; };
-const catNames = (cats) => { const o = {}; (Array.isArray(cats) ? cats : []).forEach((c) => { o[c.category_id] = c.category_name; }); return o; };
-
-async function loadXtreamMovies(p) {
-  const base = normServer(p.server);
-  const [cats, streams] = await Promise.all([
-    apiJson(xt.api(p, 'get_vod_categories'), p).catch(() => []),
-    apiJson(xt.api(p, 'get_vod_streams'), p),
-  ]);
-  if (!Array.isArray(streams)) throw new Error('Unexpected reply – this account may not include movies');
-  const names = catNames(cats);
-  return {
-    channels: streams.map((s, i) => {
-      const ext = s.container_extension || 'mp4';
-      return {
-        uid: `${p.id}:m${s.stream_id}`, pid: p.id, id: String(s.stream_id), kind: 'movie', num: i + 1,
-        name: s.name || `Movie ${s.stream_id}`, logo: s.stream_icon || '', group: names[s.category_id] || 'Uncategorized',
-        year: yearOf(s.year || s.releasedate) || yearOf(s.name), rating: goodRating(s.rating), added: Number(s.added) || 0, tmdb: tmdbOf(s),
-        ext, url: `${base}/movie/${enc(p.username)}/${enc(p.password)}/${s.stream_id}.${ext}`, xtream: true,
-      };
-    }),
-  };
-}
-
-async function loadXtreamSeries(p) {
-  const [cats, list] = await Promise.all([
-    apiJson(xt.api(p, 'get_series_categories'), p).catch(() => []),
-    apiJson(xt.api(p, 'get_series'), p),
-  ]);
-  if (!Array.isArray(list)) throw new Error('Unexpected reply – this account may not include series');
-  const names = catNames(cats);
-  return {
-    channels: list.map((s, i) => ({
-      uid: `${p.id}:s${s.series_id}`, pid: p.id, id: String(s.series_id), kind: 'series', num: i + 1,
-      name: s.name || `Series ${s.series_id}`, logo: s.cover || '', group: names[s.category_id] || 'Uncategorized',
-      year: yearOf(s.releaseDate || s.release_date) || yearOf(s.name), rating: goodRating(s.rating), added: Number(s.last_modified) || 0, tmdb: tmdbOf(s),
-      runtime: Number(s.episode_run_time) || 0,   // minutes per episode, when the provider says (Trending compares it)
-      plot: s.plot || '', cast: s.cast || '', genre: s.genre || '', xtream: true,
-    })),
-  };
-}
-
 function buildSeasons(item, p, j) {
   const base = normServer(p.server);
   const raw = j.episodes || {};
@@ -337,120 +266,244 @@ async function loadDetail(it) {
   uiDetailLoaded(it);
 }
 
-/* ──────────────────────────────── M3U ──────────────────────────────── */
-function parseM3U(text, p) {
-  const attrRe = /([\w-]+)="([^"]*)"/g;
-  const attrs = (s) => { const o = {}; let m; attrRe.lastIndex = 0; while ((m = attrRe.exec(s))) o[m[1].toLowerCase()] = m[2]; return o; };
-  const channels = [];
-  const movies = [];
-  const episodes = [];
-  const seen = new Map();
-  let epgUrls = [];
-  let cur = null;
-  let grp = '';
-  for (const raw of text.replace(/^﻿/, '').split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line) continue;
-    if (line.startsWith('#EXTM3U')) {
-      const a = attrs(line);
-      const u = a['url-tvg'] || a['x-tvg-url'] || a['tvg-url'];
-      if (u) epgUrls = u.split(',').map((s) => s.trim()).filter(Boolean);
-    } else if (line.startsWith('#EXTINF')) {
-      const info = line.slice(line.indexOf(':') + 1);
-      const stripped = info.replace(attrRe, '');
-      cur = { a: attrs(info), name: stripped.slice(stripped.indexOf(',') + 1).trim() };
-    } else if (line.startsWith('#EXTGRP:')) {
-      grp = line.slice(8).trim();
-    } else if (line[0] !== '#') {
-      if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(line)) { cur = null; continue; }
-      const a = cur ? cur.a : {};
-      const name = (cur && cur.name) || a['tvg-name'] || line;
-      let key = hashStr(name + '|' + line);
-      const n = seen.get(key) || 0;
-      seen.set(key, n + 1);
-      if (n) key += '-' + n;
-      const item = {
-        uid: `${p.id}:${key}`,
-        pid: p.id,
-        id: key,
-        num: channels.length + movies.length + episodes.length + 1,
-        name,
-        logo: a['tvg-logo'] || '',
-        group: a['group-title'] || grp || 'Uncategorized',
-        epgId: a['tvg-id'] || '',
-        url: line,
-      };
-      if (/\/movie\//i.test(line)) movies.push({ ...item, kind: 'movie', ext: extOf(line) || 'mp4', year: yearOf(name), rating: '', added: 0 });
-      else if (/\/series\//i.test(line)) episodes.push({ ...item, kind: 'episode', ext: extOf(line) || 'mkv' });
-      else channels.push(item);
-      cur = null;
-    }
-  }
-  return { channels, movies, series: groupEpisodes(episodes, p), epgUrl: p.epgUrl || epgUrls[0] || '' };
-}
-
-const extOf = (u) => { const m = /\.([a-z0-9]{2,5})$/i.exec(u.split('?')[0]); return m ? m[1].toLowerCase() : ''; };
-
-// Flat "…/series/…" entries become series → seasons → episodes, using S01E02 / 1x02 patterns in the title.
-function groupEpisodes(episodes, p) {
-  const epRe = /^(.*?)[\s._-]*(?:[Ss](\d{1,3})[\s._-]*[Ee](\d{1,4})|\b(\d{1,2})x(\d{2,3})\b)/;
-  const pad = (n) => String(n).padStart(2, '0');
-  const map = new Map();
-  for (const e of episodes) {
-    const m = epRe.exec(e.name);
-    const sname = (m && m[1].trim()) || e.name;
-    let s = map.get(sname);
-    if (!s) {
-      s = { uid: `${p.id}:s${hashStr(sname)}`, pid: p.id, id: hashStr(sname), kind: 'series', num: map.size + 1, name: sname, logo: e.logo, group: e.group, year: '', rating: '', added: 0, seasons: {} };
-      map.set(sname, s);
-    }
-    const season = m ? Number(m[2] || m[4]) : 1;
-    const list = (s.seasons[season] ||= []);
-    const num = m ? Number(m[3] || m[5]) : list.length + 1;
-    list.push({ ...e, kind: 'episode', season, num, title: e.name, name: m ? `S${pad(season)}E${pad(num)} · ${e.name}` : e.name, seriesUid: s.uid, seriesName: sname, seriesLogo: s.logo || '' });
-  }
-  for (const s of map.values()) for (const k in s.seasons) s.seasons[k].sort((a, b) => a.num - b.num);
-  return [...map.values()];
-}
-
 /* ─────────────────────────── playlist loading ─────────────────────────── */
-// A caller that doesn't force a reload waits for a load already running (e.g. the start-up reload) instead of fetching again.
-const playlistLoads = {};   // playlist id -> promise of the running load
-function loadPlaylist(p, force) {
-  if (!force && state.cache[p.id]) return Promise.resolve(state.cache[p.id]);
-  if (!force && playlistLoads[p.id]) return playlistLoads[p.id];
-  const job = fetchAndCache(p).finally(() => { if (playlistLoads[p.id] === job) delete playlistLoads[p.id]; });
-  return (playlistLoads[p.id] = job);
+/* A playlist's lists (its live channels; Xtream's movies and series) come from the quickest place that has them:
+   memory (this run of the app), the copy kept from last time (listStore), the provider. A list shown from the kept
+   copy is fetched again in the background, once per start of the app, one list at a time; it replaces what is shown
+   only when it changed. The provider's answers are read in a worker (lists-worker.js) and come back in pieces, so a
+   big list arriving never holds up the remote or the screen. */
+const LIST_MAX_AGE = 7 * 864e5;   // a kept copy older than this isn't shown: the provider's answer is waited for
+const LIST_PIECE = 3000;          // items per stored piece: each a short task to write or read
+// what the lists are made from: an edited playlist (another server, login, address, format…) doesn't use the old copy
+const listSig = (p) => hashStr(JSON.stringify([p.type, p.url || '', p.server || '', p.username || '', p.password || '', p.format || '', p.epgUrl || '']));
+const cacheKey = (p, mode) => (mode === 'live' ? p.id : `${p.id}:${mode}`);
+const listIdle = () => new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 1000 }) : setTimeout(r, 30)));
+
+// The kept copies, in IndexedDB ("tuner-lists"): per list a record { v, at, print, sig, gen, parts, extra } under
+// its cache key, and its items in pieces under "<key>#<gen>#<field>#<n>"
+const listStore = {
+  db: null,
+  open() {
+    if (!this.db) {
+      this.db = new Promise((res, rej) => {
+        const r = indexedDB.open('tuner-lists', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('lists');
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      });
+      this.db.catch(() => { this.db = null; });
+    }
+    return this.db;
+  },
+  async run(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('lists', mode);
+      const req = fn(tx.objectStore('lists'));
+      tx.oncomplete = () => res(req && req.result);
+      tx.onerror = () => rej(tx.error);
+      tx.onabort = () => rej(tx.error);
+    });
+  },
+  get(k) { return this.run('readonly', (s) => s.get(k)); },
+  put(k, v) { return this.run('readwrite', (s) => s.put(v, k)); },
+  // the pieces of a list, all of them or all but one generation's
+  dropPieces(key, keep = '') {
+    return this.run('readwrite', (s) => {
+      if (!keep) return s.delete(IDBKeyRange.bound(`${key}#`, `${key}#￿`));
+      s.delete(IDBKeyRange.bound(`${key}#`, `${key}#${keep}#`, false, true));
+      return s.delete(IDBKeyRange.bound(`${key}#${keep}$`, `${key}#￿`));
+    });
+  },
+  async load(key, sig) {
+    const m = await this.get(key);
+    if (!m || m.v !== 1 || m.sig !== sig || !(Date.now() - m.at < LIST_MAX_AGE)) return null;
+    // every piece in one go (one transaction): on a TV each round trip to the database costs
+    const want = Object.entries(m.parts).flatMap(([field, n]) => Array.from({ length: n }, (_, i) => [field, `${key}#${m.gen}#${field}#${i}`]));
+    // each piece is taken in as it arrives (its own short task), not all at the end in one long one
+    const res = { ...m.extra };
+    for (const field of Object.keys(m.parts)) res[field] = [];
+    let whole = true;
+    await this.run('readonly', (s) => {
+      for (const [field, k] of want) {
+        const r = s.get(k);
+        r.onsuccess = () => { const piece = r.result; if (!Array.isArray(piece)) { whole = false; return; } const all = res[field]; for (const it of piece) all.push(it); };
+      }
+    });
+    return whole ? { res, print: m.print } : null;
+  },
+  // written a piece at a time when the page is idle, one list after another
+  chain: Promise.resolve(),
+  save(key, res, print, sig, piece = LIST_PIECE, prep = null) {
+    const job = async () => {
+      if (listPrints[key] !== print) return;   // replaced, or the playlist edited or removed, before its turn
+      const gen = Date.now().toString(36), parts = {}, extra = {};
+      for (const [field, v] of Object.entries(res)) {
+        if (!Array.isArray(v)) { extra[field] = v; continue; }
+        parts[field] = Math.ceil(v.length / piece);
+        for (let i = 0; i * piece < v.length; i++) {
+          await listIdle();
+          const part = v.slice(i * piece, (i + 1) * piece);
+          await this.put(`${key}#${gen}#${field}#${i}`, prep ? part.map(prep) : part);
+        }
+      }
+      if (listPrints[key] !== print) { await this.dropPieces(key, gen); return; }   // replaced meanwhile
+      await this.put(key, { v: 1, at: Date.now(), print, sig, gen, parts, extra });
+      await this.dropPieces(key, gen);
+    };
+    return (this.chain = this.chain.then(job).catch(() => {}));
+  },
+  // the provider confirmed the kept copy: it counts as new
+  touch(key) {
+    return (this.chain = this.chain.then(async () => { const m = await this.get(key); if (m) await this.put(key, { ...m, at: Date.now() }); }).catch(() => {}));
+  },
+  drop(pid) {
+    for (const key of [pid, `${pid}:movie`, `${pid}:series`, `${pid}:guide`]) {
+      this.chain = this.chain.then(async () => { await this.run('readwrite', (s) => s.delete(key)); await this.dropPieces(key); }).catch(() => {});
+    }
+  },
+};
+
+// Reading the provider's answers: in the worker, or here where there is none
+let listsW = null, listsAsked = 0;
+const listsWaiting = new Map();   // id -> { res, ok, no, here }
+function listsWorker() {
+  if (listsW === false || typeof Worker === 'undefined') return null;
+  if (!listsW) {
+    try {
+      listsW = new Worker('js/lists-worker.js');
+      listsW.onmessage = (e) => {
+        const d = e.data, w = listsWaiting.get(d.id);
+        if (!w) return;
+        if (d.obj) { Object.assign((w.res[d.key] ||= {}), d.obj); return; }
+        if (d.key) { const all = (w.res[d.key] ||= []); for (const it of d.items) all.push(it); return; }
+        listsWaiting.delete(d.id);
+        if (d.error) w.no(new Error(d.error));
+        else if (d.same) w.ok({ same: true, print: d.print });
+        else w.ok({ print: d.print, res: { ...w.res, ...d.extra } });
+      };
+      listsW.onerror = () => { listsW = false; for (const w of listsWaiting.values()) w.here(); listsWaiting.clear(); };
+    } catch { listsW = false; return null; }
+  }
+  return listsW;
 }
-async function fetchAndCache(p) {
-  state.status[p.id] = 'checking';
+// The worker fetches from the app's own server itself, so the answers never pass through the page – except where
+// the page answers /api itself (Samsung: tizen-api.js replaces fetch).
+const workerFetches = () => /\[native code\]/.test(Function.prototype.toString.call(window.fetch));
+async function apiBuf(url, p, init) {
+  const r = await fetch(url, init);
+  if (!r.ok) throw new Error(await errorText(r));
+  return r.arrayBuffer();
+}
+// what each answer is: { url } on the app's server (/api/…), optional: may fail (then null), init: fetch's options
+const fetchBufs = (asks) => Promise.all(asks.map((a) => (a == null ? null : a.text != null ? a.text : a.optional ? apiBuf(a.url, null, a.init).catch(() => null) : apiBuf(a.url, null, a.init))));
+// kind: 'live' | 'movie' | 'series' | 'm3u' | 'epg'; asks: the answers to fetch (see fetchBufs); prev: the print of the
+// list shown now -> { same: true } when the answers are what that list was made from, else { print, res }
+function listsRead(kind, p, asks, prev) {
+  const here = async () => {
+    const bufs = await fetchBufs(asks);
+    const dec = new TextDecoder('utf-8');
+    const texts = bufs.map((b) => (b == null ? null : typeof b === 'string' ? b : dec.decode(b)));
+    if (kind === 'epg') return { res: JSON.parse(texts[0]) };
+    const print = listsPrint(texts);
+    return prev && print === prev ? { same: true, print } : { print, res: listsBuild(kind, p, texts) };
+  };
+  const w = listsWorker();
+  if (!w || !workerFetches()) return new Promise((ok) => setTimeout(ok)).then(here);
+  return new Promise((ok, no) => {
+    const id = ++listsAsked;
+    listsWaiting.set(id, { res: {}, ok, no, here: () => here().then(ok, no) });   // the worker failed: here instead
+    w.postMessage({ id, kind, p: p ? { ...p } : null, asks, prev: prev || '' });
+  });
+}
+const fetchAsk = (url, p, optional = false) => ({ url: `/api/fetch?url=${enc(url)}${uaParam(p)}`, optional });
+// The guide's answer (/api/epg) read away from the page: a big guide would hold the screen up for a moment while it
+// was read, and this runs while the app is in use.
+const epgRead = (body) => listsRead('epg', null, [{ url: '/api/epg', init: { method: 'POST', headers: { 'Content-Type': 'application/json' }, body } }], '').then((r) => ({ programmes: {}, ...r.res }));
+const XT_ACTIONS = { live: ['get_live_categories', 'get_live_streams'], movie: ['get_vod_categories', 'get_vod_streams'], series: ['get_series_categories', 'get_series'] };
+async function fetchList(p, mode, prev) {
+  if (p.type === 'xtream') {
+    if (mode === 'live' && (!normServer(p.server) || !p.username)) throw new Error('Server URL and username are required');
+    const [c, l] = XT_ACTIONS[mode];
+    return listsRead(mode, p, [fetchAsk(xt.api(p, c), p, true), fetchAsk(xt.api(p, l), p)], prev);
+  }
+  if (p.type === 'file') return listsRead('m3u', p, [{ text: (await idb.get('file:' + p.id)) || null }], prev);
+  return listsRead('m3u', p, [fetchAsk(p.url, p)], prev);
+}
+
+const listPrints = {};        // cache key -> what the list in state.cache was made from (listsPrint)
+const listFresh = new Set();  // cache keys fetched from the provider during this start of the app
+const listLoads = {};         // cache key -> the load running: a second caller waits for it instead of fetching again
+// From the provider now. background: a list already shown is checked; it changes only when the provider's changed.
+async function fetchListNow(p, mode, { background = false } = {}) {
+  const key = cacheKey(p, mode), live = mode === 'live';
+  if (live) state.status[p.id] = 'checking';
+  const t0 = performance.now();
   try {
-    const res = await fetchPlaylist(p);
-    state.cache[p.id] = res;
-    state.status[p.id] = 'ok';
-    p.updated = Date.now();
-    savePlaylists();
-    uiStatusChanged();
-    return res;
+    const r = await fetchList(p, mode, background && state.cache[key] ? listPrints[key] : '');
+    listFresh.add(key);
+    if (!playlistById(p.id)) throw new Error('That playlist no longer exists');
+    const changed = !r.same || !state.cache[key];
+    if (!r.same) {
+      state.cache[key] = r.res;
+      listPrints[key] = r.print;
+      // an M3U's movies and series are made from its one list (loadItems)
+      if (live && p.type !== 'xtream') { delete state.cache[`${p.id}:movie`]; delete state.cache[`${p.id}:series`]; }
+      listStore.save(key, r.res, r.print, listSig(p));
+    } else listStore.touch(key);
+    startMark(mode, p, t0, state.cache[key].channels.length);
+    if (live) { state.status[p.id] = 'ok'; p.updated = Date.now(); savePlaylists(); uiStatusChanged(); }
+    if (background && changed && typeof uiListChanged === 'function') uiListChanged(p, mode);
+    return state.cache[key];
   } catch (e) {
-    state.status[p.id] = 'down';
-    uiStatusChanged();
+    startMark(mode, p, t0, 0, false);
+    if (live) { state.status[p.id] = 'down'; uiStatusChanged(); }
     throw e;
   }
 }
-async function fetchPlaylist(p) {
-  let res;
-  if (p.type === 'xtream') {
-    res = await loadXtream(p);
-  } else {
-    const text = p.type === 'file' ? await idb.get('file:' + p.id) : await apiText(p.url, p);
-    if (!text) throw new Error(p.type === 'file' ? 'The stored file is missing – edit the playlist and choose it again' : 'The playlist is empty');
-    if (!/#EXTM3U|#EXTINF/.test(text.slice(0, 4000))) throw new Error('That does not look like an M3U playlist');
-    res = parseM3U(text, p);
-    if (!res.channels.length && !res.movies.length && !res.series.length) throw new Error('No channels found in this playlist');
-  }
-  return res;
+// the lists shown from the kept copy, fetched again: one at a time, after the first screen has been drawn
+const listQueue = [];
+let listQueueOn = false;
+function listRefreshSoon(p, mode) {
+  const key = cacheKey(p, mode);
+  if (listFresh.has(key) || listQueue.some((x) => x.key === key)) return;
+  listQueue.push({ key, pid: p.id, mode });
+  if (!listQueueOn) { listQueueOn = true; setTimeout(listRefreshNext, 1500); }
 }
+async function listRefreshNext() {
+  const job = listQueue.shift();
+  if (!job) { listQueueOn = false; return; }
+  const p = playlistById(job.pid);
+  if (p && state.cache[job.key] && !listFresh.has(job.key) && !listLoads[job.key]) {
+    const run = fetchListNow(p, job.mode, { background: true });
+    listLoads[job.key] = run;
+    try { await run; } catch { /* "not responding": the kept lists stay */ } finally { if (listLoads[job.key] === run) delete listLoads[job.key]; }
+  }
+  setTimeout(listRefreshNext, 0);
+}
+// one list: from memory, the kept copy (then checked in the background) or the provider
+function loadList(p, mode, force) {
+  const key = cacheKey(p, mode);
+  if (!force && state.cache[key]) return Promise.resolve(state.cache[key]);
+  if (!force && listLoads[key]) return listLoads[key];
+  const job = (async () => {
+    if (!force) {
+      const t0 = performance.now();
+      const kept = await listStore.load(key, listSig(p)).catch(() => null);
+      if (kept && playlistById(p.id) && !state.cache[key]) {
+        state.cache[key] = kept.res;
+        listPrints[key] = kept.print;
+        if (mode === 'live' && !state.status[p.id]) state.status[p.id] = 'checking';
+        startMark(mode, p, t0, kept.res.channels.length, true, true);
+        listRefreshSoon(p, mode);
+      }
+      if (state.cache[key]) return state.cache[key];
+    }
+    return fetchListNow(p, mode);
+  })().finally(() => { if (listLoads[key] === job) delete listLoads[key]; });
+  return (listLoads[key] = job);
+}
+const loadPlaylist = (p, force) => loadList(p, 'live', force);
 
 // Items for one playlist in the given mode ('live' | 'movie' | 'series'); each loads once and is cached.
 async function loadItems(p, mode, force) {
@@ -458,50 +511,108 @@ async function loadItems(p, mode, force) {
   const key = `${p.id}:${mode}`;
   if (!force && state.cache[key]) return state.cache[key].channels;
   let res;
-  if (p.type === 'xtream') res = mode === 'movie' ? await loadXtreamMovies(p) : await loadXtreamSeries(p);
+  if (p.type === 'xtream') res = await loadList(p, mode, force);
   else {
     const base = await loadPlaylist(p, force);
     res = { channels: mode === 'movie' ? base.movies : base.series };
+    state.cache[key] = res;
+    startMark(mode, p, null, res.channels.length);   // they came with the live channels
   }
-  state.cache[key] = res;
   // new episodes of the series followed (newepisodes.js), a little later: the page that asked comes first
   if (mode === 'series' && typeof newEpScan === 'function') setTimeout(() => newEpScan(p), 3000);
   return res.channels;
 }
 
 
-async function loadEpg(p, force) {
+// The guide: the one shown last time is kept here too (at most 6 hours old) and shown at once, before the server is
+// asked; the server keeps its own (in memory, or on disk on a computer or Android TV). When the one shown is older than
+// 30 minutes a new one is fetched behind it and takes its place quietly. background: such a fetch, which leaves the
+// guide shown alone if it fails or brings nothing new.
+const EPG_FRESH = 30 * 60e3, EPG_KEPT = 6 * 3600e3, EPG_PIECE = 150;
+const epgBehind = {};   // playlist id -> a background fetch is waiting or running
+const epgSig = (p, url) => listSig(p) + '|' + hashStr(url);
+function epgShow(p, data) {
+  const lower = {};   // guide id in lower case -> the id
+  for (const k of Object.keys(data.programmes)) lower[k.toLowerCase()] = k;
+  state.epg[p.id] = { ...data, lower };
+}
+// A kept guide's channels are kept as text, and each is read only when it is first looked at: reading thousands of
+// channels' programmes at start held a TV up for seconds.
+function epgLazy(entries) {
+  const out = {};
+  for (const [id, text] of entries) {
+    Object.defineProperty(out, id, {
+      enumerable: true, configurable: true,
+      get() { let v; try { v = typeof text === 'string' ? JSON.parse(text) : text; } catch { v = []; } Object.defineProperty(out, id, { value: v, enumerable: true, writable: true, configurable: true }); return v; },
+    });
+  }
+  return out;
+}
+async function loadEpg(p, force, { background = false } = {}) {
   const info = state.cache[p.id];
   const url = info && info.epgUrl;
-  if (!url) { state.epgState[p.id] = 'none'; uiEpgUpdated(); return; }
-  state.epgState[p.id] = 'loading';
-  uiEpgUpdated();
+  if (!url) { if (!background) { state.epgState[p.id] = 'none'; uiEpgUpdated(); } return; }
+  const gkey = `${p.id}:guide`;
+  if (!force && !background) {
+    const t0 = performance.now();
+    const kept = await listStore.load(gkey, epgSig(p, url)).catch(() => null);
+    const g = kept && kept.res;
+    if (g && g.v === 2 && Date.now() - g.parsedAt < EPG_KEPT && state.cache[p.id] === info && !state.epg[p.id]) {
+      epgShow(p, { programmes: epgLazy(g.entries), byName: g.byName, totalChannels: g.totalChannels, parsedAt: g.parsedAt });
+      listPrints[gkey] = kept.print;
+      state.epgState[p.id] = 'ready';
+      startMark('guide', p, t0, g.entries.length, true, true);
+      uiEpgUpdated();
+      if (Date.now() - g.parsedAt > EPG_FRESH) epgRefreshBehind(p);   // a new one, behind it
+      return;
+    }
+  }
+  if (!background) { state.epgState[p.id] = 'loading'; uiEpgUpdated(); }
   const ids = [];
   const names = [];
   for (const c of info.channels) { if (c.epgId) ids.push(c.epgId); names.push(normName(c.name)); }
+  const t0 = performance.now();
   try {
-    const r = await fetch('/api/epg', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, ua: p.ua || '', force: !!force, ids: [...new Set(ids)], names: [...new Set(names)] }),
-    });
-    if (!r.ok) throw new Error(await errorText(r));
-    const data = await r.json();
-    const lower = {};
-    for (const k in data.programmes) lower[k.toLowerCase()] = data.programmes[k];
-    state.epg[p.id] = { ...data, lower };
-    state.epgState[p.id] = Object.keys(data.programmes).length ? 'ready' : 'error: the guide loaded but matched none of your channels';
+    const data = await epgRead(JSON.stringify({ url, ua: p.ua || '', force: !!force, kept: !force, ids: [...new Set(ids)], names: [...new Set(names)] }));
+    const n = Object.keys(data.programmes).length;
+    const shown = state.epg[p.id];
+    if (background && (!n || state.cache[p.id] !== info || (shown && shown.parsedAt === data.parsedAt))) {
+      return;   // keep the guide shown: nothing new, or the list changed under it
+    }
+    const kept = data.kept;
+    delete data.kept;
+    epgShow(p, data);
+    state.epgState[p.id] = n ? 'ready' : 'error: the guide loaded but matched none of your channels';
+    if (!background) startMark('guide', p, t0, n, true, !!kept);
+    if (n) {   // kept for the next start, a little at a time when the page is idle
+      const print = `${data.parsedAt}|${n}`;
+      listPrints[gkey] = print;
+      listStore.save(gkey, { entries: Object.keys(data.programmes), byName: data.byName, totalChannels: data.totalChannels, parsedAt: data.parsedAt, v: 2 }, print, epgSig(p, url), EPG_PIECE,
+        (id) => [id, JSON.stringify(data.programmes[id])]);
+    }
+    if (!force && data.parsedAt && Date.now() - data.parsedAt > EPG_FRESH) epgRefreshBehind(p);
   } catch (e) {
+    if (background) return;
     state.epgState[p.id] = 'error: ' + e.message;
+    startMark('guide', p, t0, 0, false);
   }
   uiEpgUpdated();
+}
+// a new guide from the provider, behind the one shown
+function epgRefreshBehind(p) {
+  if (epgBehind[p.id]) return;
+  epgBehind[p.id] = true;
+  setTimeout(() => {
+    const cur = playlistById(p.id);
+    (cur ? loadEpg(cur, true, { background: true }) : Promise.resolve()).finally(() => { delete epgBehind[p.id]; });
+  }, 4000);
 }
 
 /* ───────────────────────────── EPG lookups ───────────────────────────── */
 function programmesFor(ch) {
   const e = state.epg[ch.pid];
   if (e) {
-    let list = ch.epgId && (e.programmes[ch.epgId] || e.lower[ch.epgId.toLowerCase()]);
+    let list = ch.epgId && (e.programmes[ch.epgId] || e.programmes[e.lower[ch.epgId.toLowerCase()]]);
     if (!list) {
       const id = e.byName[normName(ch.name)];
       if (id) list = e.programmes[id];
