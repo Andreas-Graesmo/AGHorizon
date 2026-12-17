@@ -91,7 +91,8 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px soli
 .link { appearance: none; border: 0; background: none; color: var(--accent); cursor: pointer; font-weight: 600; padding: 4px 6px; border-radius: 6px; }
 .link:hover { text-decoration: underline; }
 input, select { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--field-line); border-radius: 10px; padding: 9px 12px; outline: none; width: 100%; }
-input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }   /* a 2 px edge: the focus is seen */
+input:focus, select:focus { border-color: var(--accent); }
+input:not([type=checkbox], [type=radio], [type=range]):focus, select:focus { box-shadow: 0 0 0 1px var(--accent); }   /* a 2 px edge: the focus is seen */
 input[type=checkbox] { width: auto; }
 input[type=file] { padding: 7px; }
 select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 30px; }
@@ -136,7 +137,7 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .ps-text small { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-switch .chev { width: 14px; height: 14px; color: var(--muted); }
 .top-search { display: flex; align-items: center; gap: 8px; width: min(460px, 38vw); height: 32px; padding: 0 8px 0 11px; border: 1px solid var(--field-line); background: var(--panel); border-radius: 8px; flex: none; }
-.top-search:has(input:focus) { border-color: var(--accent); }
+.top-search:has(input:focus) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .top-search > .ic { width: 15px; height: 15px; color: var(--text); }
 .top-search input { flex: 1; min-width: 0; border: 0; background: none; padding: 0; height: 100%; font-size: 13px; border-radius: 0; }
 .top-search input:focus { border: 0; }
@@ -332,7 +333,7 @@ html.tv .hero-dots > * { cursor: default; }
 .cats-head .icon-btn { color: var(--text); opacity: .85; }
 .cats-head .icon-btn.on { background: var(--sel); color: var(--accent); opacity: 1; }
 .cat-search { display: flex; align-items: center; gap: 6px; margin: 0 10px 8px; padding: 0 4px 0 10px; height: 34px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); flex: none; }
-.cat-search:has(input:focus) { border-color: var(--accent); }
+.cat-search:has(input:focus) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .cat-search > .ic { width: 15px; height: 15px; color: var(--muted); }
 .cat-search input { flex: 1; min-width: 0; border: 0; background: none; padding: 0; font-size: 13px; height: 100%; border-radius: 0; }
 .cat-search input:focus { border: 0; }
@@ -818,7 +819,7 @@ dialog.switch-dlg::backdrop { background: rgba(4, 6, 12, .5); backdrop-filter: b
 .sw-search input { flex: 1; min-width: 0; border: 0; background: none; padding: 0; height: 100%; font-size: 14px; border-radius: 0; }
 .sw-search input:focus { border: 0; outline: 0; }
 /* a search box shows the focus on the box around the text field, not on the field inside it as well */
-:is(.top-search, .cat-search, .sw-search, .pal-in) input:focus { outline: none; }
+:is(.top-search, .cat-search, .sw-search, .pal-in, .fb-search) input:focus { outline: none; box-shadow: none; }
 .sw-keys { display: flex; gap: 6px; color: var(--muted); }
 .sw-keys .ic { width: 14px; height: 14px; }
 .sw-list { border-top: 1px solid var(--line); padding: 10px 10px; max-height: 46vh; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
