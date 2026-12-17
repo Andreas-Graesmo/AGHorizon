@@ -539,7 +539,8 @@ test('guide: channels by id or name, the time window, decoding, gzip', async () 
     assert.strictEqual(r.status, 200, r.text);
     assert.strictEqual(r.headers['content-type'], 'application/json; charset=utf-8');
     const j = r.json();
-    assert.deepStrictEqual(Object.keys(j).sort(), ['byName', 'parsedAt', 'programmes', 'totalChannels']);
+    assert.deepStrictEqual(Object.keys(j).sort(), ['byName', 'kept', 'parsedAt', 'programmes', 'totalChannels']);
+    assert.strictEqual(j.kept, false);   // downloaded for this request
     assert.strictEqual(j.totalChannels, 4);
     assert.ok(Math.abs(j.parsedAt - Date.now()) < 60000);
     assert.deepStrictEqual(Object.keys(j.programmes).sort(), ['123', 'nrk1.no', 'other', 'tv2.no']);
@@ -555,7 +556,7 @@ test('guide: channels by id or name, the time window, decoding, gzip', async () 
     assert.deepStrictEqual(j.programmes['tv2.no'][1].slice(2), ['Quoted', 'Søndag']);
   }
   const none = (await epg({ url: `${P}/guide.xml`, ids: [], names: [] })).json();
-  assert.deepStrictEqual([none.programmes, none.byName, none.totalChannels], [{}, {}, 4]);
+  assert.deepStrictEqual([none.programmes, none.byName, none.totalChannels, none.kept], [{}, {}, 4, true]);   // the one read above
 });
 
 test('guide: errors', async () => {
