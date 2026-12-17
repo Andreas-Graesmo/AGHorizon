@@ -913,7 +913,7 @@ function renderDetail() {
       const still = pic(e.logo) && e.logo !== (e.seriesLogo || it.logo) ? pic(e.logo) : '';
       const bg = still || pic(e.seriesLogo) || pic(it.logo);
       return `<div class="ep${e.uid === playingUid ? ' playing' : ''}${off ? ' off' : ''}" data-act="ep" data-uid="${esc(e.uid)}"${off ? ' title="Not downloaded"' : ''}>
-          <div class="ep-thumb${still ? '' : ' poster'}">${bg ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(bg)}" alt="" onerror="this.remove()">` : ''}
+          <div class="ep-thumb${still ? '' : ' poster'}">${bg ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(bg)}" alt="">` : ''}
             <span class="ep-n">${e.num || ''}</span><span class="ep-play"><svg class="ic fill"><use href="#i-play"/></svg></span>${pct || watched ? `<div class="bar"><i style="width:${watched ? 100 : pct}%"></i></div>` : ''}</div>
           <div class="ep-main"><div class="ep-t">${esc(e.title)}</div>${e.plot ? `<div class="ep-p">${esc(e.plot)}</div>` : ''}</div>
           <span class="ep-d">${watched ? '<svg class="ic ep-w" aria-label="Watched"><use href="#i-check"/></svg>' : esc(e.duration || '')}</span>${dlb}
