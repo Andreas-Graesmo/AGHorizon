@@ -52,25 +52,29 @@ if ((window.__TAURI__ || TV) && appFirstLoad && !uiReloaded && !updStartupReload
 // (with the desktop apps' own start-up window, the app shows when that is done: splashHide)
 if (!uiReloaded || TV) requestAnimationFrame(() => setTimeout(() => { if (!bootSplash.native || !bootSplash.el) tunerDesktop.ready(); }));
 
-/* Reload every playlist when the app starts (last used one first), so lists, guide and status are fresh. */
+/* Every playlist when the app starts (last used one first): from the copy kept from last time when there is one,
+   which is then checked with the provider in the background (core.js loadList), else from the provider. */
 async function startupReload() {
-  const heroReady = () => { if (!state.heroWait) return; state.heroWait = false; if (ui.route === 'dashboard') renderDashboard(); };
+  const heroReady = () => { if (!state.heroWait) return; state.heroWait = false; if (ui.route === 'dashboard') renderDashboard(); startMark('dashboard', null, null); };   // drawn: then ready
   let waiting = false;   // the hero's lists are on their way
   const lastSaved = LS.get('tuner.lastPid', '');
   const last = playlistById(lastSaved) ? lastSaved : (state.playlists[0] && state.playlists[0].id);
   const order = [...state.playlists].sort((x, y) => (y.id === last) - (x.id === last));
   for (const p of order) {
     if (!playlistById(p.id)) continue;
+    // the last-used playlist's movies and series (Xtream: lists of their own) start with its live channels, not after
+    const early = p.id === last && p.type === 'xtream' ? ['movie', 'series'].map((m) => loadItems(p, m)) : null;
+    if (early) early.forEach((x) => x.catch(() => {}));
     try {
-      await loadPlaylist(p, true);
+      await loadPlaylist(p);
     } catch { if (p.id === last) heroReady(); continue; }   // status is already marked "not responding"
     if (p.id === last) {
       waiting = true;
       if (!state.epgState[p.id]) loadEpg(p);
-      const lists = ['movie', 'series'].map((m) => loadItems(p, m).then(() => { if (ui.route === 'dashboard') renderDashboard(); }).catch(() => {}));
+      const lists = (early || ['movie', 'series'].map((m) => loadItems(p, m))).map((x) => x.then(() => { if (ui.route === 'dashboard') renderDashboardSoon(); }).catch(() => {}));
       Promise.all(lists).then(heroReady);   // loaded or failed: the hero shows, or its placeholder goes
     }
-    if (ui.route === 'dashboard') renderDashboard();
+    if (ui.route === 'dashboard') renderDashboardSoon();
   }
   if (!waiting) heroReady();   // no playlists, or the last-used one was removed meanwhile
 }

@@ -26,6 +26,10 @@ pub fn start(port: u16, public_dir: PathBuf, tmp_dir: PathBuf, opensubtitles_key
         std::env::set_var("TMPDIR", &tmp_dir);
     }
     // interface updates next to the copied-out pages (AppServer.kt: <files>/server-public), in <files>/ui-updates
+    // parsed TV guides, kept between starts (the app's cache folder)
+    if !tmp_dir.as_os_str().is_empty() {
+        aghorizon_server::epg::set_cache_dir(tmp_dir.join("guides"));
+    }
     let ui_dir = public_dir.parent().map(|p| p.join("ui-updates"));
     let cfg = aghorizon_server::Config {
         public_dir,
