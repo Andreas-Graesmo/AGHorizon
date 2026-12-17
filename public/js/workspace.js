@@ -294,7 +294,7 @@ function liveRowHtml(r) {
   const pct = now ? Math.max(0, Math.min(100, ((Date.now() - now[0]) / (now[1] - now[0])) * 100)) : 0;
   const st = state.epgState[ch.pid];
   const nowText = now ? now[2] || 'On air' : st === 'loading' ? '' : 'No program information available';
-  return `<div class="row ch${active ? ' active' : ''}" data-uid="${esc(ch.uid)}">
+  return `<div class="row ch${active ? ' active' : ''}" data-uid="${esc(ch.uid)}" tabindex="0" role="group" aria-label="${esc(ch.name)}">
     <div class="logo">${logoHtml(ch)}</div>
     <div class="meta">
       <div class="name" title="${esc(ch.name)}">${esc(ch.name)}</div>
@@ -305,6 +305,20 @@ function liveRowHtml(r) {
   </div>`;
 }
 
+// Lists drawn anew as they scroll (the channel list, the guide): the keyboard's focus stays on what it was on.
+// key: an element's attributes that name it again in the new drawing
+function keepFocus(box, keys, draw) {
+  const was = !TV && box.contains(document.activeElement) ? document.activeElement : null;
+  const sel = was && (() => {
+    const host = was.closest(keys.map((k) => `[${k}]`).join(', '));
+    if (!host) return '';
+    const name = '.' + CSS.escape(host.classList[0]) + keys.filter((k) => host.hasAttribute(k)).map((k) => `[${k}="${CSS.escape(host.getAttribute(k))}"]`).join('');
+    const inner = was === host ? '' : ['data-fav', 'data-multi'].find((k) => was.hasAttribute(k));
+    return name + (inner ? ` [${inner}]` : '');
+  })();
+  draw();
+  if (sel) { const el = box.querySelector(sel); if (el) el.focus({ preventScroll: true }); }
+}
 function renderLiveList(resetScroll) {
   cancelAnimationFrame(liveFrame);
   liveFrame = requestAnimationFrame(() => {
@@ -316,7 +330,7 @@ function renderLiveList(resetScroll) {
     const start = Math.max(0, Math.floor(top / ROW_H) - 6);
     const end = Math.min(rows.length, Math.ceil((top + h) / ROW_H) + 6);
     elLiveRows.style.transform = `translateY(${start * ROW_H}px)`;
-    elLiveRows.innerHTML = rows.slice(start, end).map(liveRowHtml).join('');
+    keepFocus(elLiveRows, ['data-uid'], () => { elLiveRows.innerHTML = rows.slice(start, end).map(liveRowHtml).join(''); });
   });
 }
 elLiveList.addEventListener('scroll', () => renderLiveList(), { passive: true });
@@ -567,16 +581,16 @@ function drawGuide() {
         const live = p[0] <= now && now < p[1];
         const sel = guideState.selected && guideState.selected.uid === ch.uid && guideState.selected.start === p[0];
         const arch = p[1] <= now && canCatchup(ch, p, now), rem = p[0] > now && hasReminder(remKey(ch.uid, p[0]));
-        cells += `<div class="g-prog${live ? ' live' : ''}${sel ? ' sel' : ''}${guideHit(p, gq) ? ' hit' : ''}${arch ? ' arch' : ''}" data-i="${i}" data-j="${j}" style="left:${x}px;width:${w}px" title="${esc(p[2])}${arch ? ' · catch-up' : ''}"><b>${rem ? '<svg class="ic g-mark"><use href="#i-bell"/></svg>' : arch && w > 60 ? '<svg class="ic g-mark"><use href="#i-rewind"/></svg>' : ''}${esc(p[2] || 'Untitled')}</b>${w > 90 ? `<small>${fmtTime(p[0])}–${fmtTime(p[1])}</small>` : ''}</div>`;
+        cells += `<div class="g-prog${live ? ' live' : ''}${sel ? ' sel' : ''}${guideHit(p, gq) ? ' hit' : ''}${arch ? ' arch' : ''}" data-i="${i}" data-j="${j}" tabindex="0" role="button" style="left:${x}px;width:${w}px" title="${esc(p[2])}${arch ? ' · catch-up' : ''}"><b>${rem ? '<svg class="ic g-mark"><use href="#i-bell"/></svg>' : arch && w > 60 ? '<svg class="ic g-mark"><use href="#i-rewind"/></svg>' : ''}${esc(p[2] || 'Untitled')}</b>${w > 90 ? `<small>${fmtTime(p[0])}–${fmtTime(p[1])}</small>` : ''}</div>`;
       }
     }
     html += `<div class="g-row" style="top:${G.headH + i * G.rowH}px;width:${width}px">
-      <div class="g-chan${active ? ' active' : ''}" data-i="${i}" title="Watch ${esc(ch.name)}">
+      <div class="g-chan${active ? ' active' : ''}" data-i="${i}" tabindex="0" role="button" title="Watch ${esc(ch.name)}">
         <div class="logo">${logoHtml(ch)}</div>
         <span>${esc(ch.name)}</span>
       </div>${cells}</div>`;
   }
-  gRows.innerHTML = html;
+  keepFocus(gRows, ['data-i', 'data-j'], () => { gRows.innerHTML = html; });
   placeNowLine();
 }
 
@@ -679,7 +693,7 @@ function cardHtml(it, o = {}) {
     : o.fresh ? `<span class="badge kind new">${rating ? '<span class="ne-long">New episodes</span><span class="ne-short">New ep</span>' : 'New episodes'}</span>`
     : fresh && o.fresh !== 0 ? `<span class="badge kind new">${fresh} new</span>` : '';
   const remove = o.remove ? `<button class="c-remove" data-remove title="${esc(o.remove)}" aria-label="${esc(o.remove)}"><svg class="ic"><use href="#i-x"/></svg></button>` : '';
-  return `<div class="card ${vod ? 'poster-card' : 'live-card'}${remove ? ' removable' : ''}" data-uid="${esc(it.uid)}" tabindex="0" role="button" title="${esc(title)}">
+  return `<div class="card ${vod ? 'poster-card' : 'live-card'}${remove ? ' removable' : ''}" data-uid="${esc(it.uid)}" tabindex="0" role="group" aria-label="${esc(title)}" title="${esc(title)}">
     <div class="c-img">${imgHtml(pic, vod)}${rating}${tag}${remove}${vod ? '' : '<button class="multi-btn" data-multi title="Add to Multi view" aria-label="Add to Multi view"><svg class="ic"><use href="#i-multi"/></svg></button>'}${o.fav === false ? '' : `<button class="fav${fav ? ' on' : ''}" data-fav aria-label="Favorite"><svg class="ic"><use href="#${fav ? 'i-heart-fill' : 'i-heart'}"/></svg></button>`}${pct ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
     <div class="c-title">${esc(title)}</div>${sub ? `<div class="c-sub">${esc(sub)}</div>` : ''}</div>`;
 }
@@ -912,7 +926,7 @@ function renderDetail() {
       const pic = (u) => (u && /^https?:\/\//i.test(u) ? u : '');
       const still = pic(e.logo) && e.logo !== (e.seriesLogo || it.logo) ? pic(e.logo) : '';
       const bg = still || pic(e.seriesLogo) || pic(it.logo);
-      return `<div class="ep${e.uid === playingUid ? ' playing' : ''}${off ? ' off' : ''}" data-act="ep" data-uid="${esc(e.uid)}"${off ? ' title="Not downloaded"' : ''}>
+      return `<div class="ep${e.uid === playingUid ? ' playing' : ''}${off ? ' off' : ''}" data-act="ep" data-uid="${esc(e.uid)}" tabindex="0" role="group" aria-label="${esc(e.title)}"${off ? ' title="Not downloaded"' : ''}>
           <div class="ep-thumb${still ? '' : ' poster'}">${bg ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="${esc(bg)}" alt="">` : ''}
             <span class="ep-n">${e.num || ''}</span><span class="ep-play"><svg class="ic fill"><use href="#i-play"/></svg></span>${pct || watched ? `<div class="bar"><i style="width:${watched ? 100 : pct}%"></i></div>` : ''}</div>
           <div class="ep-main"><div class="ep-t">${esc(e.title)}</div>${e.plot ? `<div class="ep-p">${esc(e.plot)}</div>` : ''}</div>

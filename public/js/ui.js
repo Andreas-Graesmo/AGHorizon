@@ -136,6 +136,13 @@ $('#btnTheme').addEventListener('click', () => {
 });
 
 /* ─────────────────────────────── navigation ─────────────────────────────── */
+// Skip to content: the first thing on the page shown now that takes the focus, or the page itself
+$('#skipLink').addEventListener('click', (e) => {
+  e.preventDefault();
+  const view = [...$$('#views .view')].find((v) => !v.hidden) || $('#views');
+  const first = [...view.querySelectorAll('button:not([disabled]), a[href], input, select, [tabindex="0"]')].find((el) => el.offsetParent);
+  (first || $('#views')).focus();
+});
 function updateBack() { $('#btnBack').hidden = !(ui.hist.length || (ui.route === 'ws' && ws.detail)); }
 
 // what scrolls on the page shown now: Back puts it where it was
@@ -545,7 +552,15 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('[data-remove]')) { removeRecent(it.uid, card); return; }
   openItem(it);
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('card')) e.target.click(); });
+// Enter or the space bar on a card, a row, an episode or a programme: what a click on it does (they are not buttons:
+// there are buttons inside some of them). Not on a TV: the remote's OK is handled in tv.js.
+const KEY_CLICKS = '.card, .row.ch, .ep[data-act], .g-prog, .g-chan';
+document.addEventListener('keydown', (e) => {
+  if (TV || (e.key !== 'Enter' && e.key !== ' ') || e.ctrlKey || e.altKey || e.metaKey || !e.target.matches || !e.target.matches(KEY_CLICKS)) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();   // the space bar here is not play / pause (onAppKeydown)
+  e.target.click();
+});
 
 // A card's menu (#27): a right-click on a computer, a long press on OK on the TV (tv.js tvContext). Only what fits
 // the card: Remove from history only where it is history (the dashboard's "Recently watched" rails and Recently viewed).
@@ -1059,7 +1074,7 @@ function renderPlaylists() {
         ${few && all.length < 2 ? '' : `<button class="pill-btn" data-act="src-sort"><svg class="ic"><use href="#i-sort"/></svg>${esc(sortLabel)}<svg class="ic chev"><use href="#i-chev-down"/></svg></button>`}
         ${few ? '<button class="btn" data-act="add-pl"><svg class="ic"><use href="#i-plus"/></svg>Add playlist</button>' : ''}
       </div>
-      <div class="src-list">${list.length ? list.map((p) => `<div class="src-row${p.id === cur ? ' on' : ''}" data-pid="${esc(p.id)}" tabindex="0" role="button">
+      <div class="src-list">${list.length ? list.map((p) => `<div class="src-row${p.id === cur ? ' on' : ''}" data-pid="${esc(p.id)}" tabindex="0" role="group" aria-label="${esc(p.name)}">
         ${srcIcon(p)}
         <div class="src-info"><b>${esc(p.name)}</b><small>${srcMeta(p)}</small></div>
         <div class="src-act">
