@@ -1,7 +1,9 @@
 # Rules for Claude
 
 ## Git
-- Commit with the git identity that is configured. No Co-Authored-By or Claude-Session lines in commits, and no attribution lines in pull requests.
+- Commit as the owner (Andreas Græsmo, the same name and email as his own commits), never as Claude. No trace of Claude
+  on GitHub: no Co-Authored-By or Claude-Session lines in commits, no attribution or signature in pull requests,
+  issues, tags or release notes, and Claude never shows up as a contributor.
 - Work on `test`. Don't create pull requests unless asked; the owner merges them.
 - A fix or feature done as a pull request (see Issues) is made on a new branch `issue-<number>/<short-description>`
   (e.g. `issue-63/rail-focus`), not on `test`.
