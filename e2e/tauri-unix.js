@@ -56,7 +56,7 @@ setTimeout(() => rep('plain', { t: v.currentTime, w: v.videoWidth }), 6000);
 (async () => {
   const HEVC = 'video/mp4; codecs="hvc1.2.4.L153.B0, mp4a.40.2"';
   const supported = !!MS && MS.isTypeSupported(HEVC);
-  if (!supported) { rep('hevc', { supported }); return; }
+  if (!supported) { rep('hevc', { supported }); convertedViaMse(); return; }
   try {
     const r = await fetch('/api/transcode?url=' + encodeURIComponent(CLIPS + 'hevc-hdr.ts') + '&video=hevc&fmt=mp4');
     const type = r.headers.get('content-type');
@@ -71,6 +71,40 @@ setTimeout(() => rep('plain', { t: v.currentTime, w: v.videoWidth }), 6000);
     setTimeout(() => rep('hevc', { supported, type, bytes: buf.byteLength, t: v3.currentTime, w: v3.videoWidth }), 3500);
   } catch (e) { rep('hevc', { supported, exc: String(e) }); }
 })();
+// A Mac that can't decode HEVC (an Intel Mac before 2017, GitHub's Intel runners): the player converts it to H.264,
+// streamed into MSE as it arrives (player.js tcFeed), HDR as SDR. The same with an SDR source, to tell them apart.
+async function convertedViaMse() {
+  const one = async (name, q) => {
+    const m = new MS(); const v = document.createElement('video'); v.muted = true; document.body.append(v);
+    if (window.ManagedMediaSource && MS === window.ManagedMediaSource) v.disableRemotePlayback = true;
+    v.src = URL.createObjectURL(m);
+    const ac = new AbortController();
+    let bytes = 0, err = null;
+    v.onerror = () => { err = v.error && (v.error.code + ' ' + v.error.message); };
+    try {
+      await new Promise((res) => m.addEventListener('sourceopen', res, { once: true }));
+      const r = await fetch('/api/transcode?' + q, { signal: ac.signal });
+      const sb = m.addSourceBuffer('video/mp4; codecs="avc1.640028, mp4a.40.2"');
+      sb.mode = 'sequence';
+      const reader = r.body.getReader();
+      v.play().catch((e) => { err = err || String(e); });
+      const t0 = Date.now();
+      while (Date.now() - t0 < 12000) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        sb.appendBuffer(value); await new Promise((res) => sb.addEventListener('updateend', res, { once: true }));
+      }
+      if (m.readyState === 'open' && !sb.updating) { try { m.endOfStream(); } catch {} }
+      await new Promise((res) => setTimeout(res, 2000));
+      const b = sb.buffered;
+      rep(name, { status: r.status, bytes, t: v.currentTime, w: v.videoWidth, ready: v.readyState, buffered: b.length ? [b.start(0), b.end(b.length - 1)] : [], err });
+    } catch (e) { rep(name, { exc: String(e), bytes, err }); }
+    ac.abort();
+  };
+  await one('tcHdr', 'url=' + encodeURIComponent(CLIPS + 'hevc-hdr.ts') + '&video=h264&hdr=1');
+  await one('tcSdr', 'url=' + encodeURIComponent(CLIPS + 'live.ts') + '&video=h264');
+}
 </script>
 <script src="js/tauri-shell.js"></script>
 <script>
@@ -265,6 +299,14 @@ setTimeout(() => { console.error('timed out after 10 minutes'); process.exit(1);
     // a Mac that can decode HEVC plays the kept picture; one that can't converts it instead (not this check)
     const hv = reports.hevc;
     if (mac && (!hv || (hv.supported && !(hv.t > 2 && hv.w === 640 && hv.type === 'video/mp4')))) fail.push(`kept HEVC through MSE: ${JSON.stringify(hv)}`);
+    // where it can't, the converted H.264 plays through MSE instead, from HDR as from SDR
+    if (mac && hv && !hv.supported) {
+      for (let i = 0; i < 80 && !reports.tcSdr; i++) await sleep(500);
+      for (const k of ['tcHdr', 'tcSdr']) {
+        const r = reports[k];
+        if (!r || !(r.t > 2) || !(r.w > 0)) fail.push(`converted H.264 through MSE (${k}): ${JSON.stringify(r)}`);
+      }
+    }
     for (const k of ['plain', 'mse']) {
       const r = reports[k];
       if (!r || !(r.t > 2) || !(r.w > 0)) fail.push(`${k} playback: ${JSON.stringify(r)}`);
