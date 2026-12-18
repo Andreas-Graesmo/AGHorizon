@@ -491,7 +491,7 @@ fn fail(app: &AppHandle, message: &str) {
 }
 
 async fn tokio_sleep(d: Duration) {
-    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
+    tokio::time::sleep(d).await;   // a timer on the runtime: no thread held for the wait
 }
 
 /* ───────────────────────── the main window ───────────────────────── */

@@ -42,5 +42,5 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 [profile.release]
 codegen-units = 1
 lto = true
-opt-level = "s"
+opt-level = 3   # speed: the guide, the TV stitching and the remuxing are heavy work
 strip = true
