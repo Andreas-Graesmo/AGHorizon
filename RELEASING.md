@@ -112,7 +112,7 @@ The same tag also builds the Android TV app: the *Release* workflow's `android-t
 
 ### The signing key (once)
 
-Android only installs a new version over the old one when both are signed with the same key. So the app needs a key of its own that never changes, kept as repository secrets. **Until you add it, each build is signed with a throwaway key**: it installs, but the next version won't install over it, from inside the app or by hand (people would have to uninstall first, losing their playlists). The workflow says so with a warning. Do this before you hand the first APK to anyone:
+Android only installs a new version over the old one when both are signed with the same key. So the app needs a key of its own that never changes, kept as repository secrets. **Without it the release build stops with an error**: an APK signed with a throwaway key installs, but the next version won't install over it, from inside the app or by hand (people would have to uninstall first, losing their playlists). (A local build without the key is still signed with the debug key.) Do this before you hand the first APK to anyone:
 
 1. Make the key. With Java installed (`keytool` comes with it):
    ```

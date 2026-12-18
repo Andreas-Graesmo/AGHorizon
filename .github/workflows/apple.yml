@@ -23,9 +23,9 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - run: swift --version
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22 }
       # the vectors in the repository must be what the web app's code makes now
       - name: Test vectors are up to date
@@ -43,7 +43,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Xcode 26
         run: |
           x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
@@ -52,7 +52,7 @@ jobs:
           xcodebuild -version
       - run: brew install xcodegen
       # VLC's player (apple/scripts/vlckit.sh)
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: apple/App/VLCKit
           key: mobilevlckit-${{ hashFiles('apple/scripts/vlckit.sh') }}
@@ -110,7 +110,7 @@ jobs:
             base64 -i "$RUNNER_TEMP/shots/$s.jpg" | tr -d '\n' | fold -w 3000 | sed "s/^/SHOT $s /"
             echo
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: swift-app-screens
@@ -120,7 +120,7 @@ jobs:
       - name: Why it didn't start
         if: failure()
         run: for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -2); do echo "=== $f"; head -c 6000 "$f"; echo; done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: swift-app-screenshot
@@ -151,7 +151,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/ipa/Payload/AG Horizon.app/_CodeSignature"
           (cd "$RUNNER_TEMP/ipa" && zip -qry AG-Horizon-swift-unsigned.ipa Payload)
           du -h "$RUNNER_TEMP/ipa/AG-Horizon-swift-unsigned.ipa"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: AG-Horizon-swift-unsigned.ipa
           path: ${{ runner.temp }}/ipa/AG-Horizon-swift-unsigned.ipa
