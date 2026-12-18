@@ -97,7 +97,7 @@ async function convertedViaMse() {
         if (!started && sb.buffered.length) { started = true; if (v.currentTime < sb.buffered.start(0)) v.currentTime = sb.buffered.start(0); }
       }
       if (m.readyState === 'open' && !sb.updating) { try { m.endOfStream(); } catch {} }
-      await new Promise((res) => setTimeout(res, 2000));
+      await new Promise((res) => setTimeout(res, 3500));   // the HDR clip is 5 s and arrives at once: time to play past 2 s
       const b = sb.buffered;
       rep(name, { status: r.status, bytes, t: v.currentTime, w: v.videoWidth, ready: v.readyState, buffered: b.length ? [b.start(0), b.end(b.length - 1)] : [], err });
     } catch (e) { rep(name, { exc: String(e), bytes, err }); }
