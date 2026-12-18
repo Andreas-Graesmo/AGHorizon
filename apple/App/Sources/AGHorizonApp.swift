@@ -16,6 +16,9 @@ struct AGHorizonApp: App {
     @ObservedObject private var look = Look.shared
 
     init() {
+        // room for the posters (AsyncImage keeps them in URLCache.shared): the standard 4 MB in memory and 20 MB on disk
+        // threw them out within a screen or two, and they were downloaded again on the way back
+        URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 512 << 20, directory: nil)
         let m = AppModel()
         Look.shared.load(m.store)   // the colours, and the bars UIKit draws in them
         _model = StateObject(wrappedValue: m)

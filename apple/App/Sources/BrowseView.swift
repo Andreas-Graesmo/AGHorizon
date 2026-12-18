@@ -23,6 +23,10 @@ struct BrowseView: View {
     private var all: [Item] { model.inView(mode, active) }
 
     private var shown: [Item] {
+        model.cachedList("browse|\(mode.rawValue)|\(active)|\(category)|\(favOnly)|\(minRating)|\(fromYear)|\(sort)") { make() }
+    }
+
+    private func make() -> [Item] {
         var list = all.filter { category.isEmpty || $0.group == category }
         if favOnly { list = list.filter { model.isFav($0.uid) } }
         if minRating > 0 { list = list.filter { (Double($0.rating) ?? 0) >= Double(minRating) } }

@@ -56,8 +56,10 @@ struct HomeView: View {
         let hot = discover.trending.filter { !$0.t.backdrop.isEmpty }.prefix(5)
             .map { HeroCarousel.Slide(it: $0.it, tag: "Trending", t: $0.t) }
         if !hot.isEmpty { return hot }
-        let newest = (model.shown(.movie) + model.shown(.series)).filter { $0.logo.hasPrefix("http") }
-            .sorted { $0.added > $1.added }.prefix(5).map { HeroCarousel.Slide(it: $0, tag: "Recently added", t: nil) }
+        // (kept between redraws: sorting every film and series each time the page was drawn was most of its work)
+        let newest = model.cachedList("hero-newest") {
+            Array((model.shown(.movie) + model.shown(.series)).filter { $0.logo.hasPrefix("http") }.sorted { $0.added > $1.added }.prefix(5))
+        }.map { HeroCarousel.Slide(it: $0, tag: "Recently added", t: nil) }
         if !newest.isEmpty { return newest }
         let rec = model.recent.compactMap { model.item($0["uid"]?.string ?? "") }.filter { $0.kind != .live && $0.logo.hasPrefix("http") }
             .prefix(5).map { HeroCarousel.Slide(it: $0, tag: "Recently watched", t: nil) }
@@ -179,6 +181,10 @@ struct HomeView: View {
     }
 
     private var recentlyAdded: [Item] {
+        model.cachedList("recently-added") { newestMovies() }
+    }
+
+    private func newestMovies() -> [Item] {
         // the newest first; the playlist's order among those added at the same time
         let list: [Item] = model.shown(.movie)
         let order = Dictionary(list.enumerated().map { ($0.element.uid, $0.offset) }, uniquingKeysWith: { a, _ in a })

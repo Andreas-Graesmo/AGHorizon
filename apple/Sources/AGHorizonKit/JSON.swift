@@ -41,6 +41,26 @@ public enum JSON: Codable, Hashable, Sendable {
         return try JSONDecoder().decode(JSON.self, from: d)
     }
 
+    /// The same as parse, much faster for a provider's big lists (tens of MB): Foundation's JSONSerialization reads it,
+    /// instead of the decoder trying each kind of value in turn and throwing on every miss.
+    public static func parseFast(_ data: Data) throws -> JSON {
+        var d = data
+        if d.starts(with: [0xEF, 0xBB, 0xBF]) { d = d.dropFirst(3) }
+        return from(try JSONSerialization.jsonObject(with: d, options: [.fragmentsAllowed]))
+    }
+
+    static func from(_ any: Any) -> JSON {
+        if any is NSNull { return .null }
+        if let n = any as? NSNumber {
+            if CFGetTypeID(n) == CFBooleanGetTypeID() { return .bool(n.boolValue) }
+            return .number(n.doubleValue)
+        }
+        if let s = any as? String { return .string(s) }
+        if let a = any as? [Any] { return .array(a.map(from)) }
+        if let o = any as? [String: Any] { return .object(o.mapValues(from)) }
+        return .null
+    }
+
     public func data() throws -> Data {
         let e = JSONEncoder()
         e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

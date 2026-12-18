@@ -83,7 +83,8 @@ public actor Library {
 
     private func json(_ url: String, _ p: Playlist) async throws -> JSON {
         let d = try await fetcher.data(url, ua: p.ua)
-        do { return try JSON.parse(d) } catch {
+        // read away from this actor: details and short guides needn't wait while a big list is read
+        do { return try await Task.detached(priority: .userInitiated) { try JSON.parseFast(d) }.value } catch {
             throw LoadError("The server did not return JSON – check the address and login")
         }
     }
