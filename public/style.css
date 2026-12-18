@@ -1016,6 +1016,16 @@ dialog.switch-dlg::backdrop { background: rgba(4, 6, 12, .5); backdrop-filter: b
 .sub-panel { position: absolute; right: 14px; bottom: 92px; z-index: 6; width: min(380px, calc(100% - 28px)); max-height: calc(100% - 120px); overflow-y: auto;
   background: rgba(18, 20, 26, .94); color: #fff; border: 1px solid rgba(255, 255, 255, .12); border-radius: 14px; padding: 6px 14px 12px; box-shadow: 0 14px 40px rgba(0, 0, 0, .5); cursor: default; font-size: 13px; }
 .player.mini .sub-panel { display: none; }
+
+/* ── stream info (the "i" next to the ♥ in the player) ── */
+.si-panel { position: absolute; right: 12px; top: 52px; z-index: 6; width: min(360px, calc(100% - 24px)); max-height: calc(100% - 150px); overflow-y: auto;
+  background: rgba(18, 20, 26, .94); color: #fff; border: 1px solid rgba(255, 255, 255, .12); border-radius: 14px; padding: 6px 14px 10px; box-shadow: 0 14px 40px rgba(0, 0, 0, .5); cursor: default; font-size: 13px; }
+.si-panel[hidden], .player.mini .si-panel, .player.mini #pInfo, html.tv #pInfo { display: none; }
+.si-panel .sp-head { gap: 2px; }
+.si-panel .sp-head .grow { flex: 1; }
+.si-sec h4 { margin: 10px 0 2px; font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--accent); }
+.si-panel .sp-row { padding: 5px 0; align-items: baseline; }
+.si-panel .sp-row > b { font-weight: 600; text-align: right; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .sp-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 0 6px; }
 .sp-head b { font-size: 14px; }
 .sp-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, .08); }
