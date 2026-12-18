@@ -51,7 +51,7 @@ class Updater(private val activity: Activity, private val emit: (JSONObject) -> 
     fun download(url: String) {
         if (busy) return
         // from this app's releases on GitHub only (a debug build may also fetch from a test server)
-        if (!(url.startsWith("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/") || (debuggable && url.startsWith("http://")))) { tell("error", message = "Not a download address."); return }
+        if (!((RELEASE_APK.matches(url) && !url.contains("..")) || (debuggable && url.startsWith("http://")))) { tell("error", message = "Not a download address."); return }
         busy = true
         Thread({
             try {
@@ -192,5 +192,7 @@ class Updater(private val activity: Activity, private val emit: (JSONObject) -> 
     companion object {
         private const val TAG = "AGHorizon"
         private const val ACTION = "app.aghorizon.tv.UPDATE_INSTALLED"
+        /** A release's APK: <tag>/<file>.apk under this app's releases, in plain characters only (no "%2e%2e" or "\\"; ".." is checked apart). */
+        private val RELEASE_APK = Regex("""^https://github\.com/Andreas-Graesmo/AGHorizon/releases/download/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.apk$""")
     }
 }

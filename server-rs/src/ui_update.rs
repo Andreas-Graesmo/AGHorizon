@@ -287,9 +287,14 @@ pub fn apply() -> Value {
 }
 
 fn manifest_url(ui: &Ui, url: &str) -> ApiResult<url::Url> {
-    let ok = url.starts_with(&ui.cfg.releases) && url.ends_with("/ui.json") && !url[ui.cfg.releases.len()..].contains("..") && !url.contains(['?', '#']);
-    let u = url::Url::parse(url).ok().filter(|_| ok).ok_or_else(|| ApiError::new(400, "Not an interface update from this app's releases"))?;
-    Ok(u)
+    releases_url(&ui.cfg.releases, url).ok_or_else(|| ApiError::new(400, "Not an interface update from this app's releases"))
+}
+
+/// A release's ui.json under `releases`, checked as the address it is read as: the parser turns "%2e%2e" into "..",
+/// so an address it would read differently from how it is written is refused.
+fn releases_url(releases: &str, url: &str) -> Option<url::Url> {
+    let ok = url.starts_with(releases) && url.ends_with("/ui.json") && !url[releases.len()..].contains("..") && !url.contains(['?', '#', '\\', '%']);
+    url::Url::parse(url).ok().filter(|u| ok && u.as_str() == url && u.as_str().starts_with(releases))
 }
 
 async fn get(u: &url::Url, limit: usize, secs: u64) -> ApiResult<Vec<u8>> {
@@ -474,6 +479,19 @@ mod tests {
         assert!(!t.join("evil.txt").exists());
         assert!(unpack(&tar_gz(&[("/tmp/evil.txt", b"x")]), &t.join("bad2")).is_err());
         let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn manifests_only_from_the_releases() {
+        let ok = |u: &str| releases_url(RELEASES, u).is_some();
+        assert!(ok("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/v3.5.0-beta.5/ui.json"));
+        assert!(!ok("https://github.com/Andreas-Graesmo/AGHorizon/releases/%2e%2e/%2e%2e/%2e%2e/evil/repo/releases/download/v9/ui.json"));
+        assert!(!ok("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/../../x/ui.json"));
+        assert!(!ok("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/v1/%2E%2E/ui.json"));
+        assert!(!ok("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/v1\\..\\x/ui.json"));
+        assert!(!ok("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/v1/ui.json?x=/ui.json"));
+        assert!(!ok("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/v1/other.json"));
+        assert!(!ok("https://evil.example/https://github.com/Andreas-Graesmo/AGHorizon/releases/download/v1/ui.json"));
     }
 
     #[test]

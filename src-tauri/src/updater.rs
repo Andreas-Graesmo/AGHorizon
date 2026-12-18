@@ -29,7 +29,12 @@ fn stable_endpoint() -> String {
 // the Test channel's latest.json, as the page found it: only from this repository's releases
 fn accepted(url: &str) -> bool {
     let prefix = format!("https://github.com/{REPO}/releases/download/");
-    url.starts_with(&prefix) && url.ends_with("/latest.json") && !url[prefix.len()..].contains("..")
+    // and read as written: the parser turns "%2e%2e" into ".."
+    url.starts_with(&prefix)
+        && url.ends_with("/latest.json")
+        && !url[prefix.len()..].contains("..")
+        && !url.contains(['?', '#', '\\', '%'])
+        && tauri::Url::parse(url).is_ok_and(|u| u.as_str() == url)
 }
 
 #[derive(Default)]
@@ -296,5 +301,7 @@ mod tests {
         assert!(!accepted("http://github.com/Andreas-Graesmo/AGHorizon/releases/download/v3/latest.json"));
         assert!(!accepted("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/../../x/latest.json"));
         assert!(!accepted("https://evil.example/https://github.com/Andreas-Graesmo/AGHorizon/releases/download/v3/latest.json"));
+        assert!(!accepted("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/%2e%2e/%2e%2e/%2e%2e/evil/repo/releases/download/v3/latest.json"));
+        assert!(!accepted("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/v3\\..\\x/latest.json"));
     }
 }
