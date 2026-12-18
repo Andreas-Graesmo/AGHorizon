@@ -16,6 +16,10 @@ let tcSeeking = false;
 let resumeAt = null;
 // A film playing repackaged (/api/remux): its id there and its text subtitle tracks, which subtitles.js reads from it.
 let remuxNow = null;
+// What the stream info panel (streaminfo.js) needs that only the player knows: how this stream plays (kind), the
+// codecs hls.js reported, what mpegts.js read from the stream (media), and what /api/remux read from the film (remux).
+// Emptied with each new stream.
+const pInfo = { kind: '', codecs: null, media: null, remux: null };
 const compatMode = () => LS.get('tuner.compat', 'auto'); // 'auto' | 'always' | 'off'
 // Each conversion also writes the stream's text subtitles (tcState.subs) under a new id, read by subtitles.js.
 function tcUrl(ch, p, start) {
@@ -212,6 +216,7 @@ function teardown() {
   if (remuxNow) clearTimeout(remuxNow.ladder);
   remuxNow = null;
   remuxDiagStop();
+  Object.assign(pInfo, { kind: '', codecs: null, media: null, remux: null });
   liveClock.wall = 0;   // a new stream: live from its first picture (#18)
   $('#tcBadge').hidden = true;
   video.onerror = null;
@@ -272,6 +277,7 @@ async function startPlayback(ch, kinds, token, lastError) {
   };
   if (!kind) return fail(lastError || 'No playable format');
   teardown();
+  pInfo.kind = kind;
   showOverlay('loading', isVod(ch) ? 'Loading…' : 'Tuning in…');
 
   if (kind === 'hls') {
@@ -298,6 +304,8 @@ async function startPlayback(ch, kinds, token, lastError) {
       // hls.js leaves out sound it can't play (AC-3 / E-AC-3 in MPEG-TS) instead of reporting it: picture but no
       // sound, with no separate audio playlist, means it was dropped. (A truly silent channel just gets its sound converted.)
       const dropped = !!d.video && !d.audio && !h.audioTracks.length;
+      const both = d.audiovideo && d.audiovideo.codec ? String(d.audiovideo.codec).split(',') : [];
+      if (token === playToken) pInfo.codecs = { video: (d.video && d.video.codec) || both.find((x) => !/^mp4a|^ac-3|^ec-3/i.test(x)) || '', audio: (d.audio && d.audio.codec) || both.find((x) => /^mp4a|^ac-3|^ec-3/i.test(x)) || '' };
       earlyCodecCheck(ch, token, d.video && d.video.codec, d.audio && d.audio.codec, dropped);
     });
     h.on(Hls.Events.ERROR, (_e, d) => {
@@ -317,7 +325,7 @@ async function startPlayback(ch, kinds, token, lastError) {
       : mpegts.createPlayer({ type: 'mpegts', isLive: true, url: new URL(src, location.href).href }, { enableWorker: true, liveBufferLatencyChasing: true, lazyLoadMaxDuration: 60 });
     tsPlayer.attachMediaElement(video);
     tsPlayer.on(mpegts.Events.ERROR, (_t, detail) => fail(`Stream error: ${detail}`));
-    tsPlayer.on(mpegts.Events.MEDIA_INFO, (mi) => earlyCodecCheck(ch, token, mi.videoCodec, mi.audioCodec));
+    tsPlayer.on(mpegts.Events.MEDIA_INFO, (mi) => { if (token === playToken) pInfo.media = mi; earlyCodecCheck(ch, token, mi.videoCodec, mi.audioCodec); });
     tsPlayer.load();
     tsPlayer.play().catch(() => {});
   } else if (kind === 'remux') {
@@ -331,6 +339,7 @@ async function startPlayback(ch, kinds, token, lastError) {
     } catch { /* the server didn't answer */ }
     if (token !== playToken) return;
     if (!info) return fail(err);
+    pInfo.remux = info;
     const track = audFromRemux(ch, info);
     if (!info.audio.length && info.leftOut.length) {
       toast(`This video’s sound (${[...new Set(info.leftOut.map((t) => audCodecName(t.codec)))].join(', ')}) can’t be played on this device`, 'err');
@@ -637,7 +646,7 @@ playerEl.addEventListener('pointerdown', (e) => { tapCtlWasOn = e.pointerType ==
 playerEl.addEventListener('click', (e) => {
   const was = tapCtlWasOn;
   tapCtlWasOn = null;
-  if (was === null || e.target.closest('button, input, select, a, label, .menu, .p-mini')) return;
+  if (was === null || e.target.closest('button, input, select, a, label, .menu, .p-mini, .si-panel')) return;
   if (was) { clearTimeout(ctlTimer); playerEl.classList.remove('ctl-on'); } else showCtl();
 });
 video.addEventListener('click', () => {
@@ -782,6 +791,7 @@ function stopPlayback() {
   if (TV) tvStop();
   teardown();
   hideOverlay();
+  siHide();
   subOff();
   state.current = null;
   audReset(null);

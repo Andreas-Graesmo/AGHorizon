@@ -1994,7 +1994,7 @@ $('#paletteDlg').addEventListener('mousedown', (e) => { if (e.target === $('#pal
 
 const SHORTCUTS = [
   ['Everywhere', [['Ctrl K', 'Command palette'], ['Ctrl F', 'Search all playlists'], ['Ctrl R', 'Recently viewed'], ['Ctrl B', 'Show / hide the side list (or menu)'], ['Alt ←', 'Back'], ['/', 'Focus the search box'], ['?', 'This list']]],
-  ['Player', [['Space / K', 'Play / pause'], ['F', 'Full screen'], ['M', 'Mute'], ['D', 'Add / remove favorite'], ['← →', 'Seek 5 seconds (movies, episodes)'], ['↑ ↓', 'Volume'], ['Esc', 'Leave full screen / close details']]],
+  ['Player', [['Space / K', 'Play / pause'], ['F', 'Full screen'], ['M', 'Mute'], ['D', 'Add / remove favorite'], ['I', 'Stream info'], ['← →', 'Seek 5 seconds (movies, episodes)'], ['↑ ↓', 'Volume'], ['Esc', 'Leave full screen / close details']]],
   ['Multi view', [['1 – 4', 'Choose which picture has sound'], ['F', 'Full screen the picture with sound'], ['M', 'Mute all'], ['Double-click', 'Full screen one picture']]],
   ['Live TV', [['0 – 9', 'Type a channel number'], ['Page ↑ / ↓', 'Previous / next channel'], ['[ / ]', 'Previous / next channel']]],
 ];
@@ -2032,6 +2032,7 @@ function onAppKeydown(e) {
   if (typing) { if (key === 'Escape') e.target.blur(); return; }
   if (mod || e.altKey) return;
   if (!$('#menu').hidden && key === 'Escape') { $('#menu').hidden = true; return; }
+  if (key === 'Escape' && siOpen()) { siHide(); return; }
 
   const onButton = tag === 'BUTTON' || tag === 'A';
   const onVideo = tag === 'VIDEO';
@@ -2056,6 +2057,7 @@ function onAppKeydown(e) {
   else if (k === 'f') { e.preventDefault(); toggleFullscreen(); }
   else if (k === 'm') toggleMute();
   else if (k === 'd') toggleFavItem(playerFavItem(state.current));
+  else if (k === 'i') siToggle();
   else if (!onVideo && key === 'ArrowLeft') { e.preventDefault(); seekBy(-5); }
   else if (!onVideo && key === 'ArrowRight') { e.preventDefault(); seekBy(5); }
   else if (!onVideo && key === 'ArrowUp') { e.preventDefault(); changeVolume(0.05); }
