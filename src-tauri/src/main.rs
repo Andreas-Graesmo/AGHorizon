@@ -173,6 +173,13 @@ fn start_server(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // the downloads list and the sync folder setting live in the app's data folder
     let data_dir = app.path().app_data_dir().map_err(|e| format!("the data folder: {e}"))?;
     std::fs::create_dir_all(&data_dir).map_err(|e| format!("the data folder {}: {e}", data_dir.display()))?;
+    // only this user: it holds the downloads list (provider addresses, logins included) and, on a Linux without a
+    // keychain, the sync code
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700));
+    }
     let documents = app.path().document_dir().unwrap_or_else(|_| data_dir.clone());
     let mut envs: Vec<(String, String)> = vec![
         ("PUBLIC_DIR".into(), public.to_string_lossy().into_owned()),
@@ -448,7 +455,7 @@ mod code_store {
                 let _ = std::fs::remove_file(f);
                 Ok(())
             } else {
-                std::fs::write(f, code).map_err(|e| e.to_string())
+                write_private(&f, code).map_err(|e| e.to_string())
             };
         }
         let e = entry().map_err(|e| e.to_string())?;
@@ -460,6 +467,16 @@ mod code_store {
         } else {
             e.set_password(code).map_err(|e| e.to_string())
         }
+    }
+
+    // readable by this user only (0600), also when the file was there before
+    #[cfg(target_os = "linux")]
+    fn write_private(f: &std::path::Path, text: &str) -> std::io::Result<()> {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(f)?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        file.write_all(text.as_bytes())
     }
 
     #[cfg(target_os = "linux")]
