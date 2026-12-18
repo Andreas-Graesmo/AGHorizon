@@ -214,11 +214,12 @@
                     style="@style/PlayerTime" />
             </LinearLayout>
 
-            <!-- the buttons: sound and subtitles on the left, skip and play / pause in the middle, LIVE on the right -->
+            <!-- the buttons: sound and subtitles on the left, skip and play / pause in the middle, LIVE on the right;
+                 room enough below the bar that play / pause with the focus stays clear of it (#65) -->
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp">
+                android:layout_marginTop="10dp">
 
                 <LinearLayout
                     android:layout_width="wrap_content"
@@ -262,15 +263,15 @@
 
                     <ImageView
                         android:id="@+id/btnPlay"
-                        android:layout_width="64dp"
-                        android:layout_height="64dp"
+                        android:layout_width="54dp"
+                        android:layout_height="54dp"
                         android:layout_marginStart="18dp"
                         android:layout_marginEnd="18dp"
                         android:clickable="true"
                         android:contentDescription="Play / pause"
-                        android:elevation="6dp"
+                        android:elevation="2dp"
                         android:focusable="true"
-                        android:padding="19dp"
+                        android:padding="16dp"
                         android:src="@drawable/ic_p_pause" />
 
                     <FrameLayout
