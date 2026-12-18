@@ -3,11 +3,24 @@
 ## Git
 - Commit with the git identity that is configured. No Co-Authored-By or Claude-Session lines in commits, and no attribution lines in pull requests.
 - Work on `test`. Don't create pull requests unless asked; the owner merges them.
+- A fix or feature done as a pull request (see Issues) is made on a new branch `issue-<number>/<short-description>`
+  (e.g. `issue-63/rail-focus`), not on `test`.
 - After `test` → `main` is merged: fast-forward `test` to `main`.
 
 ## GitHub
 - Don't post comments on GitHub (issues, pull requests, reviews).
 - Use `gh api` (REST).
+
+## Issues
+- When the owner describes a problem or a new feature, ask whether they want an issue or a pull request.
+  - Issue: create it.
+  - Pull request: create the issue first, make the fix on `issue-<number>/<short-description>`, and open the pull
+    request against `test` with `Closes #<number>` in its description, so the two are linked.
+- Write issues in English. Pick the labels that fit: the type (`bug`, `enhancement`, `Feature`, `UX/UI`,
+  `accessibility`, ...) and one `status:` label.
+- Keep the `status:` label up to date, one at a time: `status: new` (not looked at yet), `status: planned`,
+  `status: in progress`, `status: in review` (pull request open), `status: in beta` (released in a beta, waiting
+  for the owner to test), `status: blocked`. An issue is closed when its fix is in a stable release or it is dropped.
 
 ## Releases
 - Before tagging, decide whether the release is a major, minor or patch bump (semantic versioning, major.minor.patch),
