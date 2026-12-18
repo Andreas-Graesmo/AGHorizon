@@ -640,9 +640,21 @@ fn keep_on_one_screen(w: &WebviewWindow) {
     if w.is_fullscreen().unwrap_or(false) || w.is_maximized().unwrap_or(false) {
         return;
     }
-    let (Some(m), Ok(pos), Ok(size)) = (best_screen(w), w.outer_position(), w.outer_size()) else { return };
+    let Some(m) = best_screen(w) else { return };
+    fit_into(w, area_of(&m));
+}
+
+// A screen's work area (without the taskbar): x, y, width, height, physical pixels
+type Area = (i32, i32, i32, i32);
+
+fn area_of(m: &tauri::Monitor) -> Area {
     let wa = *m.work_area();
-    let (ax, ay, aw, ah) = (wa.position.x, wa.position.y, wa.size.width as i32, wa.size.height as i32);
+    (wa.position.x, wa.position.y, wa.size.width as i32, wa.size.height as i32)
+}
+
+// The window wholly inside the area: moved in, smaller if it doesn't fit
+fn fit_into(w: &WebviewWindow, (ax, ay, aw, ah): Area) {
+    let (Ok(pos), Ok(size)) = (w.outer_position(), w.outer_size()) else { return };
     let (ww, wh) = ((size.width as i32).min(aw), (size.height as i32).min(ah));
     let x = pos.x.clamp(ax, ax + aw - ww);
     let y = pos.y.clamp(ay, ay + ah - wh);
@@ -656,7 +668,13 @@ fn keep_on_one_screen(w: &WebviewWindow) {
 }
 
 // Where the window was before full screen, to go back there
-static WINDOWED: Mutex<Option<(tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>, bool)>> = Mutex::new(None);
+struct Windowed {
+    pos: tauri::PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+    maximized: bool,
+    screen: Area, // the screen it went full screen on, to come back to
+}
+static WINDOWED: Mutex<Option<Windowed>> = Mutex::new(None);
 
 // The page's player (or a Multi view picture) went full screen, or came out of it (tauri-shell.js). Full screen: on
 // the screen most of the window is on, all of it – the window first moves wholly onto that screen (taking on its
@@ -673,7 +691,8 @@ async fn main_window(app: AppHandle, op: String) -> Result<(), String> {
             }
             let m = best_screen(&w).ok_or("no screen")?;
             let maximized = w.is_maximized().unwrap_or(false);
-            *WINDOWED.lock().unwrap() = Some((w.outer_position().map_err(e)?, w.outer_size().map_err(e)?, maximized));
+            let (pos, size) = (w.outer_position().map_err(e)?, w.outer_size().map_err(e)?);
+            *WINDOWED.lock().unwrap() = Some(Windowed { pos, size, maximized, screen: area_of(&m) });
             w.set_min_size(None::<tauri::Size>).map_err(e)?;
             if maximized {
                 w.unmaximize().map_err(e)?;
@@ -686,12 +705,32 @@ async fn main_window(app: AppHandle, op: String) -> Result<(), String> {
         "windowed" => {
             w.set_fullscreen(false).map_err(e)?;
             let saved = WINDOWED.lock().unwrap().take();
-            if let Some((pos, size, maximized)) = saved {
+            if let Some(s) = saved {
                 tokio_sleep(Duration::from_millis(60)).await;
-                let _ = w.set_position(pos);
-                let _ = w.set_size(size);
-                if maximized {
+                if s.maximized {
+                    // Not to the maximized bounds: they hang over the screen's edges, onto the next screen, and with
+                    // two scalings the window came back across both screens, not maximized (#66). Inside its screen
+                    // first, then maximized there.
+                    let (ax, ay, aw, ah) = s.screen;
+                    let (ww, wh) = (aw * 4 / 5, ah * 4 / 5);
+                    let _ = w.set_position(tauri::PhysicalPosition::new(ax + (aw - ww) / 2, ay + (ah - wh) / 2));
+                    let _ = w.set_size(tauri::PhysicalSize::new(ww as u32, wh as u32));
+                    tokio_sleep(Duration::from_millis(60)).await; // the screen's scaling arrives first
                     let _ = w.maximize();
+                } else {
+                    let _ = w.set_position(s.pos);
+                    let _ = w.set_size(s.size);
+                }
+                // Once it has settled: maximized if it was, else wholly on the screen it was on
+                tokio_sleep(Duration::from_millis(250)).await;
+                if w.is_fullscreen().unwrap_or(false) {
+                    // full screen again meanwhile
+                } else if s.maximized {
+                    if !w.is_maximized().unwrap_or(false) {
+                        let _ = w.maximize();
+                    }
+                } else {
+                    fit_into(&w, s.screen);
                 }
             }
             // the minimum size again, but never more than the screen (a portrait screen at 200 % is 720 wide)
