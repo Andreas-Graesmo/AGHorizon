@@ -67,8 +67,11 @@ async function tcFeed(v, ms, url, signal) {
     let type = /[?&]video=hevc\b/.test(url) ? 'video/mp4; codecs="hvc1.2.4.L153.B0, mp4a.40.2"' : 'video/mp4; codecs="avc1.640028, mp4a.40.2"';
     if (!MS.isTypeSupported(type)) type = 'video/mp4';
     const sb = ms.addSourceBuffer(type);
-    sb.mode = 'sequence';
+    // the stream's own times ('segments', the default): in 'sequence' mode WebKit misplaces H.264 with B-frames (the
+    // converted picture starts 0.4 s in and never shows a frame) and the player waited forever (#76). ffmpeg's output
+    // starts near 0 on its own. The playhead goes to the first frame once it is here, should that be later than 0.
     const done = () => new Promise((res) => sb.addEventListener('updateend', res, { once: true }));
+    let started = false;
     const reader = r.body.getReader();
     for (;;) {
       const { value, done: last } = await reader.read();
@@ -84,6 +87,10 @@ async function tcFeed(v, ms, url, signal) {
           const bb = sb.buffered;
           if (bb.length && v.currentTime - bb.start(0) > 5) { sb.remove(bb.start(0), v.currentTime - 2); await done(); } else await new Promise((res) => setTimeout(res, 500));
         }
+      }
+      if (!started && sb.buffered.length) {
+        started = true;
+        if (v.currentTime < sb.buffered.start(0)) v.currentTime = sb.buffered.start(0);
       }
     }
     end();

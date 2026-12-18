@@ -1133,6 +1133,7 @@ function epMenuItems(ep) {
       persistProgress(); renderDetail();
     },
   });
+  if (ep.url) items.push({ label: 'Copy stream link', run: () => copyLink(ep) });
   const d = dlOf(ep.uid);
   if (d) items.push({ heading: true, label: 'Download' }, ...dlMenuItems(d).filter((x) => x.label !== 'Play'));
   return items;
