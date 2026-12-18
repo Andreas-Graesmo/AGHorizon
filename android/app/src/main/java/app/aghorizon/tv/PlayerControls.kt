@@ -519,7 +519,8 @@ class PlayerControls(layer: ViewGroup, private val onVisible: (Boolean) -> Unit)
             arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
             intArrayOf(INK, Color.parseColor("#0b0f19")),
         )
-        btnPlay.setOnFocusChangeListener { v, has -> grow(v, has, 1.1f) }
+        // a little larger with the focus, but not so much that it reaches up over the bar (#65)
+        btnPlay.setOnFocusChangeListener { v, has -> grow(v, has, 1.05f) }
         // the bar: what has played and the dot in white; with the focus both in the accent colour, the dot larger (#35;
         // owner's request: the whole bar, handle included). Set as the focus comes and goes, like the buttons above.
         seek.thumb = StateListDrawable().apply {
