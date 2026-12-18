@@ -1337,6 +1337,8 @@ dialog.prof-pick::backdrop { background: rgba(4, 6, 12, .78); backdrop-filter: b
 .prof-pick-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; margin-bottom: 18px; }
 .prof-pick-btn { appearance: none; background: none; border: 2px solid transparent; border-radius: 16px; padding: 12px 14px; color: var(--text); font: inherit; font-weight: 650; cursor: pointer; display: grid; justify-items: center; gap: 10px; min-width: 110px; }
 .prof-pick-btn:hover, .prof-pick-btn:focus-visible { border-color: var(--accent); background: var(--panel-2); outline: none; }
+/* on a TV the border is the focus ring: no outline from html.tv :focus around it as well (one ring, #64) */
+html.tv .prof-pick-btn:focus { border-color: var(--accent); background: var(--panel-2); outline: none; }
 .prof-av.xl { width: 76px; height: 76px; font-size: 32px; }
 .prof-pick p { font-size: 13px; }
 .fb-mc-chs .fb-more { color: var(--muted); }
