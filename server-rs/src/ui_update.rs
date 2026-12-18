@@ -306,10 +306,9 @@ async fn get(u: &url::Url, limit: usize, secs: u64) -> ApiResult<Vec<u8>> {
     if r.content_length().is_some_and(|n| n as usize > limit) {
         return Err(ApiError::new(502, "The update is too large"));
     }
-    let b = read_all(r, tokio::time::Instant::now() + Duration::from_secs(secs)).await?;
-    if b.len() > limit {
-        return Err(ApiError::new(502, "The update is too large"));
-    }
+    let b = read_limited(r, tokio::time::Instant::now() + Duration::from_secs(secs), limit)
+        .await
+        .map_err(|e| if e.status == 502 { ApiError::new(502, "The update is too large") } else { e })?;
     Ok(b.to_vec())
 }
 
