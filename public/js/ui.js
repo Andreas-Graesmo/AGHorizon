@@ -1659,8 +1659,11 @@ function initUpdates() {
     if (updChannel() !== info.channel) d.updater.setChannel(updChannel()).catch(() => {});
     renderUpdBanner();
     if (ui.route === 'settings') renderSettings();
+    // the start right after a full update installed itself: it is the newest, there is nothing to look for
+    const justUpdated = appFirstLoad && updJustInstalled(info.version);
+    try { localStorage.removeItem(UPD_INSTALLED); } catch { /* storage blocked */ }
     if (LS.get('tuner.autoUpdate', true)) {
-      if (appFirstLoad) updStartup(info); else splashHide();   // another profile: the app checked when it started
+      if (appFirstLoad && !justUpdated) updStartup(info); else splashHide();   // another profile: the app checked when it started
       setInterval(() => { if (LS.get('tuner.autoUpdate', true)) updCheckAll(); }, 6 * 3600e3);   // an app left running (a TV) checks again
     } else splashHide();
   }).catch(() => splashHide());
@@ -1724,6 +1727,24 @@ function splashHide() {
 function updStartupReloaded() {
   try { const v = sessionStorage.getItem('agh.uiStartup'); sessionStorage.removeItem('agh.uiStartup'); return !!v; } catch { return false; }
 }
+// A full update installed from the app restarts it (on Windows its installer starts it again). That start doesn't
+// look for an update: it has just taken the newest. Marked here, read once at the next start (initUpdates; boot.js
+// shows no start-up screen for it). Not an update installed as the app closes: it starts again when you start it.
+const UPD_INSTALLED = 'agh.updInstalled';
+function updInstall() {
+  try { localStorage.setItem(UPD_INSTALLED, JSON.stringify({ v: (upd.st && upd.st.version) || '', at: Date.now() })); } catch { /* storage blocked */ }
+  return window.tunerDesktop.updater.install().then((st) => {
+    if (st && st.state === 'error') { try { localStorage.removeItem(UPD_INSTALLED); } catch { /* storage blocked */ } }
+    return st;
+  });
+}
+// installed in the last few minutes, and (given the version this app now is) that version: a failed install that
+// left the old version still looks for one
+function updJustInstalled(version) {
+  let m = null;
+  try { m = JSON.parse(localStorage.getItem(UPD_INSTALLED)); } catch { /* none */ }
+  return !!m && Date.now() - m.at >= 0 && Date.now() - m.at < 5 * 60e3 && (version == null || m.v === version);
+}
 const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r('timeout'), ms))]);
 async function updStartup(info) {
   const d = window.tunerDesktop;
@@ -1750,7 +1771,7 @@ async function updStartup(info) {
         await d.updater.download();
         if (bootSplash.el && upd.st.state === 'ready') {
           splashSay('Installing update…', 100, { later: false, sub: 'AG Horizon starts again by itself' });
-          await d.updater.install();   // the app restarts with it
+          await updInstall();   // the app restarts with it
           return;
         }
       }
@@ -1932,7 +1953,7 @@ $('#views').addEventListener('click', (e) => {
     case 'upd-check': updCheckAll(true); break;
     case 'upd-channel': setUpdChannel(a.dataset.val); break;
     case 'upd-download': window.tunerDesktop.updater.download(); break;
-    case 'upd-install': window.tunerDesktop.updater.install(); break;
+    case 'upd-install': updInstall(); break;
     case 'upd-open': window.tunerDesktop.updater.openReleases(); break;
     default: break;
   }
