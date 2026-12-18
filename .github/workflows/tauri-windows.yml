@@ -14,6 +14,11 @@ concurrency:
   group: tauri-windows-${{ github.ref }}
   cancel-in-progress: true
 
+# a build for the tests: the server and the app take the tests' fakes, key and DevTools port from the environment
+# (server-rs/src/util.rs, src-tauri/src/main.rs). The release build (release.yml) doesn't set it.
+env:
+  AGH_TEST_HOOKS: '1'
+
 jobs:
   windows:
     runs-on: windows-latest

@@ -11,7 +11,8 @@
  * Whatever is found, the installer is installed only if it carries a valid signature from the release key
  * (plugins.updater.pubkey in tauri.conf.json), and only if it is newer than this version.
  * AGH_UPDATER_ENDPOINT replaces the endpoint, for e2e/tauri-update.js and e2e/tauri-update-unix.js only (their test
- * builds have their own key); AGH_UPDATER_AUTO (auto_for_tests) is for the latter.
+ * builds have their own key); AGH_UPDATER_AUTO (auto_for_tests) is for the latter. Both count only in a build for the
+ * tests (crate::test_env).
  */
 use std::sync::Mutex;
 
@@ -155,7 +156,7 @@ async fn check(app: &AppHandle, test_manifest: Option<String>) -> Value {
         return app.state::<Updater>().status.lock().unwrap().clone();
     }
     send(app, json!({ "state": "checking" }));
-    let endpoint = std::env::var("AGH_UPDATER_ENDPOINT").ok().unwrap_or_else(|| {
+    let endpoint = crate::test_env("AGH_UPDATER_ENDPOINT").unwrap_or_else(|| {
         let on_test = *app.state::<Updater>().channel.lock().unwrap() == "test";
         match test_manifest {
             Some(url) if on_test && accepted(&url) => url,
@@ -249,7 +250,7 @@ fn install(app: &AppHandle) -> Value {
 // install as the page would, logging each status. WebKitGTK has no DevTools protocol for a test to drive the page
 // with. Nothing is installed that the release key didn't sign.
 pub fn auto_for_tests(app: &AppHandle) {
-    if std::env::var("AGH_UPDATER_AUTO").ok().as_deref() != Some("1") {
+    if crate::test_env("AGH_UPDATER_AUTO").as_deref() != Some("1") {
         return;
     }
     let app = app.clone();

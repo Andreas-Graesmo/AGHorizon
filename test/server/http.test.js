@@ -1,8 +1,9 @@
 'use strict';
 /*
  * The local server's HTTP API (server-rs/), tested from the outside, as the page uses it: the release build
- * server-rs/target/release/aghorizon-server-rs[.exe] (cd server-rs && cargo build --release). Without it, or without
- * ffmpeg, `npm test` skips this file; the Rust server workflow (AGH_SERVER_TESTS=1) requires both.
+ * server-rs/target/release/aghorizon-server-rs[.exe], built for the tests (cd server-rs && AGH_TEST_HOOKS=1 cargo build
+ * --release). Without it, or without ffmpeg, `npm test` skips this file; the Rust server workflow (AGH_SERVER_TESTS=1)
+ * requires both.
  * A fake provider on 127.0.0.1 serves playlists, guides, HLS and MPEG-TS, and fakes of TMDB, OpenSubtitles and
  * TheSportsDB stand in for those.
  */
@@ -23,7 +24,9 @@ const { spawnSync } = require('child_process');
 const ff = (args) => { const r = spawnSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', ...args]); if (r.status !== 0) throw new Error(`ffmpeg: ${r.stderr}`); };
 
 // The fixtures are made with ffmpeg and the server runs it
-const missing = !fs.existsSync(RUST) ? `the server isn't built (${RUST}: cd server-rs && cargo build --release)`
+const missing = !fs.existsSync(RUST) ? `the server isn't built (${RUST}: cd server-rs && AGH_TEST_HOOKS=1 cargo build --release)`
+  // the fakes of TMDB, OpenSubtitles and TheSportsDB are used only by a build for the tests (server-rs/src/util.rs)
+  : String(spawnSync(RUST, ['--test-hooks']).stdout).trim() !== 'true' ? `the server is not a build for the tests (cd server-rs && AGH_TEST_HOOKS=1 cargo build --release)`
   : spawnSync(FFMPEG, ['-version']).status !== 0 ? `needs ffmpeg (${FFMPEG} not found; set AGH_TEST_FFMPEG)` : '';
 if (missing) {
   if (process.env.AGH_SERVER_TESTS) throw new Error(`the server tests can't run: ${missing}`);

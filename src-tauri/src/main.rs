@@ -45,6 +45,20 @@ fn port() -> u16 {
 
 mod updater;
 
+// A build for the tests (AGH_TEST_HOOKS set when it was compiled, as the CI's test workflows do): only then do the
+// environment variables that let the tests drive the app count (another update address, the DevTools port). In the
+// app people install they do nothing, so nobody who can set a variable for a user can open the page to remote
+// debugging or point its updates elsewhere. The server has the same (server-rs/src/util.rs).
+const TEST_HOOKS: bool = option_env!("AGH_TEST_HOOKS").is_some();
+
+pub(crate) fn test_env(name: &str) -> Option<String> {
+    if TEST_HOOKS {
+        std::env::var(name).ok().filter(|s| !s.is_empty())
+    } else {
+        None
+    }
+}
+
 // the screen stays on while a video plays. tauri-shell.js asks for the Wake Lock API first
 // (WebView2 grants it); WebKit (macOS, Linux) denies it, so the page falls back to this. Held until released or quit.
 #[derive(Default)]
@@ -687,7 +701,7 @@ async fn main_window(app: AppHandle, op: String) -> Result<(), String> {
 fn browser_args() -> String {
     let mut args = BROWSER_ARGS.to_string();
     // tests drive the page through the Chrome DevTools Protocol (e2e/tauri-windows.js)
-    if let Ok(p) = std::env::var("AGH_DEVTOOLS_PORT") {
+    if let Some(p) = test_env("AGH_DEVTOOLS_PORT").filter(|p| p.bytes().all(|b| b.is_ascii_digit())) {
         args.push_str(&format!(" --remote-debugging-port={p}"));
     }
     args

@@ -34,7 +34,8 @@ pub struct Config {
     pub ffmpeg_path: Option<String>,
     pub opensubtitles_key: String,
     pub tmdb_key: String,
-    /// AGH_TMDB_BASE / AGH_OPENSUBTITLES_BASE: the test suite's fakes; the real services otherwise
+    /// AGH_TMDB_BASE / AGH_OPENSUBTITLES_BASE: the test suite's fakes (a test build only, util::test_env); the real
+    /// services otherwise
     pub tmdb_base: String,
     pub opensubtitles_base: String,
     /// TheSportsDB (football fixtures): THESPORTSDB_API_KEY / "tsdbApiKey", else the free key; AGH_TSDB_BASE: the tests' fake
@@ -64,21 +65,21 @@ impl Config {
             ffmpeg_path: std::env::var("FFMPEG_PATH").ok().filter(|s| !s.is_empty()),
             opensubtitles_key: key("OPENSUBTITLES_API_KEY", "opensubtitlesApiKey"),
             tmdb_key: key("TMDB_API_KEY", "tmdbApiKey"),
-            tmdb_base: std::env::var("AGH_TMDB_BASE").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "https://api.themoviedb.org/3".into()),
+            tmdb_base: test_env("AGH_TMDB_BASE").unwrap_or_else(|| "https://api.themoviedb.org/3".into()),
             tsdb_key: Some(key("THESPORTSDB_API_KEY", "tsdbApiKey")).filter(|s| !s.is_empty()).unwrap_or_else(|| "123".into()),
-            tsdb_base: std::env::var("AGH_TSDB_BASE").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "https://www.thesportsdb.com/api/v1/json".into()),
-            opensubtitles_base: std::env::var("AGH_OPENSUBTITLES_BASE").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "https://api.opensubtitles.com/api/v1".into()),
+            tsdb_base: test_env("AGH_TSDB_BASE").unwrap_or_else(|| "https://www.thesportsdb.com/api/v1/json".into()),
+            opensubtitles_base: test_env("AGH_OPENSUBTITLES_BASE").unwrap_or_else(|| "https://api.opensubtitles.com/api/v1".into()),
             // with a data folder, the downloads engine runs here (main.rs) and hands out its finished files
             local_files: std::env::var_os("AGH_DATA_DIR").filter(|s| !s.is_empty()).map(|_| -> local::LocalFiles { std::sync::Arc::new(downloads::local_file) }),
             // in the app's data folder (AGH_UI_DIR for the tests); AGH_UI_PUBKEY / AGH_UI_RELEASES: the tests' own key
-            // and fake releases
+            // and fake releases, in a test build only (util::test_env)
             ui_dir: std::env::var_os("AGH_UI_DIR")
                 .filter(|s| !s.is_empty())
                 .map(PathBuf::from)
                 .or_else(|| std::env::var_os("AGH_DATA_DIR").filter(|s| !s.is_empty()).map(|d| PathBuf::from(d).join("ui"))),
             ui_kind: "desktop",
-            ui_pubkey: std::env::var("AGH_UI_PUBKEY").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| ui_update::RELEASE_PUBKEY.into()),
-            ui_releases: std::env::var("AGH_UI_RELEASES").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| ui_update::RELEASES.into()),
+            ui_pubkey: test_env("AGH_UI_PUBKEY").unwrap_or_else(|| ui_update::RELEASE_PUBKEY.into()),
+            ui_releases: test_env("AGH_UI_RELEASES").unwrap_or_else(|| ui_update::RELEASES.into()),
         }
     }
 }

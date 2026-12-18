@@ -149,6 +149,21 @@ pub async fn send_req(req: reqwest::RequestBuilder, limit: Duration) -> ApiResul
     }
 }
 
+/// A build for the tests (AGH_TEST_HOOKS set when it was compiled, as the CI's test workflows do): only then do the
+/// environment variables that point the app at the tests' fakes count (another key for interface updates, other
+/// addresses for TMDB, TheSportsDB, OpenSubtitles and the releases). In the app people install they do nothing, so
+/// nobody who can set a variable for a user can make the app take pages signed by another key.
+pub const TEST_HOOKS: bool = option_env!("AGH_TEST_HOOKS").is_some();
+
+/// A test-only environment variable (see TEST_HOOKS): None in a release build, or when unset or empty.
+pub fn test_env(name: &str) -> Option<String> {
+    if TEST_HOOKS {
+        std::env::var(name).ok().filter(|s| !s.is_empty())
+    } else {
+        None
+    }
+}
+
 /// The most a provider's answer may be, as it arrives and once unpacked: far more than the largest playlist or guide,
 /// but a bounded amount (a huge answer or a gzip bomb would otherwise take all the memory, and on a TV the app).
 pub const BODY_LIMIT: usize = 512 * 1024 * 1024;
