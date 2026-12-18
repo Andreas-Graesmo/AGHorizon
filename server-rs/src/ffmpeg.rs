@@ -214,6 +214,51 @@ pub async fn keyframe(bin: Option<String>, q: &Query) -> ApiResult<Resp> {
     Ok(send_json(200, &json!({ "t": js_num(answer) })))
 }
 
+/// A hardware H.264 encoder this machine has, found once by a tiny test encode: (name, its options, the pixel
+/// format it takes). None: libx264. AGH_NO_HWENC turns it off (and a conversion where it failed, for the rest of the run).
+struct HwEnc {
+    name: &'static str,
+    opts: &'static [&'static str],
+    pix: &'static str,
+}
+const HW_ENCODERS: &[HwEnc] = &[
+    #[cfg(target_os = "macos")]
+    HwEnc { name: "h264_videotoolbox", opts: &["-b:v", "8M", "-maxrate", "12M", "-bufsize", "16M", "-realtime", "1"], pix: "yuv420p" },
+    #[cfg(not(target_os = "macos"))]
+    HwEnc { name: "h264_nvenc", opts: &["-preset", "p4", "-rc", "vbr", "-cq", "23", "-b:v", "0"], pix: "yuv420p" },
+    #[cfg(not(target_os = "macos"))]
+    HwEnc { name: "h264_qsv", opts: &["-preset", "veryfast", "-global_quality", "23"], pix: "nv12" },
+    #[cfg(windows)]
+    HwEnc { name: "h264_amf", opts: &["-quality", "speed", "-rc", "cqp", "-qp_i", "23", "-qp_p", "23"], pix: "yuv420p" },
+];
+static HW_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+async fn hw_encoder(bin: &str) -> Option<&'static HwEnc> {
+    static FOUND: tokio::sync::OnceCell<Option<usize>> = tokio::sync::OnceCell::const_new();
+    if HW_FAILED.load(Ordering::SeqCst) || std::env::var_os("AGH_NO_HWENC").is_some() {
+        return None;
+    }
+    let i = *FOUND
+        .get_or_init(|| async {
+            for (i, e) in HW_ENCODERS.iter().enumerate() {
+                let mut args: Vec<String> = ["-hide_banner", "-f", "lavfi", "-i", "color=c=black:s=320x240:d=0.4", "-vf"].iter().map(|s| s.to_string()).collect();
+                args.push(format!("format={}", e.pix));
+                args.extend(["-c:v", e.name].iter().map(|s| s.to_string()));
+                args.extend(e.opts.iter().map(|s| s.to_string()));
+                args.extend(["-f", "null", "-"].iter().map(|s| s.to_string()));
+                let run = command(bin, &args).stdout(Stdio::null()).stderr(Stdio::null()).status();
+                if let Ok(Ok(st)) = tokio::time::timeout(Duration::from_secs(10), run).await {
+                    if st.success() {
+                        return Some(i);
+                    }
+                }
+            }
+            None
+        })
+        .await;
+    i.map(|i| &HW_ENCODERS[i])
+}
+
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 const MAX_CONVERSIONS: usize = 4; // Multi view's 2 × 2 grid
 
@@ -230,6 +275,10 @@ impl Drop for Slot {
 /// fmt=mp4: kept HEVC as fragmented MP4 (hvc1), which WebKit's MSE takes, instead of Matroska. hdr=1: the source is
 /// HDR; converted to 8-bit H.264 it is tone mapped (when this ffmpeg can), else its colours come out pale.
 pub async fn transcode(bin: Option<String>, q: &Query) -> ApiResult<Resp> {
+    transcode_with(bin, q, true).await
+}
+
+async fn transcode_with(bin: Option<String>, q: &Query, allow_hw: bool) -> ApiResult<Resp> {
     let bin = bin.ok_or_else(|| ApiError::new(501, "ffmpeg is not installed"))?;
     if ACTIVE.load(Ordering::SeqCst) >= MAX_CONVERSIONS {
         return Err(ApiError::new(429, "Too many conversions are running – wait a moment and try again"));
@@ -254,12 +303,26 @@ pub async fn transcode(bin: Option<String>, q: &Query) -> ApiResult<Resp> {
         }
         extra.extend(["-ss".into(), js_to_fixed(start, 3)]);
     }
-    let mut args = input(url.as_str(), q.get("ua"), &extra);
+    // the machine's video encoder when it has one (far less CPU than libx264, which a 4K HDR film can be too much for),
+    // with the decoding on the graphics chip too; libx264 when it fails
+    let hw = if copy_video || !allow_hw { None } else { hw_encoder(&bin).await };
+    let mut extra_in = extra.clone();
+    if hw.is_some() {
+        extra_in.splice(0..0, ["-hwaccel".to_string(), "auto".to_string()]);
+    }
+    let mut args = input(url.as_str(), q.get("ua"), if hw.is_some() { &extra_in } else { &extra });
     args.extend(["-map".into(), "0:v:0".into(), "-map".into(), match apid { Some(p) => format!("0:i:{}", js_num_str(p)), None => format!("0:a:{}?", js_num_str(audio)) }, "-sn".into(), "-dn".into()]);
     if copy_video {
         args.extend(["-c:v".into(), "copy".into()]);
     } else {
-        args.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"].iter().map(|s| s.to_string()));
+        match hw {
+            Some(e) => {
+                args.extend(["-c:v".to_string(), e.name.to_string()]);
+                args.extend(e.opts.iter().map(|s| s.to_string()));
+                args.extend(["-pix_fmt".to_string(), e.pix.to_string()]);
+            }
+            None => args.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"].iter().map(|s| s.to_string())),
+        }
         let scale = format!("scale=-2:'min({},ih)'", js_num_str(maxh));
         if tonemap {
             // smaller first (cheaper), then PQ / HLG to linear light, tone mapped to SDR, back to BT.709
@@ -324,6 +387,15 @@ pub async fn transcode(bin: Option<String>, q: &Query) -> ApiResult<Resp> {
         drop(slot);
         let t = err_tail.lock().unwrap().clone();
         let last = t.trim().split('\n').filter(|l| !l.is_empty()).last().unwrap_or("unknown error").to_string();
+        if hw.is_some() {
+            // again with libx264: if that works, the graphics chip was the trouble (a driver, a format it doesn't
+            // take), and libx264 it is from now on; if not, the source was
+            let again = Box::pin(transcode_with(Some(bin), q, false)).await;
+            if again.as_ref().is_ok_and(|r| r.status() == 200) {
+                HW_FAILED.store(true, Ordering::SeqCst);
+            }
+            return again;
+        }
         return Ok(send_json(502, &json!({ "error": format!("Conversion failed: {last}") })));
     }
     first.truncate(n);

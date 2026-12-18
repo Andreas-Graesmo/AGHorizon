@@ -30,6 +30,8 @@ pub fn start(port: u16, public_dir: PathBuf, tmp_dir: PathBuf, opensubtitles_key
     if !tmp_dir.as_os_str().is_empty() {
         aghorizon_server::epg::set_cache_dir(tmp_dir.join("guides"));
     }
+    aghorizon_server::epg::set_memory_guides(2); // a TV has little memory: the rest are on disk
+
     let ui_dir = public_dir.parent().map(|p| p.join("ui-updates"));
     let cfg = aghorizon_server::Config {
         public_dir,
