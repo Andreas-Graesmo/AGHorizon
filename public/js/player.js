@@ -975,7 +975,7 @@ function mirrorCtl() {
 ['play', 'pause', 'volumechange', 'loadedmetadata', 'durationchange', 'timeupdate', 'emptied'].forEach((ev) => video.addEventListener(ev, mirrorCtl));
 
 // The canvas picture: one canvas and one stream while the mirror is open, so a new channel or a seek needs nothing new.
-// Drawn on every animation frame (and, while this window is hidden, from a timer, which the system may slow down).
+// Drawn when the video has a new picture (and, while this window is hidden, from a timer, which the system may slow down).
 let mirrorCanvas = null;   // { stream, win, stop }
 function mirrorCanvasStream() {
   if (mirrorCanvas) return mirrorCanvas.stream;
@@ -992,13 +992,15 @@ function mirrorCanvasStream() {
       try { g.drawImage(video, 0, 0, c.width, c.height); lastT = video.currentTime; } catch { /* no picture yet */ }
     }
   };
-  const frame = () => { draw(); raf = requestAnimationFrame(frame); };
-  raf = requestAnimationFrame(frame);
+  // when a new picture comes (requestVideoFrameCallback), not on every frame of the screen where it can
+  const byFrame = typeof video.requestVideoFrameCallback === 'function';
+  const frame = () => { draw(); if (on) raf = byFrame ? video.requestVideoFrameCallback(frame) : requestAnimationFrame(frame); };
+  raf = byFrame ? video.requestVideoFrameCallback(frame) : requestAnimationFrame(frame);
   const timer = setInterval(() => { if (document.hidden) draw(); }, 40);
   const stream = c.captureStream(30);
   mirrorCanvas = {
     stream, win: null,
-    stop() { on = false; cancelAnimationFrame(raf); clearInterval(timer); stream.getTracks().forEach((t) => t.stop()); },
+    stop() { on = false; if (byFrame) video.cancelVideoFrameCallback(raf); else cancelAnimationFrame(raf); clearInterval(timer); stream.getTracks().forEach((t) => t.stop()); },
   };
   return stream;
 }

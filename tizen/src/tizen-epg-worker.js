@@ -1,11 +1,11 @@
 'use strict';
-/* The TV guide's worker: downloads and reads a guide away from the page, so the remote and the screen stay quick
-   while a big guide is read (tizen-epg.js asks; tizen-epg-core.js reads). */
+/* The TV guide's worker: downloads, reads and keeps the guides away from the page, and sends the page only its own
+   channels, so the remote and the screen stay quick while a big guide is read (tizen-epg.js asks; tizen-epg-core.js
+   reads and keeps). */
 importScripts('fflate.js', 'tizen-epg-core.js');
 self.onmessage = async (e) => {
-  const { id, url } = e.data;
+  const { id, body } = e.data;
   try {
-    const g = await tzEpgCore.download(url);
-    self.postMessage({ id, chNames: [...g.chNames], programmes: [...g.programmes], parsedAt: g.parsedAt });
-  } catch (err) { self.postMessage({ id, error: String((err && err.message) || err) }); }
+    self.postMessage({ id, result: await tzEpgCore.query(body) });
+  } catch (err) { self.postMessage({ id, error: String((err && err.message) || err), status: err && err.status }); }
 };
