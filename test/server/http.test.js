@@ -449,6 +449,31 @@ test('only the app itself may use the server', async () => {
   assert.strictEqual(r.headers['cache-control'], 'no-store');
 });
 
+test('the desktop app\'s key for this start: /api/ only with it', async () => {
+  const key = 'a1'.repeat(16);
+  const s = await startServer({ PUBLIC_DIR: path.join(pub, 'public'), AGH_API_KEY: key });
+  const main = port;
+  port = s.port;
+  try {
+    assert.strictEqual((await req('/api/capabilities')).status, 403);   // another program on the computer
+    assert.strictEqual((await req('/api/capabilities', { headers: { Cookie: 'agh_k=' + 'b2'.repeat(16) } })).status, 403);
+    assert.strictEqual((await req('/')).status, 200);                    // the pages themselves are no secret
+    assert.strictEqual((await req('/?k=wrong')).status, 200);
+    // the app opens its page with the key: a cookie, and the address without it
+    const r = await req(`/?k=${key}`);
+    assert.deepStrictEqual([r.status, r.headers.location], [303, '/']);
+    assert.match(r.headers['set-cookie'], new RegExp(`^agh_k=${key}; Path=/; HttpOnly; SameSite=Strict$`));
+    const ok = await req('/api/capabilities', { headers: { Cookie: `other=1; agh_k=${key}` } });
+    assert.strictEqual(ok.status, 200);
+    assert.strictEqual(typeof ok.json().ffmpeg, 'boolean');
+    // the other guards still apply with the key
+    assert.strictEqual((await req('/api/capabilities', { headers: { Cookie: `agh_k=${key}`, 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+  } finally {
+    port = main;
+    s.child.kill();
+  }
+});
+
 /* ───────────── static files ───────────── */
 
 test('static files: types, index, missing, outside the folder', async () => {

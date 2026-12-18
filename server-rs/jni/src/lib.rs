@@ -48,6 +48,9 @@ pub fn start(port: u16, public_dir: PathBuf, tmp_dir: PathBuf, opensubtitles_key
         ui_kind: "tv",
         ui_pubkey: aghorizon_server::ui_update::RELEASE_PUBKEY.into(),
         ui_releases: aghorizon_server::ui_update::RELEASES.into(),
+        // in the app's own process: the WebView's pages only (other apps on the TV reach the internet themselves, and
+        // there are no downloads or ffmpeg here)
+        api_key: None,
     };
     let (tx, rx) = mpsc::channel::<Result<u16, String>>();
     std::thread::Builder::new()

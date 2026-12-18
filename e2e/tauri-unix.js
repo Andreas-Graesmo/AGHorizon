@@ -24,6 +24,8 @@ const REPORT_PORT = 47998, CLIP_PORT = 47997;
 const PAGE = `<!doctype html><meta charset="utf-8"><title>AG Horizon</title><video id="v" muted playsinline></video><script>
 const rep = (k, v) => fetch('http://127.0.0.1:${REPORT_PORT}/' + k + '?' + encodeURIComponent(JSON.stringify(v)), { mode: 'no-cors' });
 const CLIPS = 'http://127.0.0.1:${CLIP_PORT}/';
+// the server's API answers only the page the app opened (with this start's key, as a cookie)
+fetch('/api/capabilities').then((r) => r.json()).then((j) => rep('caps', j), (e) => rep('caps', { err: String(e) }));
 const MS = window.ManagedMediaSource || window.MediaSource;
 const CODECS = 'avc1.64001e,mp4a.40.2';
 rep('support', { mse: !!MS, managed: !!window.ManagedMediaSource, avc: !!MS && MS.isTypeSupported('video/mp4; codecs="' + CODECS + '"') });
@@ -243,14 +245,15 @@ setTimeout(() => { console.error('timed out after 10 minutes'); process.exit(1);
   const fail = [];
   const ok = [];
   try {
-    let caps = null;
-    for (let i = 0; i < 90 && !caps; i++) {
-      await sleep(500);
-      caps = await fetch('http://127.0.0.1:47831/api/capabilities').then((r) => r.json()).catch(() => null);
-    }
+    // the server's API answers the app's own page only: the page asks it, and says
+    for (let i = 0; i < 90 && !reports.caps; i++) await sleep(500);
+    const caps = reports.caps || null;
     console.log('capabilities', JSON.stringify(caps));
-    if (!caps) fail.push('the server never answered on 127.0.0.1:47831');
-    else if (caps.ffmpeg !== true) fail.push('the server has no ffmpeg');
+    if (!caps) fail.push('the page never heard from the server on 127.0.0.1:47831');
+    else if (caps.ffmpeg !== true) fail.push(`the server has no ffmpeg: ${JSON.stringify(caps)}`);
+    // and another program on the computer gets nowhere
+    const outside = await fetch('http://127.0.0.1:47831/api/capabilities').then((r) => r.status).catch((e) => String(e));
+    if (outside !== 403) fail.push(`another program reached the server's API: ${outside}`);
 
     for (let i = 0; i < 60 && !(reports.plain && reports.mse && reports.keepawake && (!mac || reports.hevc)); i++) await sleep(500);
     if (!reports.support || !reports.support.mse || !reports.support.avc) fail.push(`no MSE or no H.264 in MSE: ${JSON.stringify(reports.support)}`);

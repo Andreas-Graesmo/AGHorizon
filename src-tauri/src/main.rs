@@ -39,6 +39,17 @@ struct Rpc {
     pending: Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>,
 }
 
+// The server's key for this start (server-rs/src/lib.rs, Config::api_key): only the page the app opens gets it, so
+// no other program or user on the computer can use the server's API. 32 random bytes, new at each start.
+fn api_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        let mut b = [0u8; 32];
+        getrandom::fill(&mut b).expect("the system's random numbers");
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    })
+}
+
 fn port() -> u16 {
     std::env::var("TUNER_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
 }
@@ -200,6 +211,7 @@ fn start_server(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         ("FFMPEG_PATH".into(), ffmpeg.to_string_lossy().into_owned()),
         ("AGH_DATA_DIR".into(), data_dir.to_string_lossy().into_owned()),
         ("AGH_DOCUMENTS_DIR".into(), documents.to_string_lossy().into_owned()),
+        ("AGH_API_KEY".into(), api_key().to_string()),
     ];
     // API keys: set at build time by CI from its secrets (or by whoever builds it, as env)
     if let Some(k) = option_env!("TMDB_API_KEY") {
@@ -529,7 +541,8 @@ async fn tokio_sleep(d: Duration) {
 
 fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
     let origin = format!("http://127.0.0.1:{port}");
-    let url: Url = format!("{origin}/").parse().expect("valid url");
+    // with this start's key: the server keeps it as the page's cookie and sends the page on to "/"
+    let url: Url = format!("{origin}/?k={}", api_key()).parse().expect("valid url");
     let (nav_app, popup_app, nav_origin, popup_origin) = (app.clone(), app.clone(), origin.clone(), origin);
 
     #[allow(unused_mut)]

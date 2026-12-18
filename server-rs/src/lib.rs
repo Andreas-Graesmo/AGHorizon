@@ -49,6 +49,11 @@ pub struct Config {
     pub ui_kind: &'static str,
     pub ui_pubkey: String,
     pub ui_releases: String,
+    /// The desktop app's key for this start (AGH_API_KEY, made by the app for each start): the app opens the page at
+    /// /?k=<key>, which turns it into a cookie, and /api/ answers only requests that carry it. Other programs and other
+    /// users on the computer, which can reach 127.0.0.1 too, can then use none of it (a download, ffmpeg, the
+    /// proxy). None (the tests, the TV app, where the server is inside the app): /api/ is guarded as before only.
+    pub api_key: Option<String>,
 }
 
 impl Config {
@@ -80,6 +85,7 @@ impl Config {
             ui_kind: "desktop",
             ui_pubkey: test_env("AGH_UI_PUBKEY").unwrap_or_else(|| ui_update::RELEASE_PUBKEY.into()),
             ui_releases: test_env("AGH_UI_RELEASES").unwrap_or_else(|| ui_update::RELEASES.into()),
+            api_key: std::env::var("AGH_API_KEY").ok().filter(|k| k.len() >= 32 && k.bytes().all(|b| b.is_ascii_hexdigit())),
         }
     }
 }
@@ -118,6 +124,25 @@ fn request_allowed<B>(req: &Request<B>) -> bool {
         }
     }
     true
+}
+
+const KEY_COOKIE: &str = "agh_k";
+
+/// A cookie's value, from the request's Cookie headers.
+fn cookie<'a, B>(req: &'a Request<B>, name: &str) -> Option<&'a str> {
+    req.headers()
+        .get_all("cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|c| c.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v)
+}
+
+/// The same text, compared in the same time whatever differs.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
 /* ─────────────────────────────── static files ─────────────────────────────── */
@@ -318,6 +343,23 @@ async fn route(cfg: Arc<Config>, req: Request<()>, body: &mut Option<Incoming>) 
     let path = url.path().to_string();
     let q = Query::parse(url.query());
     let method = req.method().clone();
+
+    if let Some(key) = cfg.api_key.as_deref() {
+        // the app opening its page with this start's key: kept as a cookie the page's requests carry, and the
+        // address without it
+        if path == "/" && q.get("k").is_some_and(|k| same(k, key)) {
+            return hyper::Response::builder()
+                .status(303)
+                .header("location", "/")
+                .header("set-cookie", format!("{KEY_COOKIE}={key}; Path=/; HttpOnly; SameSite=Strict"))
+                .header("cache-control", "no-store")
+                .body(http_body_util::Empty::new().map_err(|never| match never {}).boxed())
+                .expect("valid response");
+        }
+        if path.starts_with("/api/") && !cookie(&req, KEY_COOKIE).is_some_and(|k| same(k, key)) {
+            return send(403, "Forbidden", &[]);
+        }
+    }
 
     if !path.starts_with("/api/") {
         // the pages: the built-in ones, or an interface update's (ui_update.rs)
