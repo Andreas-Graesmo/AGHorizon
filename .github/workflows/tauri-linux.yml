@@ -16,6 +16,11 @@ concurrency:
   group: tauri-linux-${{ github.ref }}
   cancel-in-progress: true
 
+# a build for the tests: the app takes the tests' settings (AGH_NO_UPDATES) from the environment (src-tauri/src/main.rs).
+# The release build (release.yml) doesn't set it.
+env:
+  AGH_TEST_HOOKS: '1'
+
 jobs:
   appimage:
     runs-on: ubuntu-22.04

@@ -12,7 +12,8 @@
  * (plugins.updater.pubkey in tauri.conf.json), and only if it is newer than this version.
  * AGH_UPDATER_ENDPOINT replaces the endpoint, for e2e/tauri-update.js and e2e/tauri-update-unix.js only (their test
  * builds have their own key); AGH_UPDATER_AUTO (auto_for_tests) is for the latter. Both count only in a build for the
- * tests (crate::test_env).
+ * tests (crate::test_env). AGH_NO_UPDATES=1 (e2e/tauri-windows.js, e2e/tauri-unix.js) finds no update, so a test of an
+ * older version (main once a newer beta is out) isn't replaced by that release while it runs.
  */
 use std::sync::Mutex;
 
@@ -154,6 +155,10 @@ pub async fn updater(app: AppHandle, op: String, args: Vec<Value>) -> Result<Val
 async fn check(app: &AppHandle, test_manifest: Option<String>) -> Value {
     if busy(app) {
         return app.state::<Updater>().status.lock().unwrap().clone();
+    }
+    // the e2e tests (not tauri-update*): the app they test must not update itself to a newer release halfway
+    if crate::test_env("AGH_NO_UPDATES").as_deref() == Some("1") {
+        return send(app, json!({ "state": "current", "checkedAt": now_ms() }));
     }
     send(app, json!({ "state": "checking" }));
     let endpoint = crate::test_env("AGH_UPDATER_ENDPOINT").unwrap_or_else(|| {

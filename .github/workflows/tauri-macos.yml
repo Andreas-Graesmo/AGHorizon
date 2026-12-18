@@ -16,6 +16,11 @@ concurrency:
   group: tauri-macos-${{ github.ref }}
   cancel-in-progress: true
 
+# a build for the tests: the app takes the tests' settings (AGH_NO_UPDATES) from the environment (src-tauri/src/main.rs).
+# The release build (release.yml) doesn't set it.
+env:
+  AGH_TEST_HOOKS: '1'
+
 jobs:
   # built and checked on an Apple silicon Mac (much faster than GitHub's Intel ones); the Intel half by cross-compiling
   # as Rust does anywhere. If GitHub is short of Apple silicon Macs (as for hours on 2026-11-18), set the repository

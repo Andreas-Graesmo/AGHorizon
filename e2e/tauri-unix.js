@@ -215,7 +215,7 @@ setTimeout(() => { console.error('timed out after 10 minutes'); process.exit(1);
   fs.mkdirSync(dataDir, { recursive: true });
   fs.writeFileSync(path.join(dataDir, 'downloads.json'), JSON.stringify({ folder: dlDir, pauseWhileWatching: false, items: [] }));
   fs.writeFileSync(path.join(dataDir, 'sync.json'), JSON.stringify({ folder: cloudDir }));
-  const env = { ...process.env, HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share'), AGH_NO_DIALOG: '1' };
+  const env = { ...process.env, HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share'), AGH_NO_DIALOG: '1', AGH_NO_UPDATES: '1' };
   const keychainFile = mac ? scratchKeychain(env, home) : '';
   // the sync code in the macOS Keychain, as the app put it there (keyring: service "AG Horizon", account "sync-code")
   const inKeychain = () => spawnSync('security', ['find-generic-password', '-s', 'AG Horizon', '-a', 'sync-code', keychainFile], { env, timeout: 15000 }).status === 0;   // whether it's there: no dialog

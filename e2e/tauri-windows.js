@@ -51,7 +51,7 @@ function provider(clip) {
 }
 
 async function launch() {
-  const child = spawn(exe, [], { cwd: dir, env: { ...process.env, AGH_DEVTOOLS_PORT: String(DEVTOOLS), AGH_NO_DIALOG: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(exe, [], { cwd: dir, env: { ...process.env, AGH_DEVTOOLS_PORT: String(DEVTOOLS), AGH_NO_DIALOG: '1', AGH_NO_UPDATES: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stderr.on('data', (d) => process.stderr.write(`  [app] ${d}`));
   let browser = null;
   for (let i = 0; i < 60 && !browser; i++) {
