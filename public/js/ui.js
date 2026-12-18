@@ -1319,7 +1319,7 @@ function runSearch() {
   const all = allCachedItems();
   // a row per kind, "Show all" opens it into a grid (up to 48)
   const sec = (key, title, list) => {
-    const hits = list.filter((i) => i.name.toLowerCase().includes(q));
+    const hits = list.filter((i) => nameLc(i).includes(q));
     if (!hits.length) return '';
     const open = searchState.open.has(key);
     const head = `<div class="rail-head"><h3>${title} <span class="muted">${hits.length.toLocaleString()}</span></h3>${hits.length > 12 ? `<button class="link" data-gs-more="${key}">${open ? 'Fewer' : 'Show all'}</button>` : ''}</div>`;
@@ -1969,7 +1969,7 @@ function buildPalette() {
   const toks = q.split(/\s+/).filter(Boolean);
   let items = paletteCommands().filter(([l]) => toks.every((t) => l.toLowerCase().includes(t))).map(([label, icon, run]) => ({ label, icon, run }));
   if (q.length >= 2 && ws.pid && ws.items.length) {
-    const hits = ws.items.filter((i) => toks.every((t) => i.name.toLowerCase().includes(t))).slice(0, 8);
+    const hits = ws.items.filter((i) => toks.every((t) => nameLc(i).includes(t))).slice(0, 8);
     items = items.concat(hits.map((i) => ({ label: i.name, sub: `${KIND_LABEL[kindOf(i)]} · ${i.group}`, icon: i.kind === 'movie' ? 'i-nav-movie' : i.kind === 'series' ? 'i-nav-series' : 'i-nav-live', run: () => openItem(i) })));
   }
   pal.items = items.slice(0, 40);

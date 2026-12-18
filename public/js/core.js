@@ -58,13 +58,19 @@ const LS = {
 
 /* IndexedDB – used for playlists loaded from a local file (too big for localStorage) */
 const idb = {
-  async open() {
-    return new Promise((res, rej) => {
-      const r = indexedDB.open('tuner', 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('files');
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => rej(r.error);
-    });
+  db: null,
+  // one connection, opened once (not a new one for every read and write)
+  open() {
+    if (!this.db) {
+      this.db = new Promise((res, rej) => {
+        const r = indexedDB.open('tuner', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('files');
+        r.onsuccess = () => { const db = r.result; db.onclose = db.onversionchange = () => { db.close(); this.db = null; }; res(db); };
+        r.onerror = () => rej(r.error);
+      });
+      this.db.catch(() => { this.db = null; });
+    }
+    return this.db;
   },
   async run(mode, fn) {
     const db = await this.open();
@@ -102,6 +108,13 @@ const state = {
 
 for (const p of state.playlists) if (!p.added) p.added = Date.now();   // playlists saved by older versions
 const playlistById = (id) => state.playlists.find((p) => p.id === id);
+// A title in lower case, for searching: worked out once per title, not on every key press for every title
+const lcNames = new WeakMap();
+function nameLc(it) {
+  let v = lcNames.get(it);
+  if (v === undefined) { v = String(it.name || '').toLowerCase(); lcNames.set(it, v); }
+  return v;
+}
 const savePlaylists = () => LS.set('tuner.playlists', state.playlists);
 function dropCaches(id) {
   for (const k of Object.keys(state.cache)) if (k === id || k.startsWith(id + ':')) { delete state.cache[k]; delete listPrints[k]; listFresh.delete(k); }
