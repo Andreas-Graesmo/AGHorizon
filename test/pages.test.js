@@ -232,3 +232,26 @@ test('hidden categories: what is in them is left out, per playlist and section; 
   assert.deepStrictEqual(plain(store['tuner.hiddenCats']), {});
   assert.strictEqual(api.shownOnly(items).length, 5);
 });
+
+test('updates: the restart after a full update does not look for an update again', async () => {
+  const store = new Map();
+  const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  let result = { state: 'idle' };
+  const ctx = run(`${piece('ui.js', "const UPD_INSTALLED = ")}\n${piece('ui.js', 'function updInstall(')}\n${piece('ui.js', 'function updJustInstalled(')}\nthis.key = UPD_INSTALLED;`, {
+    localStorage, JSON, Date,
+    upd: { st: { state: 'ready', version: '3.6.0' } },
+    window: { tunerDesktop: { updater: { install: async () => result } } },
+  });
+  assert.strictEqual(ctx.updJustInstalled(), false, 'nothing installed yet');
+  await ctx.updInstall();
+  assert.strictEqual(ctx.updJustInstalled(), true, 'boot.js: no start-up screen');
+  assert.strictEqual(ctx.updJustInstalled('3.6.0'), true, 'the new version: no check');
+  assert.strictEqual(ctx.updJustInstalled('3.5.0'), false, 'still the old version (the install failed): check');
+  // long after (an app that didn't start again by itself), it looks again
+  store.set(ctx.key, JSON.stringify({ v: '3.6.0', at: Date.now() - 10 * 60e3 }));
+  assert.strictEqual(ctx.updJustInstalled('3.6.0'), false);
+  // an install that failed leaves no mark
+  result = { state: 'error', message: 'no' };
+  await ctx.updInstall();
+  assert.strictEqual(ctx.updJustInstalled(), false);
+});
