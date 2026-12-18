@@ -625,7 +625,8 @@ function tvEnsureFocus(force) {
   const ae = document.activeElement;
   const moved = key !== tv.scopeKey;
   // a page picked in the rail of icons: the focus goes into that page, not stay on the icon
-  const fine = ae && ae !== document.body && scope.contains(ae) && tvShown(ae) && !(moved && scope === document.body && ae.closest('#nav'));
+  const fromRail = moved && scope === document.body && !!ae && ae !== document.body && !!ae.closest('#nav');
+  const fine = ae && ae !== document.body && scope.contains(ae) && tvShown(ae) && !fromRail;
   tv.scopeKey = key;
   const items = tvItems(scope);
   if (!items.length) return;
@@ -635,6 +636,10 @@ function tvEnsureFocus(force) {
   if (fine) { if (moved) tvRemember(ae); return; }
   const m = tv.mem.get(key);
   let el = m ? tvFind(scope, m.sig, items) : null;
+  // What the page remembers can be an icon in the rail: the one you were on when you last left that page by the rail.
+  // Picked from the rail, the focus goes into the page all the same (it stayed in the rail on another icon, #63);
+  // with nothing on the page yet, it waits on the page's icon and follows into the page once that is drawn.
+  if (el && fromRail && tvZone(el) === 'nav') el = null;
   if (!el && m && !moved) {   // what had the focus is gone (a list drawn again, a row removed): the closest to where it was
     let d = Infinity;
     for (const it of items) { const r = it.getBoundingClientRect(); const dd = Math.hypot(r.left - m.rect.left, r.top - m.rect.top); if (dd < d) { d = dd; el = it; } }
