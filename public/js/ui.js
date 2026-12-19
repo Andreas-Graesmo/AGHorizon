@@ -1659,9 +1659,8 @@ function initUpdates() {
     if (updChannel() !== info.channel) d.updater.setChannel(updChannel()).catch(() => {});
     renderUpdBanner();
     if (ui.route === 'settings') renderSettings();
-    // the start right after a full update installed itself: it is the newest, there is nothing to look for
-    const justUpdated = appFirstLoad && updJustInstalled(info.version);
-    try { localStorage.removeItem(UPD_INSTALLED); } catch { /* storage blocked */ }
+    // the start right after a full update installed itself (updater.rs, MARK): it is the newest, nothing to look for
+    const justUpdated = appFirstLoad && !!info.justUpdated;
     if (LS.get('tuner.autoUpdate', true)) {
       if (appFirstLoad && !justUpdated) updStartup(info); else splashHide();   // another profile: the app checked when it started
       setInterval(() => { if (LS.get('tuner.autoUpdate', true)) updCheckAll(); }, 6 * 3600e3);   // an app left running (a TV) checks again
@@ -1686,7 +1685,7 @@ function splashShow() {
     bootSplash.native = nat;
     bootSplash.el = { native: true };
     nat.onLater(() => { if (bootSplash.el) { bootSplash.el = null; } });   // the app is shown; the update goes on in the background
-    splashSay('Checking for updates…');
+    splashSay('Starting…');   // "Checking for updates…" once it does (updStartup): not on the start after an update
     return;
   }
   const el = document.createElement('div');
@@ -1727,28 +1726,11 @@ function splashHide() {
 function updStartupReloaded() {
   try { const v = sessionStorage.getItem('agh.uiStartup'); sessionStorage.removeItem('agh.uiStartup'); return !!v; } catch { return false; }
 }
-// A full update installed from the app restarts it (on Windows its installer starts it again). That start doesn't
-// look for an update: it has just taken the newest. Marked here, read once at the next start (initUpdates; boot.js
-// shows no start-up screen for it). Not an update installed as the app closes: it starts again when you start it.
-const UPD_INSTALLED = 'agh.updInstalled';
-function updInstall() {
-  try { localStorage.setItem(UPD_INSTALLED, JSON.stringify({ v: (upd.st && upd.st.version) || '', at: Date.now() })); } catch { /* storage blocked */ }
-  return window.tunerDesktop.updater.install().then((st) => {
-    if (st && st.state === 'error') { try { localStorage.removeItem(UPD_INSTALLED); } catch { /* storage blocked */ } }
-    return st;
-  });
-}
-// installed in the last few minutes, and (given the version this app now is) that version: a failed install that
-// left the old version still looks for one
-function updJustInstalled(version) {
-  let m = null;
-  try { m = JSON.parse(localStorage.getItem(UPD_INSTALLED)); } catch { /* none */ }
-  return !!m && Date.now() - m.at >= 0 && Date.now() - m.at < 5 * 60e3 && (version == null || m.v === version);
-}
 const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r('timeout'), ms))]);
 async function updStartup(info) {
   const d = window.tunerDesktop;
   let checkedFull = false;
+  splashSay('Checking for updates…');
   try {
     // the pages: when a newer version's are ready, use them now
     const r = await within(uiUpdCheck(), 5000);
@@ -1771,7 +1753,7 @@ async function updStartup(info) {
         await d.updater.download();
         if (bootSplash.el && upd.st.state === 'ready') {
           splashSay('Installing update…', 100, { later: false, sub: 'AG Horizon starts again by itself' });
-          await updInstall();   // the app restarts with it
+          await d.updater.install();   // the app restarts with it
           return;
         }
       }
@@ -1953,7 +1935,7 @@ $('#views').addEventListener('click', (e) => {
     case 'upd-check': updCheckAll(true); break;
     case 'upd-channel': setUpdChannel(a.dataset.val); break;
     case 'upd-download': window.tunerDesktop.updater.download(); break;
-    case 'upd-install': updInstall(); break;
+    case 'upd-install': window.tunerDesktop.updater.install(); break;
     case 'upd-open': window.tunerDesktop.updater.openReleases(); break;
     default: break;
   }

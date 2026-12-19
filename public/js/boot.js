@@ -47,8 +47,8 @@ go('dashboard', { push: false });
 const uiReloaded = (() => { try { const v = sessionStorage.getItem('agh.uiReload'); sessionStorage.removeItem('agh.uiReload'); return !!v; } catch { return false; } })();
 // the start-up screen (ui.js, updStartup): from the first frame, while the app looks for an update. Only in the apps,
 // only when the app starts (not when the page loads again for another profile), and not after a reload that already
-// brought an update in, nor after the restart of a full update (updJustInstalled).
-if ((window.__TAURI__ || TV) && appFirstLoad && !uiReloaded && !updStartupReloaded() && !updJustInstalled() && LS.get('tuner.autoUpdate', true)) splashShow();
+// brought an update in.
+if ((window.__TAURI__ || TV) && appFirstLoad && !uiReloaded && !updStartupReloaded() && LS.get('tuner.autoUpdate', true)) splashShow();
 // (with the desktop apps' own start-up window, the app shows when that is done: splashHide)
 if (!uiReloaded || TV) requestAnimationFrame(() => setTimeout(() => { if (!bootSplash.native || !bootSplash.el) tunerDesktop.ready(); }));
 
