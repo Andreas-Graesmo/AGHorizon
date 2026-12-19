@@ -474,6 +474,31 @@ test('the desktop app\'s key for this start: /api/ only with it', async () => {
   }
 });
 
+test('with the key, compatibility mode still reads a download: ffmpeg gets its file, not the refused address (#78)', async () => {
+  const key = 'c3'.repeat(16);
+  const s = await startServer({ PUBLIC_DIR: path.join(pub, 'public'), FFMPEG_PATH: FFMPEG, AGH_DATA_DIR: path.join(pub, 'data'), AGH_DOCUMENTS_DIR: pub, AGH_API_KEY: key });
+  const main = port;
+  port = s.port;
+  try {
+    const headers = { Cookie: `agh_k=${key}` };
+    const local = encodeURIComponent(`http://127.0.0.1:${s.port}/api/local/aaaaaaaa`);
+    assert.strictEqual((await req(`/api/local/aaaaaaaa`)).status, 403);   // as ffmpeg was refused
+    const p = await req(`/api/probe?url=${local}`, { headers });
+    assert.strictEqual(p.status, 200);
+    assert.deepStrictEqual([p.json().video, p.json().audio, Math.round(p.json().duration)], ['h264', 'aac', 6]);
+    assert.ok(Math.abs((await req(`/api/keyframe?t=3.4&url=${local}`, { headers })).json().t - 3) < 0.05);
+    const t = await req(`/api/transcode?url=${local}&maxh=144`, { headers });
+    assert.strictEqual(t.status, 200, t.status !== 200 ? t.text : '');
+    assert.strictEqual(t.body.subarray(4, 8).toString('latin1'), 'ftyp');
+    // only this server's downloads by id: another address on this computer is still a provider's
+    const other = await req(`/api/probe?url=${encodeURIComponent(`http://127.0.0.1:${s.port}/api/local/aaaaaaaa?x=1`)}`, { headers });
+    assert.strictEqual(other.json().video, '');
+  } finally {
+    port = main;
+    s.child.kill();
+  }
+});
+
 /* ───────────── static files ───────────── */
 
 test('static files: types, index, missing, outside the folder', async () => {
