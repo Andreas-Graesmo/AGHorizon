@@ -114,6 +114,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:background="@drawable/player_controls_bg"
             android:orientation="vertical"
             android:paddingStart="40dp"
@@ -216,10 +218,14 @@
 
             <!-- the buttons: sound and subtitles on the left, skip and play / pause in the middle, LIVE on the right;
                  room enough below the bar that play / pause with the focus stays clear of it (#65) -->
+            <!-- clipChildren off here and in the row below: play / pause with the focus is a little larger than the row,
+                 and its bottom edge was cut off (#65) -->
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp">
+                android:layout_marginTop="10dp"
+                android:clipChildren="false"
+                android:clipToPadding="false">
 
                 <LinearLayout
                     android:layout_width="wrap_content"
@@ -244,6 +250,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
