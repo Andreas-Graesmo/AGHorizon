@@ -45,6 +45,27 @@ pub struct Updater {
     status: Mutex<Value>,
     found: Mutex<Option<Update>>,
     ready: Mutex<Option<(Update, Vec<u8>)>>,
+    // this start is the app starting again by itself after installing an update (see MARK)
+    just_updated: Mutex<bool>,
+}
+
+// An update installed from the app starts it again (on Windows its installer does). That start doesn't look for an
+// update again: it has just taken the newest. install() writes this file (version, time) before the installer runs,
+// and init() reads it once at the next start. A file, not the page's storage: on Windows the installer ends the app
+// at once, before the page's storage has been written to disk.
+const MARK: &str = "update-installed.json";
+const MARK_FOR_MS: u64 = 5 * 60 * 1000;
+
+fn mark_path(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_local_data_dir().ok().map(|d| d.join(MARK))
+}
+
+// the mark is for this version and from the last few minutes (an install that failed and left the old version, or
+// a mark left from long ago, still looks)
+fn fresh(mark: &str, version: &str, now: u64) -> bool {
+    let Ok(m) = serde_json::from_str::<Value>(mark) else { return false };
+    let at = m.get("at").and_then(Value::as_u64).unwrap_or(0);
+    m.get("version").and_then(Value::as_str) == Some(version) && at <= now && now - at < MARK_FOR_MS
 }
 
 pub fn init(app: &AppHandle) {
@@ -52,6 +73,12 @@ pub fn init(app: &AppHandle) {
     let version = app.package_info().version.to_string();
     *st.channel.lock().unwrap() = if version.contains('-') { "test" } else { "stable" }.into();
     *st.status.lock().unwrap() = json!({ "state": "idle" });
+    if let Some(path) = mark_path(app) {
+        if let Ok(mark) = std::fs::read_to_string(&path) {
+            let _ = std::fs::remove_file(&path);
+            *st.just_updated.lock().unwrap() = fresh(&mark, &version, now_ms());
+        }
+    }
 }
 
 // why updates can't be installed here ("" = they can).
@@ -114,6 +141,7 @@ pub async fn updater(app: AppHandle, op: String, args: Vec<Value>) -> Result<Val
             "updaterReason": reason(),
             "channel": *st.channel.lock().unwrap(),
             "releasesUrl": format!("https://github.com/{REPO}/releases/latest"),
+            "justUpdated": *st.just_updated.lock().unwrap(),
         })),
         "status" => Ok(st.status.lock().unwrap().clone()),
         "setChannel" => {
@@ -239,6 +267,11 @@ fn install(app: &AppHandle) -> Value {
         return app.state::<Updater>().status.lock().unwrap().clone();
     };
     let version = update.version.clone();
+    let mark = mark_path(app);
+    if let Some(path) = &mark {
+        let _ = path.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(path, json!({ "version": version, "at": now_ms() }).to_string());
+    }
     match update.install(&bytes) {
         // Windows exits in install(), and the installer starts the new version. macOS and Linux have replaced the
         // .app or the AppImage: start it again (through RunEvent::Exit, which stops the server first)
@@ -247,7 +280,12 @@ fn install(app: &AppHandle) -> Value {
             app.request_restart();
             next
         }
-        Err(e) => send(app, json!({ "state": "error", "version": version, "message": short(&e.to_string()) })),
+        Err(e) => {
+            if let Some(path) = &mark {
+                let _ = std::fs::remove_file(path);
+            }
+            send(app, json!({ "state": "error", "version": version, "message": short(&e.to_string()) }))
+        }
     }
 }
 
@@ -309,5 +347,16 @@ mod tests {
         assert!(!accepted("https://evil.example/https://github.com/Andreas-Graesmo/AGHorizon/releases/download/v3/latest.json"));
         assert!(!accepted("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/%2e%2e/%2e%2e/%2e%2e/evil/repo/releases/download/v3/latest.json"));
         assert!(!accepted("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/v3\\..\\x/latest.json"));
+    }
+
+    #[test]
+    fn only_the_start_right_after_an_install_skips_the_check() {
+        let now = 1_000_000_000;
+        let mark = |v: &str, at: u64| json!({ "version": v, "at": at }).to_string();
+        assert!(fresh(&mark("3.6.0", now - 20_000), "3.6.0", now));
+        assert!(!fresh(&mark("3.6.0", now - 20_000), "3.5.0", now), "the install failed: still the old version");
+        assert!(!fresh(&mark("3.6.0", now - 10 * 60_000), "3.6.0", now), "long ago");
+        assert!(!fresh(&mark("3.6.0", now + 60_000), "3.6.0", now), "from the future");
+        assert!(!fresh("not json", "3.6.0", now));
     }
 }
