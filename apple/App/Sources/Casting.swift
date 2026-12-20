@@ -40,25 +40,34 @@ final class CastFinder: NSObject, VLCRendererDiscovererDelegate {
         start()
         let waited = Date().timeIntervalSince(startedAt ?? Date())
         let wait = items.isEmpty ? max(0, 2.5 - waited) : 0
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
-            var out: [UIMenuElement] = []
-            let tvs = self.items.filter { $0.flags.rawValue & 2 != 0 || $0.flags.rawValue == 0 }   // plays video (VLCRendererPlaysVideo)
-            for r in tvs.sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) {
-                out.append(UIAction(title: r.name, image: UIImage(systemName: "tv"), state: current === r ? .on : .off) { _ in
-                    if current !== r { pick(r) }
-                })
-            }
-            if tvs.isEmpty {
-                let a = UIAction(title: "No Chromecast found", attributes: .disabled) { _ in }
-                a.subtitle = "The TV must be on the same Wi-Fi, and AG Horizon allowed the local network (Settings › Privacy)"
-                out.append(a)
-            }
-            if current != nil {
-                out.append(UIMenu(options: .displayInline, children: [
-                    UIAction(title: "This iPhone or iPad", image: UIImage(systemName: "iphone")) { _ in pick(nil) },
-                ]))
-            }
-            done([UIMenu(title: "Cast to", options: .displayInline, children: out)])
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            done(self?.elements(current: current, pick: pick) ?? [])
         }
+    }
+
+    private func elements(current: VLCRendererItem?, pick: @escaping (VLCRendererItem?) -> Void) -> [UIMenuElement] {
+        var out: [UIMenuElement] = []
+        let tvs = items.filter { r -> Bool in
+            let flags = r.flags.rawValue
+            return flags & 2 != 0 || flags == 0   // plays video (VLCRendererPlaysVideo)
+        }
+        let sorted = tvs.sorted { a, b in a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending }
+        for r in sorted {
+            let on: UIMenuElement.State = current === r ? .on : .off
+            let action = UIAction(title: r.name, image: UIImage(systemName: "tv"), state: on) { _ in
+                if current !== r { pick(r) }
+            }
+            out.append(action)
+        }
+        if sorted.isEmpty {
+            let a = UIAction(title: "No Chromecast found", attributes: .disabled) { _ in }
+            a.subtitle = "The TV must be on the same Wi-Fi, and AG Horizon allowed the local network (Settings › Privacy)"
+            out.append(a)
+        }
+        if current != nil {
+            let back = UIAction(title: "This iPhone or iPad", image: UIImage(systemName: "iphone")) { _ in pick(nil) }
+            out.append(UIMenu(title: "", options: .displayInline, children: [back]))
+        }
+        return [UIMenu(title: "Cast to", options: .displayInline, children: out)]
     }
 }
