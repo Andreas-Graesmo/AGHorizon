@@ -69,6 +69,17 @@ final class PlayerController: ObservableObject {
 
     // MARK: playing
 
+    /// The stream as the phone's own player opens it, for AirPlay with the picture (#84): HLS, or an MP4 film (a
+    /// download too). An Xtream channel has an HLS link beside its MPEG-TS one. Anything else: nil (AirPlay then
+    /// carries VLC's sound only).
+    static func airplayURL(_ it: Item, local: URL?) -> URL? {
+        let native = #"\.(m3u8?|mp4|m4v|mov)(\?|$)"#
+        if let local { return local.path.range(of: native, options: [.regularExpression, .caseInsensitive]) != nil ? local : nil }
+        if it.url.range(of: native, options: [.regularExpression, .caseInsensitive]) != nil { return URL(string: it.url) }
+        if it.kind == .live, it.xtream, it.url.lowercased().hasSuffix(".ts") { return URL(string: String(it.url.dropLast(3)) + ".m3u8") }
+        return nil
+    }
+
     /// queue: for an episode, the ones after it; channels: for a live channel, the list it was picked from
     func play(_ item: Item, queue: [Item] = [], channels: [Item] = []) {
         guard let model else { return }
@@ -104,6 +115,7 @@ final class PlayerController: ObservableObject {
             var pi = PlayerItem(token: token, url: url, ua: p.ua, start: model.startAt(it), title: title, sub: sub,
                                 audioLang: model.audioFor(it), subLang: model.subsFor(it), nextEp: queue.first.map(Self.episodeLabel) ?? "",
                                 accent: PlayerItem.color(Look.shared.accentHex), live: it.kind == .live && it.catchUp == nil)
+            pi.airplay = Self.airplayURL(it, local: local)
             if local != nil, let saved = downloads?.savedSubtitles(item.uid), !saved.isEmpty {
                 // a download's subtitles, saved next to it: added here (VLC's own search would add them a second time),
                 // the one in the language wanted turned on
