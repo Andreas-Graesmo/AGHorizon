@@ -450,14 +450,9 @@ struct LiveFootballRow: View {
         let rows = football.liveRows(teams)
         Group {
             if !rows.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Live football").font(.ag(18, .bold)).padding(.horizontal)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(alignment: .top, spacing: 12) {
-                            ForEach(Array(rows.enumerated()), id: \.offset) { _, m in card(m.row, m.team) }
-                        }
-                        .padding(.horizontal)
-                    }
+                // the same heading, count and spacing as the other dashboard rows
+                Rail(title: "Live football", count: rows.count) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, m in card(m.row, m.team) }
                 }
             }
         }
