@@ -48,7 +48,7 @@ final class CastFinder: NSObject, VLCRendererDiscovererDelegate {
     private func elements(current: VLCRendererItem?, pick: @escaping (VLCRendererItem?) -> Void) -> [UIMenuElement] {
         var out: [UIMenuElement] = []
         let tvs = items.filter { r -> Bool in
-            let flags = r.flags.rawValue
+            let flags = Int(r.flags)   // VLCRendererPlay comes through as a plain number
             return flags & 2 != 0 || flags == 0   // plays video (VLCRendererPlaysVideo)
         }
         let sorted = tvs.sorted { a, b in a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending }
