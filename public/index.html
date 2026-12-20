@@ -37,6 +37,7 @@
     <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
     <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></symbol>
+    <symbol id="i-cast" viewBox="0 0 24 24"><path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><path d="M2 12a9 9 0 0 1 8 8M2 16a5 5 0 0 1 4 4"/><path d="M2 20h.01"/></symbol>
     <symbol id="i-screens" viewBox="0 0 24 24"><path d="M7 6V5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-1"/><rect x="2" y="9" width="14" height="9" rx="2"/><path d="M6 21.5h6M9 18v3.5"/></symbol>
     <symbol id="i-pip" viewBox="0 0 24 24"><path d="M21 9V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4"/><rect x="12" y="12" width="10" height="8" rx="1.5"/></symbol>
     <symbol id="i-full" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
@@ -286,6 +287,10 @@
     <video id="video" playsinline></video>
     <div id="overlay" class="overlay" hidden></div>
     <div id="osd" class="osd" hidden></div>
+    <div id="castCover" class="cast-cover" hidden>
+      <div><svg class="ic"><use href="#i-cast"/></svg><p id="castWhere"></p><strong id="castWhat"></strong>
+        <div class="cast-acts"><button class="btn small" id="castPick" hidden>Choose AirPlay device</button><button class="btn small ghost" id="castStop">Stop casting</button></div></div>
+    </div>
     <div id="tcBadge" class="tc-badge" hidden title="This stream is being converted with ffmpeg because the player can't decode it directly">Compatibility mode</div>
     <div class="p-top" id="pTop">
       <span id="pTitle" class="p-title"></span>
@@ -311,6 +316,7 @@
         <span id="pcBehind" class="pc-behind" hidden></span>
         <button id="pcLive" class="live-badge" title="Live" disabled><i></i><span>LIVE</span></button>
         <button class="p-btn pc-speed" id="pcSpeed" title="Playback speed" aria-label="Playback speed">1×</button>
+        <button class="p-btn" id="pCast" title="Cast to TV" aria-label="Cast to TV" hidden><svg class="ic"><use href="#i-cast"/></svg></button>
         <button class="p-btn" id="pMirror" title="Mirror picture" aria-label="Mirror picture"><svg class="ic"><use href="#i-screens"/></svg></button>
         <button class="p-btn" id="pMulti" title="Add to Multi view" aria-label="Add to Multi view"><svg class="ic"><use href="#i-multi"/></svg></button>
         <button class="p-btn" id="pPip" title="Picture in picture" aria-label="Picture in picture"><svg class="ic"><use href="#i-pip"/></svg></button>
@@ -465,6 +471,7 @@
 <script src="js/downloads.js"></script>
 <script src="js/subtitles.js"></script>
 <script src="js/audio.js"></script>
+<script src="js/cast.js"></script>
 <script src="js/streaminfo.js"></script>
 <script src="js/sync-config.js"></script>
 <script src="js/sync.js"></script>

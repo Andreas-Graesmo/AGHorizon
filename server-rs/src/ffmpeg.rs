@@ -19,7 +19,7 @@ use std::time::Duration;
 use tokio::io::AsyncReadExt;
 
 /// What ffmpeg reads: an address, or the file of a finished download
-enum Source {
+pub(crate) enum Source {
     Url(String),
     File(PathBuf),
 }
@@ -28,7 +28,7 @@ enum Source {
 /// compatibility mode) is read from its file. Through the server ffmpeg was refused (#78): in the desktop app /api/
 /// answers only requests with the page's key (Config::api_key), and ffmpeg has no cookie (on its command line the key
 /// would be there for every user on the computer to read).
-fn source(url: &url::Url, local: Option<&LocalFiles>) -> Source {
+pub(crate) fn source(url: &url::Url, local: Option<&LocalFiles>) -> Source {
     static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/local/([a-f0-9]{8,32})$").unwrap());
     let loopback = match url.host() {
         Some(url::Host::Ipv4(a)) => a.is_loopback(),
@@ -48,7 +48,7 @@ fn source(url: &url::Url, local: Option<&LocalFiles>) -> Source {
 
 /// ffmpegInput(): never let a playlist make ffmpeg read local files; reconnect; the player's user agent. A download's
 /// file: that file only.
-fn input(src: &Source, ua: Option<&str>, extra: &[String]) -> Vec<String> {
+pub(crate) fn input(src: &Source, ua: Option<&str>, extra: &[String]) -> Vec<String> {
     let url = match src {
         Source::Url(u) => u,
         Source::File(f) => {
@@ -86,7 +86,7 @@ fn is_hdr(report: &str) -> bool {
     V.find(report).map(|m| { let l = m.as_str().to_lowercase(); l.contains("smpte2084") || l.contains("arib-std-b67") }).unwrap_or(false)
 }
 
-fn command(bin: &str, args: &[String]) -> tokio::process::Command {
+pub(crate) fn command(bin: &str, args: &[String]) -> tokio::process::Command {
     let mut c = tokio::process::Command::new(bin);
     c.args(args).stdin(Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]

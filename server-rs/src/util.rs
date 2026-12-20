@@ -224,6 +224,9 @@ impl Query {
     pub fn get(&self, name: &str) -> Option<&str> {
         self.0.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
     }
+    pub fn from_pairs(pairs: &[(&str, &str)]) -> Self {
+        Query(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+    }
 }
 
 pub fn now_ms() -> f64 {

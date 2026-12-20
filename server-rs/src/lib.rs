@@ -4,6 +4,7 @@
 //! test/server/ checks its answers from the outside.
 
 mod canon_table;
+pub mod cast;
 pub mod downloads;
 pub mod epg;
 pub mod ffmpeg;
@@ -380,7 +381,7 @@ async fn route(cfg: Arc<Config>, req: Request<()>, body: &mut Option<Incoming>) 
         ("/api/tracks", &Method::GET) => Ok(stream::handle_tracks(&q)),
         ("/api/capabilities", &Method::GET) => Ok(send_json(
             200,
-            &json!({ "ffmpeg": ffmpeg(&cfg).await.is_some(), "opensubtitles": !cfg.opensubtitles_key.is_empty(), "tmdb": !cfg.tmdb_key.is_empty() }),
+            &json!({ "ffmpeg": ffmpeg(&cfg).await.is_some(), "cast": cfg.ui_kind == "desktop", "opensubtitles": !cfg.opensubtitles_key.is_empty(), "tmdb": !cfg.tmdb_key.is_empty() }),
         )),
         ("/api/ui", &Method::GET) => Ok(send_json(200, &ui_update::status())),
         ("/api/ui/check", &Method::POST) => async {
@@ -401,6 +402,19 @@ async fn route(cfg: Arc<Config>, req: Request<()>, body: &mut Option<Incoming>) 
         ("/api/keyframe", &Method::GET) => ffmpeg::keyframe(ffmpeg(&cfg).await, &q, cfg.local_files.as_ref()).await,
         ("/api/transcode", &Method::GET) => ffmpeg::transcode(ffmpeg(&cfg).await, &q, cfg.local_files.as_ref()).await,
         ("/api/shared", &Method::GET) => shared::handle_shared(&q).await,
+        // casting to a TV (cast.rs): the desktop app only
+        (p, _) if p.starts_with("/api/cast/") && cfg.ui_kind != "desktop" => Ok(send(404, "Not found", &[])),
+        ("/api/cast/devices", &Method::GET) => cast::handle_devices().await,
+        ("/api/cast/status", &Method::GET) => cast::handle_status().await,
+        ("/api/cast/start" | "/api/cast/lan" | "/api/cast/control", &Method::POST) => async {
+            let body = parse_json_body(&read_body(body.take().expect("the body, once"), 64 * 1024).await?)?;
+            match path.as_str() {
+                "/api/cast/start" => cast::handle_start(body, ffmpeg(&cfg).await, cfg.local_files.as_ref()).await,
+                "/api/cast/lan" => cast::handle_lan(body, ffmpeg(&cfg).await, cfg.local_files.as_ref()).await,
+                _ => cast::handle_control(body).await,
+            }
+        }
+        .await,
         (p, &Method::GET | &Method::HEAD) if p.starts_with("/api/remux/") => remux::logged(p, &q, range.as_deref(), method == Method::HEAD, &agent).await,
         ("/api/shared/stats", &Method::GET) => Ok(shared::handle_stats()),
         // in this order: a download's subtitles, a conversion's subtitles, then the download itself
