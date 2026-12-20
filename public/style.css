@@ -253,7 +253,8 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .chan-card .cc-live .bar { flex: 1; height: 3px; }
 .chan-card .cc-live .bar i { background: var(--red); }
 /* the dashboard's Live football: a card per match, with a button per channel showing it */
-.fb-mcard { flex: none; width: 280px; display: grid; gap: 5px; align-content: start; padding: 11px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); scroll-snap-align: start; }
+/* one column no wider than the card: without it the grid column grows to the longest channel name, and the chips and the progress bar run out of the card */
+.fb-mcard { flex: none; width: 280px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; align-content: start; padding: 11px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); scroll-snap-align: start; }
 .fb-mc-top { display: flex; align-items: center; gap: 8px; font-size: 11px; min-width: 0; }
 .fb-mc-top .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fb-mc-title { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
