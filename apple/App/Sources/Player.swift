@@ -213,11 +213,15 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
     private(set) var airplay: AVPlayer?
     let airplayLayer = AVPlayerLayer()
     private var airplayWatch: NSKeyValueObservation?
+    private var externalWatch: NSKeyValueObservation?
+    /// the phone's player went to the TV, and later came back from it (AirPlay turned off)
+    var onAirPlayExternal: ((Bool) -> Void)?
     /// the phone's player couldn't open the stream: VLC took over again, and AirPlay carries the sound only
     var onAirPlayFailed: (() -> Void)?
 
     init(surface: UIView) {
         _ = CleanAperture.install
+        VLCDialogs.shared.install()
         super.init()
         drawable.view = surface
         drawable.engine = self
@@ -344,7 +348,8 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         if !audio.isEmpty { media.addOption(":audio-language=\(audio)") }
         let subs = PlayerItem.languages(item.subLang)
         if !subs.isEmpty { media.addOption(":sub-language=\(subs)") }
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        // long-form video: AirPlay then takes the app for a video app, and an Apple TV picked gets the picture (#84)
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
         try? AVAudioSession.sharedInstance().setActive(true)
         live = item.live
         current = item
@@ -446,6 +451,13 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
             guard it.status == .failed else { return }
             DispatchQueue.main.async { self?.airPlayFailed() }
         }
+        externalWatch = a.observe(\.isExternalPlaybackActive, options: [.new]) { [weak self] p, _ in
+            let on = p.isExternalPlaybackActive
+            DispatchQueue.main.async {
+                self?.note(on ? "AirPlay: the picture is on the TV" : "AirPlay: the picture is back on the phone")
+                self?.onAirPlayExternal?(on)
+            }
+        }
         if at > 1 { a.seek(to: CMTime(seconds: at, preferredTimescale: 600)) }
         playing = true
         a.play()
@@ -466,6 +478,7 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         note("AirPlay: back to VLC")
         a.pause()
         airplayWatch = nil
+        externalWatch = nil
         airplayLayer.player = nil
         airplayLayer.removeFromSuperlayer()
         airplay = nil
@@ -601,6 +614,17 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         build()
         engine.onPip = { [weak self] available, active in self?.pipChanged(available: available, active: active) }
         engine.onState = { [weak self] in self?.refreshPlayIcon() }
+        VLCDialogs.shared.onMessage = { [weak self] text in
+            guard let self else { return }
+            self.engine.note(text)
+            if self.engine.renderer != nil, !text.hasSuffix(": yes") { self.castNoteText = text }
+        }
+        engine.onAirPlayExternal = { [weak self] on in
+            guard let self else { return }
+            // back on the phone while the sound still goes to AirPlay: AirPlay was turned off for the picture only
+            if !on, !Self.airplayRoute { self.routeChanged() }
+            self.showCastNote()
+        }
         engine.onAirPlayFailed = { [weak self] in
             self?.castNoteText = "This stream can't go to AirPlay with its picture: the sound plays there"
         }
@@ -880,6 +904,15 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         return v
     }
 
+    /// the Google Cast icon (Assets: cast), at a size, tinted as the other buttons
+    private func castIcon(_ size: CGFloat) {
+        guard let cast = UIImage(named: "cast") else { return }
+        let image = UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { _ in
+            cast.draw(in: CGRect(x: 0, y: 0, width: size, height: size))
+        }.withRenderingMode(.alwaysTemplate)
+        if castButton.configuration != nil { castButton.configuration?.image = image } else { castButton.setImage(image, for: .normal) }
+    }
+
     /// a button's symbol, at a size; a glass button keeps it in its configuration
     private func icon(_ b: UIButton, _ name: String, _ size: CGFloat) {
         let symbol = UIImage.SymbolConfiguration(pointSize: size, weight: .semibold)
@@ -926,7 +959,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         icon(subsButton, "captions.bubble", symbol)
         icon(soundButton, "waveform", symbol)
         icon(pipButton, "pip.enter", symbol)
-        icon(castButton, "tv.badge.wifi", symbol - 2)
+        castIcon(symbol + 2)
         icon(fullButton, full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", symbol - 2)
         refreshPlayIcon()
         NSLayoutConstraint.deactivate(sizeConstraints)
@@ -1067,7 +1100,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         slider.value = 0
         engine.load(item)
         castNoteText = nil
-        routeChanged()   // AirPlay on already: the new stream goes there too
+        routeChanged(nil)   // AirPlay on already: the new stream goes there too
         applyMode()
         UIApplication.shared.isIdleTimerDisabled = true
         showControls()
@@ -1174,16 +1207,30 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
 
     /// AirPlay picked in the system's menu (or turned off): a TV gets the phone's own player, which iOS sends there
     /// with the picture; VLC only sends the sound
-    @objc private func routeChanged() {
+    static var airplayRoute: Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+    }
+
+    @objc private func routeChanged(_ n: Notification? = nil) {
+        let reason = (n?.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init) ?? .unknown
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.stopping else { return }
-            let airplayOn = AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
-            if airplayOn, self.engine.airplay == nil, self.engine.renderer == nil, let url = self.item.airplay {
-                self.started = true
-                self.engine.startAirPlay(url)
-            } else if !airplayOn, self.engine.airplay != nil {
+            let airplayOn = Self.airplayRoute
+            if n != nil { self.engine.note("sound: \(airplayOn ? "to AirPlay" : "on the phone") (\(reason.rawValue))") }
+            if airplayOn, self.engine.airplay == nil, self.engine.renderer == nil {
+                if let url = self.item.airplay {
+                    self.started = true
+                    self.engine.startAirPlay(url)
+                } else {
+                    self.castNoteText = "Only the sound goes to AirPlay: the phone's own player can't open this kind of stream"
+                }
+            } else if !airplayOn, let a = self.engine.airplay, !a.isExternalPlaybackActive {
+                // AirPlay turned off. (Stopping VLC for the phone's player changes the route for a moment too: that
+                // is not it, as the phone's player is on the TV by then.)
                 self.started = false
                 self.engine.endAirPlay(resume: true)
+            } else if !airplayOn, self.engine.airplay == nil {
+                self.castNoteText = nil
             }
             self.showCastNote()
         }
