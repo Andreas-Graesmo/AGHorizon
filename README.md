@@ -11,6 +11,7 @@ An IPTV player for Windows, macOS, Linux, **Android TV**, **iPhone and iPad**, a
 - **Football** – your teams' matches from the TV guide and channel names, checked against the real fixtures (see below)
 - **Several playlists** – Xtream Codes (server + login, or a `get.php?…` link) and M3U / M3U8 by URL or file
 - **Multi view**, **Mirror picture** onto another monitor or TV, and a mini player that keeps playing while you browse
+- **Cast to a TV**: Chromecast and Google TV from the computer and the iPhone or iPad, AirPlay from the Mac and the iPhone or iPad
 - **Audio language and subtitles** with a preferred language, remembered for each series, movie or channel
 - **Compatibility mode** – HEVC video and DTS / AC-3 audio converted on the fly with ffmpeg
 - **Profiles** – everyone in the house with their own history, favorites and dashboard

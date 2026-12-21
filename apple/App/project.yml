@@ -43,6 +43,9 @@ targets:
         # sound keeps playing with the phone on silent, and in Picture in Picture
         UIBackgroundModes: [audio]
         UIApplicationSupportsIndirectInputEvents: true
+        # casting (#84): Chromecast and Google TV devices are found on the local network
+        NSLocalNetworkUsageDescription: AG Horizon looks for Chromecast and Google TV devices on your network, so you can watch on your TV.
+        NSBonjourServices: [_googlecast._tcp]
         # downloads show in the Files app
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

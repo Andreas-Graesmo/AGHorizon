@@ -643,6 +643,16 @@ html.has-mini .view:not(.ws):not(.mv), html.has-mini .grid-scroll, html.has-mini
 .tc-badge { position: absolute; bottom: 84px; right: 12px; z-index: 3; font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; padding: 3px 9px; border-radius: 99px; background: rgba(0, 0, 0, .6); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); pointer-events: none; opacity: 0; transition: opacity .15s; }
 .player.ctl-on .tc-badge, .player.paused .tc-badge { opacity: 1; }   /* shows and hides with the controls */
 .player.mini .tc-badge { display: none; }
+/* casting to a TV (cast.js): the picture is on the TV, the controls stay here */
+.cast-cover { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 22px; background: radial-gradient(circle at 50% 40%, #1b2030, #07080c); color: #fff; z-index: 2; }
+.cast-cover .ic { width: 44px; height: 44px; color: var(--accent); }
+.cast-cover p { margin: 10px 0 2px; color: #cfd3dc; font-size: 14px; }
+.cast-cover strong { display: block; font-size: 17px; }
+.cast-acts { display: flex; gap: 8px; justify-content: center; margin-top: 14px; }
+.player.mini .cast-cover { padding: 8px; }
+.player.mini .cast-cover .ic { width: 26px; height: 26px; }
+.player.mini .cast-acts, .player.mini .cast-cover strong { display: none; }
+#pCast.on { color: var(--accent); }
 
 /* ── settings ─────────────────────────────────────── */
 .set-card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 6px 20px; margin-bottom: 16px; }
