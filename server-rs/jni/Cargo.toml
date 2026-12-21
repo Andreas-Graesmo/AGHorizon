@@ -21,6 +21,6 @@ libc = "0.2"
 [profile.release]
 codegen-units = 1
 lto = true
-opt-level = "s"
+opt-level = 3   # speed: the guide, the TV stitching and the remuxing are heavy work
 strip = true
 panic = "unwind"   # a panic in one request stays in its task; never across the JNI boundary (caught below)

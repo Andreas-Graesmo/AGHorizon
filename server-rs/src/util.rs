@@ -149,12 +149,52 @@ pub async fn send_req(req: reqwest::RequestBuilder, limit: Duration) -> ApiResul
     }
 }
 
-/// Reads a whole body within a time limit .
+/// A build for the tests (AGH_TEST_HOOKS set when it was compiled, as the CI's test workflows do): only then do the
+/// environment variables that point the app at the tests' fakes count (another key for interface updates, other
+/// addresses for TMDB, TheSportsDB, OpenSubtitles and the releases). In the app people install they do nothing, so
+/// nobody who can set a variable for a user can make the app take pages signed by another key.
+pub const TEST_HOOKS: bool = option_env!("AGH_TEST_HOOKS").is_some();
+
+/// A test-only environment variable (see TEST_HOOKS): None in a release build, or when unset or empty.
+pub fn test_env(name: &str) -> Option<String> {
+    if TEST_HOOKS {
+        std::env::var(name).ok().filter(|s| !s.is_empty())
+    } else {
+        None
+    }
+}
+
+/// The most a provider's answer may be, as it arrives and once unpacked: far more than the largest playlist or guide,
+/// but a bounded amount (a huge answer or a gzip bomb would otherwise take all the memory, and on a TV the app).
+pub const BODY_LIMIT: usize = 512 * 1024 * 1024;
+
+fn too_large() -> ApiError {
+    ApiError::new(502, "The provider's answer is too large")
+}
+
+/// Reads a whole body within a time limit, at most BODY_LIMIT bytes.
 pub async fn read_all(r: reqwest::Response, deadline: tokio::time::Instant) -> ApiResult<Bytes> {
-    match tokio::time::timeout_at(deadline, r.bytes()).await {
-        Err(_) => Err(ApiError::new(504, "The provider took too long to respond")),
-        Ok(Err(e)) => Err(friendly(&e)),
-        Ok(Ok(b)) => Ok(b),
+    read_limited(r, deadline, BODY_LIMIT).await
+}
+
+/// Reads a whole body within a time limit, at most `limit` bytes (as unpacked by the client, if the server packed it).
+pub async fn read_limited(mut r: reqwest::Response, deadline: tokio::time::Instant, limit: usize) -> ApiResult<Bytes> {
+    if r.content_length().is_some_and(|n| n > limit as u64) {
+        return Err(too_large());
+    }
+    let mut out = bytes::BytesMut::new();
+    loop {
+        match tokio::time::timeout_at(deadline, r.chunk()).await {
+            Err(_) => return Err(ApiError::new(504, "The provider took too long to respond")),
+            Ok(Err(e)) => return Err(friendly(&e)),
+            Ok(Ok(None)) => return Ok(out.freeze()),
+            Ok(Ok(Some(c))) => {
+                if out.len() + c.len() > limit {
+                    return Err(too_large());
+                }
+                out.extend_from_slice(&c);
+            }
+        }
     }
 }
 
@@ -163,8 +203,12 @@ pub fn maybe_gunzip(buf: Bytes) -> ApiResult<Bytes> {
         use std::io::Read;
         let mut out = Vec::new();
         flate2::read::MultiGzDecoder::new(&buf[..])
+            .take(BODY_LIMIT as u64 + 1)
             .read_to_end(&mut out)
             .map_err(|_| ApiError::new(502, "incorrect header check"))?;
+        if out.len() > BODY_LIMIT {
+            return Err(too_large());
+        }
         return Ok(Bytes::from(out));
     }
     Ok(buf)
@@ -486,5 +530,32 @@ mod path_tests {
         assert_eq!(presolve("/"), "/");
         assert_eq!(iso_ms(0.0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso_ms(1794941007117.0), "2026-11-17T18:43:27.117Z");
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+    use std::io::Write;
+
+    fn gz(n: usize) -> Bytes {
+        let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        let zeros = vec![0u8; 1 << 20];
+        let mut left = n;
+        while left > 0 {
+            let k = left.min(zeros.len());
+            e.write_all(&zeros[..k]).unwrap();
+            left -= k;
+        }
+        Bytes::from(e.finish().unwrap())
+    }
+
+    #[test]
+    fn a_gzip_bomb_is_refused() {
+        assert_eq!(maybe_gunzip(gz(3)).unwrap().len(), 3);
+        // a few MB that unpack to more than the limit
+        let bomb = gz(BODY_LIMIT + 1);
+        assert!(bomb.len() < 8 * 1024 * 1024);
+        assert_eq!(maybe_gunzip(bomb).unwrap_err().status, 502);
     }
 }

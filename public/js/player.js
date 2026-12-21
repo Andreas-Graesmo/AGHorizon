@@ -16,6 +16,10 @@ let tcSeeking = false;
 let resumeAt = null;
 // A film playing repackaged (/api/remux): its id there and its text subtitle tracks, which subtitles.js reads from it.
 let remuxNow = null;
+// What the stream info panel (streaminfo.js) needs that only the player knows: how this stream plays (kind), the
+// codecs hls.js reported, what mpegts.js read from the stream (media), and what /api/remux read from the film (remux).
+// Emptied with each new stream.
+const pInfo = { kind: '', codecs: null, media: null, remux: null };
 const compatMode = () => LS.get('tuner.compat', 'auto'); // 'auto' | 'always' | 'off'
 // Each conversion also writes the stream's text subtitles (tcState.subs) under a new id, read by subtitles.js.
 function tcUrl(ch, p, start) {
@@ -63,8 +67,11 @@ async function tcFeed(v, ms, url, signal) {
     let type = /[?&]video=hevc\b/.test(url) ? 'video/mp4; codecs="hvc1.2.4.L153.B0, mp4a.40.2"' : 'video/mp4; codecs="avc1.640028, mp4a.40.2"';
     if (!MS.isTypeSupported(type)) type = 'video/mp4';
     const sb = ms.addSourceBuffer(type);
-    sb.mode = 'sequence';
+    // the stream's own times ('segments', the default): in 'sequence' mode WebKit misplaces H.264 with B-frames (the
+    // converted picture starts 0.4 s in and never shows a frame) and the player waited forever (#76). ffmpeg's output
+    // starts near 0 on its own. The playhead goes to the first frame once it is here, should that be later than 0.
     const done = () => new Promise((res) => sb.addEventListener('updateend', res, { once: true }));
+    let started = false;
     const reader = r.body.getReader();
     for (;;) {
       const { value, done: last } = await reader.read();
@@ -80,6 +87,10 @@ async function tcFeed(v, ms, url, signal) {
           const bb = sb.buffered;
           if (bb.length && v.currentTime - bb.start(0) > 5) { sb.remove(bb.start(0), v.currentTime - 2); await done(); } else await new Promise((res) => setTimeout(res, 500));
         }
+      }
+      if (!started && sb.buffered.length) {
+        started = true;
+        if (v.currentTime < sb.buffered.start(0)) v.currentTime = sb.buffered.start(0);
       }
     }
     end();
@@ -212,6 +223,7 @@ function teardown() {
   if (remuxNow) clearTimeout(remuxNow.ladder);
   remuxNow = null;
   remuxDiagStop();
+  Object.assign(pInfo, { kind: '', codecs: null, media: null, remux: null });
   liveClock.wall = 0;   // a new stream: live from its first picture (#18)
   $('#tcBadge').hidden = true;
   video.onerror = null;
@@ -272,6 +284,7 @@ async function startPlayback(ch, kinds, token, lastError) {
   };
   if (!kind) return fail(lastError || 'No playable format');
   teardown();
+  pInfo.kind = kind;
   showOverlay('loading', isVod(ch) ? 'Loading…' : 'Tuning in…');
 
   if (kind === 'hls') {
@@ -298,6 +311,8 @@ async function startPlayback(ch, kinds, token, lastError) {
       // hls.js leaves out sound it can't play (AC-3 / E-AC-3 in MPEG-TS) instead of reporting it: picture but no
       // sound, with no separate audio playlist, means it was dropped. (A truly silent channel just gets its sound converted.)
       const dropped = !!d.video && !d.audio && !h.audioTracks.length;
+      const both = d.audiovideo && d.audiovideo.codec ? String(d.audiovideo.codec).split(',') : [];
+      if (token === playToken) pInfo.codecs = { video: (d.video && d.video.codec) || both.find((x) => !/^mp4a|^ac-3|^ec-3/i.test(x)) || '', audio: (d.audio && d.audio.codec) || both.find((x) => /^mp4a|^ac-3|^ec-3/i.test(x)) || '' };
       earlyCodecCheck(ch, token, d.video && d.video.codec, d.audio && d.audio.codec, dropped);
     });
     h.on(Hls.Events.ERROR, (_e, d) => {
@@ -317,7 +332,7 @@ async function startPlayback(ch, kinds, token, lastError) {
       : mpegts.createPlayer({ type: 'mpegts', isLive: true, url: new URL(src, location.href).href }, { enableWorker: true, liveBufferLatencyChasing: true, lazyLoadMaxDuration: 60 });
     tsPlayer.attachMediaElement(video);
     tsPlayer.on(mpegts.Events.ERROR, (_t, detail) => fail(`Stream error: ${detail}`));
-    tsPlayer.on(mpegts.Events.MEDIA_INFO, (mi) => earlyCodecCheck(ch, token, mi.videoCodec, mi.audioCodec));
+    tsPlayer.on(mpegts.Events.MEDIA_INFO, (mi) => { if (token === playToken) pInfo.media = mi; earlyCodecCheck(ch, token, mi.videoCodec, mi.audioCodec); });
     tsPlayer.load();
     tsPlayer.play().catch(() => {});
   } else if (kind === 'remux') {
@@ -331,6 +346,7 @@ async function startPlayback(ch, kinds, token, lastError) {
     } catch { /* the server didn't answer */ }
     if (token !== playToken) return;
     if (!info) return fail(err);
+    pInfo.remux = info;
     const track = audFromRemux(ch, info);
     if (!info.audio.length && info.leftOut.length) {
       toast(`This video’s sound (${[...new Set(info.leftOut.map((t) => audCodecName(t.codec)))].join(', ')}) can’t be played on this device`, 'err');
@@ -637,7 +653,7 @@ playerEl.addEventListener('pointerdown', (e) => { tapCtlWasOn = e.pointerType ==
 playerEl.addEventListener('click', (e) => {
   const was = tapCtlWasOn;
   tapCtlWasOn = null;
-  if (was === null || e.target.closest('button, input, select, a, label, .menu, .p-mini')) return;
+  if (was === null || e.target.closest('button, input, select, a, label, .menu, .p-mini, .si-panel')) return;
   if (was) { clearTimeout(ctlTimer); playerEl.classList.remove('ctl-on'); } else showCtl();
 });
 video.addEventListener('click', () => {
@@ -782,6 +798,7 @@ function stopPlayback() {
   if (TV) tvStop();
   teardown();
   hideOverlay();
+  siHide();
   subOff();
   state.current = null;
   audReset(null);
@@ -975,7 +992,7 @@ function mirrorCtl() {
 ['play', 'pause', 'volumechange', 'loadedmetadata', 'durationchange', 'timeupdate', 'emptied'].forEach((ev) => video.addEventListener(ev, mirrorCtl));
 
 // The canvas picture: one canvas and one stream while the mirror is open, so a new channel or a seek needs nothing new.
-// Drawn on every animation frame (and, while this window is hidden, from a timer, which the system may slow down).
+// Drawn when the video has a new picture (and, while this window is hidden, from a timer, which the system may slow down).
 let mirrorCanvas = null;   // { stream, win, stop }
 function mirrorCanvasStream() {
   if (mirrorCanvas) return mirrorCanvas.stream;
@@ -992,13 +1009,15 @@ function mirrorCanvasStream() {
       try { g.drawImage(video, 0, 0, c.width, c.height); lastT = video.currentTime; } catch { /* no picture yet */ }
     }
   };
-  const frame = () => { draw(); raf = requestAnimationFrame(frame); };
-  raf = requestAnimationFrame(frame);
+  // when a new picture comes (requestVideoFrameCallback), not on every frame of the screen where it can
+  const byFrame = typeof video.requestVideoFrameCallback === 'function';
+  const frame = () => { draw(); if (on) raf = byFrame ? video.requestVideoFrameCallback(frame) : requestAnimationFrame(frame); };
+  raf = byFrame ? video.requestVideoFrameCallback(frame) : requestAnimationFrame(frame);
   const timer = setInterval(() => { if (document.hidden) draw(); }, 40);
   const stream = c.captureStream(30);
   mirrorCanvas = {
     stream, win: null,
-    stop() { on = false; cancelAnimationFrame(raf); clearInterval(timer); stream.getTracks().forEach((t) => t.stop()); },
+    stop() { on = false; if (byFrame) video.cancelVideoFrameCallback(raf); else cancelAnimationFrame(raf); clearInterval(timer); stream.getTracks().forEach((t) => t.stop()); },
   };
   return stream;
 }

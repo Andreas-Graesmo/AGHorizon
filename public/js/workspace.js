@@ -227,7 +227,7 @@ function liveBase(byName = true) {
   let list = ws.items;
   if (ws.cat === '*fav') list = list.filter((c) => state.favs.has(c.uid));
   else if (ws.cat !== '*') list = list.filter((c) => c.group === ws.cat);
-  if (q) list = list.filter((c) => c.name.toLowerCase().includes(q));
+  if (q) list = list.filter((c) => nameLc(c).includes(q));
   if (ws.az) list = [...list].sort((a, b) => collator.compare(a.name, b.name));
   return list;
 }
@@ -264,7 +264,7 @@ function renderLive() {
   renderLiveStatus();
   syncTopSearch();
   // the channel grid isn't drawn while the TV guide shows it is hidden (every way back to the channels draws it)
-  if (grid) { if (ws.lv === 'guide') { $('#liveGrid').innerHTML = ''; ws.liveShown = 0; } else renderLiveGrid(); } else { renderLiveList(true); renderLiveInfo(); if (TV) tvLiveCard(); }
+  if (grid) { if (ws.lv === 'guide') { $('#liveGrid').innerHTML = ''; liveWin.reset(); ws.liveShown = 0; } else renderLiveGrid(); } else { renderLiveList(true); renderLiveInfo(); if (TV) tvLiveCard(); }
   layoutPlayer();
 }
 
@@ -349,9 +349,88 @@ $('#wsLive').addEventListener('click', (e) => { if (e.target.closest('[data-act=
 $('#liveSort').addEventListener('click', () => { ws.az = !ws.az; LS.set('tuner.liveAz', ws.az); renderLive(); });
 $('#liveListColl').addEventListener('click', () => { ws.lists = false; renderLive(); });
 
+/* A grid that grows as you scroll (the movies and series, the channel tiles) keeps only the cards near the screen:
+   cards far above it are taken out, with a spacer of the same height in their place, and put back when you scroll up;
+   cards far below it are taken out too, and come back as you scroll down. Otherwise, after a long scroll through tens
+   of thousands of titles, every card and picture stayed in the page and made all of it slower, most of all on a TV. */
+const GRID_KEEP = 8;   // rows kept beyond the screen, each way
+function gridWindow(scroll, grid, list, getEnd, setEnd) {
+  const w = { start: 0, spacer: null, frame: 0 };
+  scroll.style.overflowAnchor = 'none';   // the spacer keeps the place: the browser's own anchoring would move it as well
+  const top = (el) => el.getBoundingClientRect().top;
+  const first = () => grid.children[w.spacer ? 1 : 0];
+  const busyNear = (from, to) => { const a = document.activeElement; if (!a || !grid.contains(a)) return false; const i = [...grid.children].indexOf(a.closest('.grid > *')); return i >= from && i < to; };
+  // keep `anchor` where it is on screen while the spacer changes
+  const hold = (anchor, before) => {
+    const d = before - top(anchor);
+    if (!d) return;
+    if (!w.spacer) { scroll.scrollTop -= d; return; }
+    const h = parseFloat(w.spacer.style.height) + d;
+    if (h > 0) w.spacer.style.height = h + 'px';
+    else { w.spacer.remove(); w.spacer = null; scroll.scrollTop -= top(anchor) - before; }
+  };
+  w.reset = () => { w.start = 0; w.spacer = null; };
+  w.update = () => {
+    const off = w.spacer ? 1 : 0, n = grid.children.length - off;
+    if (n < 2 || !scroll.clientHeight) return;
+    const c0 = grid.children[off], t0 = c0.offsetTop;
+    let cols = 1;
+    while (cols < n && grid.children[off + cols].offsetTop === t0) cols++;
+    if (cols >= n) return;
+    const rowH = grid.children[off + cols].offsetTop - t0;
+    if (rowH <= 0) return;
+    const sr = scroll.getBoundingClientRect();
+    // rows of the list, counted from the first card shown, that are on screen
+    const above = (sr.top - top(c0)) / rowH, below = (sr.bottom - top(c0)) / rowH;
+    const startRow = w.start / cols;
+    const want = Math.max(0, Math.floor(startRow + above) - GRID_KEEP);
+    if (w.start % cols === 0 && want > startRow + GRID_KEEP && !busyNear(off, off + (want - startRow) * cols)) {
+      // take out the rows far above, the spacer grows by what they took
+      const k = (want - startRow) * cols, anchor = grid.children[off + k], before = top(anchor);
+      const gap = rowH - c0.offsetHeight;
+      if (!w.spacer) { w.spacer = document.createElement('div'); w.spacer.className = 'grid-spacer'; w.spacer.style.cssText = `grid-column:1/-1;height:${Math.max(0, -gap)}px`; grid.prepend(w.spacer); }
+      // the spacer grows first: taking the cards out first would shorten the page, and the browser would pull the
+      // scroll position back with it
+      w.spacer.style.height = parseFloat(w.spacer.style.height) + (k / cols) * rowH + 'px';
+      for (let i = 0; i < k; i++) grid.children[1].remove();
+      w.start += k;
+      hold(anchor, before);
+    } else if (w.start > 0 && w.start % cols === 0 && w.spacer && want < startRow - 40) {
+      // a jump far up (Home, a scrollbar dragged): drawn anew where the screen is, the spacer sized by the rows above
+      const gap = rowH - c0.offsetHeight, rows = Math.ceil(below - above) + GRID_KEEP * 2;
+      for (let el = w.spacer.nextElementSibling; el; ) { const nx = el.nextElementSibling; el.remove(); el = nx; }
+      w.start = want * cols;
+      if (w.start) w.spacer.style.height = Math.max(0, want * rowH - gap) + 'px'; else { w.spacer.remove(); w.spacer = null; }
+      const to = Math.min(list().length, w.start + rows * cols);
+      grid.insertAdjacentHTML('beforeend', list().slice(w.start, to).map((it) => cardHtml(it)).join(''));
+      setEnd(to);
+      return;
+    } else if (w.start > 0 && (want < startRow || w.start % cols)) {
+      // put back the rows coming up (all of them after a change of width): the spacer shrinks by what they take
+      const from = w.start % cols ? 0 : Math.max(0, want * cols), anchor = first(), before = top(anchor);
+      const html = list().slice(from, w.start).map((it) => cardHtml(it)).join('');
+      if (w.spacer) w.spacer.insertAdjacentHTML('afterend', html); else grid.insertAdjacentHTML('afterbegin', html);
+      w.start = from;
+      if (!from && w.spacer) { w.spacer.remove(); w.spacer = null; }
+      hold(anchor, before);
+    }
+    // far below: taken out (the grid grows again as you scroll there)
+    const end = getEnd(), keepTo = w.start + Math.max(1, Math.ceil(below + GRID_KEEP)) * cols;
+    if (below > 0 && end - keepTo > GRID_KEEP * 2 * cols && !busyNear(off + keepTo - w.start, grid.children.length)) {
+      const keep = (w.spacer ? 1 : 0) + keepTo - w.start;
+      while (grid.children.length > keep) grid.lastElementChild.remove();
+      setEnd(keepTo);
+    }
+  };
+  scroll.addEventListener('scroll', () => { cancelAnimationFrame(w.frame); w.frame = requestAnimationFrame(w.update); }, { passive: true });
+  return w;
+}
+
 // channel tiles ("All channels")
+const liveWin = gridWindow($('#liveGridScroll'), $('#liveGrid'), () => ws.chans, () => ws.liveShown, (n) => { ws.liveShown = n; });
 function renderLiveGrid() {
   $('#liveGrid').innerHTML = '';
+  liveWin.reset();
   ws.liveShown = 0;
   $('#liveGridScroll').scrollTop = 0;
   appendLiveCards();
@@ -484,7 +563,7 @@ function guideChannels() {
   const only = $('#gOnlyEpg').checked;
   const q = guideQ(), now = Date.now();
   let base = liveBase(false);
-  if (q) base = base.filter((c) => c.name.toLowerCase().includes(q) || (programmesFor(c) || []).some((p) => p[1] > now && guideHit(p, q)));
+  if (q) base = base.filter((c) => nameLc(c).includes(q) || (programmesFor(c) || []).some((p) => p[1] > now && guideHit(p, q)));
   guideState.chans = only ? base.filter((c) => programmesFor(c)) : base;
   guideState.dirty = false;
   return guideState.chans;
@@ -723,7 +802,7 @@ function buildVodView() {
   if (ws.refine.fav) list = list.filter((c) => state.favs.has(c.uid));
   if (ws.refine.rating) list = list.filter((c) => (parseFloat(c.rating) || 0) >= ws.refine.rating);
   if (ws.refine.year) list = list.filter((c) => (Number(c.year) || 0) >= ws.refine.year);
-  if (q) list = list.filter((c) => c.name.toLowerCase().includes(q));
+  if (q) list = list.filter((c) => nameLc(c).includes(q));
   if (SORTS[ws.sort]) list = [...list].sort(SORTS[ws.sort]);
   ws.vodView = list;
   if (fav) return;
@@ -747,6 +826,7 @@ function renderVod() {
   buildVodView();
   const grid = $('#vodGrid');
   grid.innerHTML = '';
+  vodWin.reset();
   ws.shown = 0;
   $('#vodTitle').textContent = catLabel();
   $('#vodSortLabel').textContent = SORT_LABELS[ws.sort] || 'Newest';
@@ -764,6 +844,7 @@ function renderVod() {
   $('#vodScroll').scrollTop = 0;
 }
 
+const vodWin = gridWindow($('#vodScroll'), $('#vodGrid'), () => ws.vodView, () => ws.shown, (n) => { ws.shown = n; });
 function appendCards() {
   const next = ws.vodView.slice(ws.shown, ws.shown + PAGE);
   if (!next.length) return;
@@ -1052,6 +1133,7 @@ function epMenuItems(ep) {
       persistProgress(); renderDetail();
     },
   });
+  if (ep.url) items.push({ label: 'Copy stream link', run: () => copyLink(ep) });
   const d = dlOf(ep.uid);
   if (d) items.push({ heading: true, label: 'Download' }, ...dlMenuItems(d).filter((x) => x.label !== 'Play'));
   return items;

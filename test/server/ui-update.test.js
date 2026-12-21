@@ -15,9 +15,13 @@ const path = require('path');
 
 const root = path.join(__dirname, '..', '..');
 const RUST = path.join(root, 'server-rs', 'target', 'release', `aghorizon-server-rs${process.platform === 'win32' ? '.exe' : ''}`);
-if (!fs.existsSync(RUST)) {
-  if (process.env.AGH_SERVER_TESTS) throw new Error(`the server isn't built (${RUST})`);
-  test('interface updates', { skip: `the server isn't built (${RUST}: cd server-rs && cargo build --release)` }, () => {});
+// the tests' own release key and fake releases are used only by a build for the tests (server-rs/src/util.rs)
+const notBuilt = !fs.existsSync(RUST) ? `the server isn't built (${RUST}: cd server-rs && AGH_TEST_HOOKS=1 cargo build --release)`
+  : String(require('child_process').spawnSync(RUST, ['--test-hooks']).stdout).trim() !== 'true'
+    ? 'the server is not a build for the tests (cd server-rs && AGH_TEST_HOOKS=1 cargo build --release)' : '';
+if (notBuilt) {
+  if (process.env.AGH_SERVER_TESTS) throw new Error(notBuilt);
+  test('interface updates', { skip: notBuilt }, () => {});
   return;
 }
 

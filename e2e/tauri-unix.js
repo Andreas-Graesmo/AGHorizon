@@ -24,6 +24,8 @@ const REPORT_PORT = 47998, CLIP_PORT = 47997;
 const PAGE = `<!doctype html><meta charset="utf-8"><title>AG Horizon</title><video id="v" muted playsinline></video><script>
 const rep = (k, v) => fetch('http://127.0.0.1:${REPORT_PORT}/' + k + '?' + encodeURIComponent(JSON.stringify(v)), { mode: 'no-cors' });
 const CLIPS = 'http://127.0.0.1:${CLIP_PORT}/';
+// the server's API answers only the page the app opened (with this start's key, as a cookie)
+fetch('/api/capabilities').then((r) => r.json()).then((j) => rep('caps', j), (e) => rep('caps', { err: String(e) }));
 const MS = window.ManagedMediaSource || window.MediaSource;
 const CODECS = 'avc1.64001e,mp4a.40.2';
 rep('support', { mse: !!MS, managed: !!window.ManagedMediaSource, avc: !!MS && MS.isTypeSupported('video/mp4; codecs="' + CODECS + '"') });
@@ -54,7 +56,7 @@ setTimeout(() => rep('plain', { t: v.currentTime, w: v.videoWidth }), 6000);
 (async () => {
   const HEVC = 'video/mp4; codecs="hvc1.2.4.L153.B0, mp4a.40.2"';
   const supported = !!MS && MS.isTypeSupported(HEVC);
-  if (!supported) { rep('hevc', { supported }); return; }
+  if (!supported) { rep('hevc', { supported }); convertedViaMse(); return; }
   try {
     const r = await fetch('/api/transcode?url=' + encodeURIComponent(CLIPS + 'hevc-hdr.ts') + '&video=hevc&fmt=mp4');
     const type = r.headers.get('content-type');
@@ -69,6 +71,44 @@ setTimeout(() => rep('plain', { t: v.currentTime, w: v.videoWidth }), 6000);
     setTimeout(() => rep('hevc', { supported, type, bytes: buf.byteLength, t: v3.currentTime, w: v3.videoWidth }), 3500);
   } catch (e) { rep('hevc', { supported, exc: String(e) }); }
 })();
+// A Mac that can't decode HEVC (most Intel Macs, GitHub's Intel runners): the player converts it to H.264, streamed
+// into MSE as it arrives (player.js tcFeed), HDR as SDR. In 'sequence' mode WebKit never showed a frame (#76). (A second
+// test player on the same page lost its MediaSource on the runner, so one clip only.)
+async function convertedViaMse() {
+  const one = async (name, q) => {
+    const m = new MS(); const v = document.createElement('video'); v.muted = true; document.body.append(v);
+    if (window.ManagedMediaSource && MS === window.ManagedMediaSource) v.disableRemotePlayback = true;
+    v.src = URL.createObjectURL(m);
+    const ac = new AbortController();
+    let bytes = 0, err = null, started = false;
+    v.onerror = () => { err = v.error && (v.error.code + ' ' + v.error.message); };
+    try {
+      await new Promise((res) => m.addEventListener('sourceopen', res, { once: true }));
+      const r = await fetch('/api/transcode?' + q, { signal: ac.signal });
+      const sb = m.addSourceBuffer('video/mp4; codecs="avc1.640028, mp4a.40.2"');
+      const reader = r.body.getReader();
+      v.play().catch((e) => { err = err || String(e); });
+      const t0 = Date.now();
+      while (Date.now() - t0 < 12000) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        sb.appendBuffer(value); await new Promise((res) => sb.addEventListener('updateend', res, { once: true }));
+        // as tcFeed: the stream's own times (not 'sequence'), and the playhead on the first frame if that is later than 0
+        if (!started && sb.buffered.length) { started = true; if (v.currentTime < sb.buffered.start(0)) v.currentTime = sb.buffered.start(0); }
+      }
+      if (m.readyState === 'open' && !sb.updating) { try { m.endOfStream(); } catch {} }
+      await new Promise((res) => setTimeout(res, 3500));   // the HDR clip is 5 s and arrives at once: time to play past 2 s
+      const b = sb.buffered;
+      rep(name, { status: r.status, bytes, t: v.currentTime, w: v.videoWidth, ready: v.readyState, buffered: b.length ? [b.start(0), b.end(b.length - 1)] : [], err });
+    } catch (e) {
+      await new Promise((res) => setTimeout(res, 300));   // the element's error event comes after the exception
+      rep(name, { exc: String(e), bytes, err: err || (v.error && v.error.code + ' ' + v.error.message), ms: m.readyState, t: v.currentTime, ready: v.readyState, buffered: v.buffered.length ? [v.buffered.start(0), v.buffered.end(v.buffered.length - 1)] : [] });
+    }
+    ac.abort();
+  };
+  await one('tcHdr', 'url=' + encodeURIComponent(CLIPS + 'hevc-hdr.ts') + '&video=h264&hdr=1');
+}
 </script>
 <script src="js/tauri-shell.js"></script>
 <script>
@@ -213,7 +253,7 @@ setTimeout(() => { console.error('timed out after 10 minutes'); process.exit(1);
   fs.mkdirSync(dataDir, { recursive: true });
   fs.writeFileSync(path.join(dataDir, 'downloads.json'), JSON.stringify({ folder: dlDir, pauseWhileWatching: false, items: [] }));
   fs.writeFileSync(path.join(dataDir, 'sync.json'), JSON.stringify({ folder: cloudDir }));
-  const env = { ...process.env, HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share'), AGH_NO_DIALOG: '1' };
+  const env = { ...process.env, HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share'), AGH_NO_DIALOG: '1', AGH_NO_UPDATES: '1' };
   const keychainFile = mac ? scratchKeychain(env, home) : '';
   // the sync code in the macOS Keychain, as the app put it there (keyring: service "AG Horizon", account "sync-code")
   const inKeychain = () => spawnSync('security', ['find-generic-password', '-s', 'AG Horizon', '-a', 'sync-code', keychainFile], { env, timeout: 15000 }).status === 0;   // whether it's there: no dialog
@@ -243,14 +283,15 @@ setTimeout(() => { console.error('timed out after 10 minutes'); process.exit(1);
   const fail = [];
   const ok = [];
   try {
-    let caps = null;
-    for (let i = 0; i < 90 && !caps; i++) {
-      await sleep(500);
-      caps = await fetch('http://127.0.0.1:47831/api/capabilities').then((r) => r.json()).catch(() => null);
-    }
+    // the server's API answers the app's own page only: the page asks it, and says
+    for (let i = 0; i < 90 && !reports.caps; i++) await sleep(500);
+    const caps = reports.caps || null;
     console.log('capabilities', JSON.stringify(caps));
-    if (!caps) fail.push('the server never answered on 127.0.0.1:47831');
-    else if (caps.ffmpeg !== true) fail.push('the server has no ffmpeg');
+    if (!caps) fail.push('the page never heard from the server on 127.0.0.1:47831');
+    else if (caps.ffmpeg !== true) fail.push(`the server has no ffmpeg: ${JSON.stringify(caps)}`);
+    // and another program on the computer gets nowhere
+    const outside = await fetch('http://127.0.0.1:47831/api/capabilities').then((r) => r.status).catch((e) => String(e));
+    if (outside !== 403) fail.push(`another program reached the server's API: ${outside}`);
 
     for (let i = 0; i < 60 && !(reports.plain && reports.mse && reports.keepawake && (!mac || reports.hevc)); i++) await sleep(500);
     if (!reports.support || !reports.support.mse || !reports.support.avc) fail.push(`no MSE or no H.264 in MSE: ${JSON.stringify(reports.support)}`);
@@ -262,6 +303,12 @@ setTimeout(() => { console.error('timed out after 10 minutes'); process.exit(1);
     // a Mac that can decode HEVC plays the kept picture; one that can't converts it instead (not this check)
     const hv = reports.hevc;
     if (mac && (!hv || (hv.supported && !(hv.t > 2 && hv.w === 640 && hv.type === 'video/mp4')))) fail.push(`kept HEVC through MSE: ${JSON.stringify(hv)}`);
+    // where it can't, the converted H.264 plays through MSE instead
+    if (mac && hv && !hv.supported) {
+      for (let i = 0; i < 120 && !reports.tcHdr; i++) await sleep(500);
+      const r = reports.tcHdr;
+      if (!r || !(r.t > 2) || !(r.w > 0)) fail.push(`converted H.264 through MSE: ${JSON.stringify(r)}`);
+    }
     for (const k of ['plain', 'mse']) {
       const r = reports[k];
       if (!r || !(r.t > 2) || !(r.w > 0)) fail.push(`${k} playback: ${JSON.stringify(r)}`);

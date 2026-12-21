@@ -50,6 +50,11 @@ async fn op(cmd: &str, a: &[Value]) -> Result<Value, String> {
 
 #[tokio::main]
 async fn main() {
+    // whether this is a build for the tests (util::TEST_HOOKS): the test suite asks before it uses one
+    if std::env::args().nth(1).as_deref() == Some("--test-hooks") {
+        println!("{}", aghorizon_server::util::TEST_HOOKS);
+        return;
+    }
     let port: u16 = std::env::args().nth(1).and_then(|p| p.parse().ok()).unwrap_or(47831);
     let cfg = aghorizon_server::Config::from_env();
     let data_dir = std::env::var("AGH_DATA_DIR").ok().filter(|s| !s.is_empty());

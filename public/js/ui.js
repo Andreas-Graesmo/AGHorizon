@@ -1319,7 +1319,7 @@ function runSearch() {
   const all = allCachedItems();
   // a row per kind, "Show all" opens it into a grid (up to 48)
   const sec = (key, title, list) => {
-    const hits = list.filter((i) => i.name.toLowerCase().includes(q));
+    const hits = list.filter((i) => nameLc(i).includes(q));
     if (!hits.length) return '';
     const open = searchState.open.has(key);
     const head = `<div class="rail-head"><h3>${title} <span class="muted">${hits.length.toLocaleString()}</span></h3>${hits.length > 12 ? `<button class="link" data-gs-more="${key}">${open ? 'Fewer' : 'Show all'}</button>` : ''}</div>`;
@@ -1659,8 +1659,10 @@ function initUpdates() {
     if (updChannel() !== info.channel) d.updater.setChannel(updChannel()).catch(() => {});
     renderUpdBanner();
     if (ui.route === 'settings') renderSettings();
+    // the start right after a full update installed itself (updater.rs, MARK): it is the newest, nothing to look for
+    const justUpdated = appFirstLoad && !!info.justUpdated;
     if (LS.get('tuner.autoUpdate', true)) {
-      if (appFirstLoad) updStartup(info); else splashHide();   // another profile: the app checked when it started
+      if (appFirstLoad && !justUpdated) updStartup(info); else splashHide();   // another profile: the app checked when it started
       setInterval(() => { if (LS.get('tuner.autoUpdate', true)) updCheckAll(); }, 6 * 3600e3);   // an app left running (a TV) checks again
     } else splashHide();
   }).catch(() => splashHide());
@@ -1683,7 +1685,7 @@ function splashShow() {
     bootSplash.native = nat;
     bootSplash.el = { native: true };
     nat.onLater(() => { if (bootSplash.el) { bootSplash.el = null; } });   // the app is shown; the update goes on in the background
-    splashSay('Checking for updates…');
+    splashSay('Starting…');   // "Checking for updates…" once it does (updStartup): not on the start after an update
     return;
   }
   const el = document.createElement('div');
@@ -1728,6 +1730,7 @@ const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r
 async function updStartup(info) {
   const d = window.tunerDesktop;
   let checkedFull = false;
+  splashSay('Checking for updates…');
   try {
     // the pages: when a newer version's are ready, use them now
     const r = await within(uiUpdCheck(), 5000);
@@ -1969,7 +1972,7 @@ function buildPalette() {
   const toks = q.split(/\s+/).filter(Boolean);
   let items = paletteCommands().filter(([l]) => toks.every((t) => l.toLowerCase().includes(t))).map(([label, icon, run]) => ({ label, icon, run }));
   if (q.length >= 2 && ws.pid && ws.items.length) {
-    const hits = ws.items.filter((i) => toks.every((t) => i.name.toLowerCase().includes(t))).slice(0, 8);
+    const hits = ws.items.filter((i) => toks.every((t) => nameLc(i).includes(t))).slice(0, 8);
     items = items.concat(hits.map((i) => ({ label: i.name, sub: `${KIND_LABEL[kindOf(i)]} · ${i.group}`, icon: i.kind === 'movie' ? 'i-nav-movie' : i.kind === 'series' ? 'i-nav-series' : 'i-nav-live', run: () => openItem(i) })));
   }
   pal.items = items.slice(0, 40);
@@ -1994,7 +1997,7 @@ $('#paletteDlg').addEventListener('mousedown', (e) => { if (e.target === $('#pal
 
 const SHORTCUTS = [
   ['Everywhere', [['Ctrl K', 'Command palette'], ['Ctrl F', 'Search all playlists'], ['Ctrl R', 'Recently viewed'], ['Ctrl B', 'Show / hide the side list (or menu)'], ['Alt ←', 'Back'], ['/', 'Focus the search box'], ['?', 'This list']]],
-  ['Player', [['Space / K', 'Play / pause'], ['F', 'Full screen'], ['M', 'Mute'], ['D', 'Add / remove favorite'], ['← →', 'Seek 5 seconds (movies, episodes)'], ['↑ ↓', 'Volume'], ['Esc', 'Leave full screen / close details']]],
+  ['Player', [['Space / K', 'Play / pause'], ['F', 'Full screen'], ['M', 'Mute'], ['D', 'Add / remove favorite'], ['I', 'Stream info'], ['← →', 'Seek 5 seconds (movies, episodes)'], ['↑ ↓', 'Volume'], ['Esc', 'Leave full screen / close details']]],
   ['Multi view', [['1 – 4', 'Choose which picture has sound'], ['F', 'Full screen the picture with sound'], ['M', 'Mute all'], ['Double-click', 'Full screen one picture']]],
   ['Live TV', [['0 – 9', 'Type a channel number'], ['Page ↑ / ↓', 'Previous / next channel'], ['[ / ]', 'Previous / next channel']]],
 ];
@@ -2032,6 +2035,7 @@ function onAppKeydown(e) {
   if (typing) { if (key === 'Escape') e.target.blur(); return; }
   if (mod || e.altKey) return;
   if (!$('#menu').hidden && key === 'Escape') { $('#menu').hidden = true; return; }
+  if (key === 'Escape' && siOpen()) { siHide(); return; }
 
   const onButton = tag === 'BUTTON' || tag === 'A';
   const onVideo = tag === 'VIDEO';
@@ -2056,6 +2060,7 @@ function onAppKeydown(e) {
   else if (k === 'f') { e.preventDefault(); toggleFullscreen(); }
   else if (k === 'm') toggleMute();
   else if (k === 'd') toggleFavItem(playerFavItem(state.current));
+  else if (k === 'i') siToggle();
   else if (!onVideo && key === 'ArrowLeft') { e.preventDefault(); seekBy(-5); }
   else if (!onVideo && key === 'ArrowRight') { e.preventDefault(); seekBy(5); }
   else if (!onVideo && key === 'ArrowUp') { e.preventDefault(); changeVolume(0.05); }

@@ -8,4 +8,6 @@ fn main() {
     // Without this a build after only a version change kept the old one, and the "new" version offered itself the
     // same update over and over (found by e2e/tauri-update-unix.js).
     println!("cargo:rerun-if-changed=../package.json");
+    // a build for the tests (TEST_HOOKS in src/main.rs): built again when that changes
+    println!("cargo:rerun-if-env-changed=AGH_TEST_HOOKS");
 }

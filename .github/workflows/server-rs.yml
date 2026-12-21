@@ -15,6 +15,11 @@ concurrency:
   group: server-rs-${{ github.ref }}
   cancel-in-progress: true
 
+# a build for the tests: the server and the app take the tests' fakes, key and DevTools port from the environment
+# (server-rs/src/util.rs, src-tauri/src/main.rs). The release build (release.yml) doesn't set it.
+env:
+  AGH_TEST_HOOKS: '1'
+
 jobs:
   parity:
     strategy:
@@ -26,11 +31,11 @@ jobs:
     defaults:
       run: { shell: bash }
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22 }
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: { workspaces: 'server-rs -> target' }
       - name: Unit tests
         working-directory: server-rs
@@ -39,7 +44,7 @@ jobs:
         working-directory: server-rs
         run: cargo build --release
       # the packages' downloads, kept between runs (scripts/ci-apt.sh): Ubuntu's mirror is slow from GitHub's runners
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: runner.os == 'Linux'
         with:
           path: ~/apt-debs

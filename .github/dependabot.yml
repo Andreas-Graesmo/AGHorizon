@@ -1,0 +1,12 @@
+# The workflows' actions are pinned to a commit (a tag can be moved by whoever owns the action). Dependabot proposes
+# new versions, with the new commit, as pull requests to test.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: test
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

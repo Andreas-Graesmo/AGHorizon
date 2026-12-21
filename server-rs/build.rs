@@ -11,4 +11,6 @@ fn main() {
         .unwrap_or("0.0.0")
         .to_string();
     println!("cargo:rustc-env=AGH_APP_VERSION={version}");
+    // a build for the tests (util::TEST_HOOKS): built again when that changes
+    println!("cargo:rerun-if-env-changed=AGH_TEST_HOOKS");
 }

@@ -13,17 +13,58 @@ use std::collections::BTreeMap;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::LazyLock;
+use std::path::PathBuf;
+use crate::local::LocalFiles;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
 
-/// ffmpegInput(): never let a playlist make ffmpeg read local files; reconnect; the player's user agent
-fn input(url: &str, ua: Option<&str>, extra: &[String]) -> Vec<String> {
+/// What ffmpeg reads: an address, or the file of a finished download
+enum Source {
+    Url(String),
+    File(PathBuf),
+}
+
+/// A finished download played from this server (http://127.0.0.1:<port>/api/local/<id>, as the player hands it to
+/// compatibility mode) is read from its file. Through the server ffmpeg was refused (#78): in the desktop app /api/
+/// answers only requests with the page's key (Config::api_key), and ffmpeg has no cookie (on its command line the key
+/// would be there for every user on the computer to read).
+fn source(url: &url::Url, local: Option<&LocalFiles>) -> Source {
+    static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/api/local/([a-f0-9]{8,32})$").unwrap());
+    let loopback = match url.host() {
+        Some(url::Host::Ipv4(a)) => a.is_loopback(),
+        Some(url::Host::Ipv6(a)) => a.is_loopback(),
+        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+        None => false,
+    };
+    if url.scheme() == "http" && loopback && url.query().is_none() {
+        if let (Some(m), Some(files)) = (ID.captures(url.path()), local) {
+            if let Some(file) = files(&m[1], "video") {
+                return Source::File(file);
+            }
+        }
+    }
+    Source::Url(url.as_str().to_string())
+}
+
+/// ffmpegInput(): never let a playlist make ffmpeg read local files; reconnect; the player's user agent. A download's
+/// file: that file only.
+fn input(src: &Source, ua: Option<&str>, extra: &[String]) -> Vec<String> {
+    let url = match src {
+        Source::Url(u) => u,
+        Source::File(f) => {
+            let mut a: Vec<String> = ["-hide_banner", "-nostdin", "-protocol_whitelist", "file", "-fflags", "+genpts"].iter().map(|s| s.to_string()).collect();
+            a.extend(extra.iter().cloned());
+            a.push("-i".into());
+            a.push(format!("file:{}", f.display()));
+            return a;
+        }
+    };
     let mut a: Vec<String> = ["-hide_banner", "-nostdin", "-protocol_whitelist", "http,https,tcp,tls,crypto", "-user_agent"].iter().map(|s| s.to_string()).collect();
     a.push(ua.filter(|s| !s.is_empty()).unwrap_or(DEFAULT_UA).to_string());
     a.extend(["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-fflags", "+genpts"].iter().map(|s| s.to_string()));
     a.extend(extra.iter().cloned());
     a.push("-i".into());
-    a.push(url.into());
+    a.push(url.clone());
     a
 }
 
@@ -164,11 +205,11 @@ async fn run_capture(bin: &str, args: &[String], stderr: bool, keep: usize) -> s
 }
 
 /// GET /api/probe?url=…[&ua=…][&quick=1]: duration, codecs, sound and text subtitle tracks
-pub async fn probe(bin: Option<String>, q: &Query) -> ApiResult<Resp> {
+pub async fn probe(bin: Option<String>, q: &Query, local: Option<&LocalFiles>) -> ApiResult<Resp> {
     let bin = bin.ok_or_else(|| ApiError::new(501, "ffmpeg is not installed"))?;
     let url = check_url(q.get("url"))?;
     let size = if q.get("quick").map(|s| !s.is_empty()).unwrap_or(false) { "1500000" } else { "4000000" };
-    let args = input(url.as_str(), q.get("ua"), &["-analyzeduration".into(), size.into(), "-probesize".into(), size.into()]);
+    let args = input(&source(&url, local), q.get("ua"), &["-analyzeduration".into(), size.into(), "-probesize".into(), size.into()]);
     let err = match run_capture(&bin, &args, true, 60000).await {
         Ok(e) => e,
         Err(e) => return Ok(send_json(502, &json!({ "error": format!("Could not run ffmpeg: {e}") }))),
@@ -196,11 +237,11 @@ pub async fn probe(bin: Option<String>, q: &Query) -> ApiResult<Resp> {
 }
 
 /// GET /api/keyframe?url=…&t=…: the time of the keyframe at or before t (copied video can only start on one)
-pub async fn keyframe(bin: Option<String>, q: &Query) -> ApiResult<Resp> {
+pub async fn keyframe(bin: Option<String>, q: &Query, local: Option<&LocalFiles>) -> ApiResult<Resp> {
     let bin = bin.ok_or_else(|| ApiError::new(501, "ffmpeg is not installed"))?;
     let url = check_url(q.get("url"))?;
     let t = { let x = js_number(q.get("t")); if x.is_nan() { 0.0 } else { x.max(0.0) } };
-    let mut args = input(url.as_str(), q.get("ua"), &["-noaccurate_seek".into(), "-ss".into(), js_num_str(t)]);
+    let mut args = input(&source(&url, local), q.get("ua"), &["-noaccurate_seek".into(), "-ss".into(), js_num_str(t)]);
     args.extend(["-copyts", "-start_at_zero", "-map", "0:v:0", "-c", "copy", "-frames:v", "1", "-f", "framecrc", "pipe:1"].iter().map(|s| s.to_string()));
     let Ok(out) = run_capture(&bin, &args, false, usize::MAX / 8).await else { return Ok(send_json(200, &json!({ "t": js_num(t) }))) };
     // framecrc: "#tb 0: 1/1000" then "0, dts, pts, duration, size, crc"
@@ -212,6 +253,51 @@ pub async fn keyframe(bin: Option<String>, q: &Query) -> ApiResult<Resp> {
     };
     let answer = if kf.is_finite() && kf >= 0.0 && kf <= t + 0.5 { kf } else { t };
     Ok(send_json(200, &json!({ "t": js_num(answer) })))
+}
+
+/// A hardware H.264 encoder this machine has, found once by a tiny test encode: (name, its options, the pixel
+/// format it takes). None: libx264. AGH_NO_HWENC turns it off (and a conversion where it failed, for the rest of the run).
+struct HwEnc {
+    name: &'static str,
+    opts: &'static [&'static str],
+    pix: &'static str,
+}
+const HW_ENCODERS: &[HwEnc] = &[
+    #[cfg(target_os = "macos")]
+    HwEnc { name: "h264_videotoolbox", opts: &["-b:v", "8M", "-maxrate", "12M", "-bufsize", "16M", "-realtime", "1"], pix: "yuv420p" },
+    #[cfg(not(target_os = "macos"))]
+    HwEnc { name: "h264_nvenc", opts: &["-preset", "p4", "-rc", "vbr", "-cq", "23", "-b:v", "0"], pix: "yuv420p" },
+    #[cfg(not(target_os = "macos"))]
+    HwEnc { name: "h264_qsv", opts: &["-preset", "veryfast", "-global_quality", "23"], pix: "nv12" },
+    #[cfg(windows)]
+    HwEnc { name: "h264_amf", opts: &["-quality", "speed", "-rc", "cqp", "-qp_i", "23", "-qp_p", "23"], pix: "yuv420p" },
+];
+static HW_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+async fn hw_encoder(bin: &str) -> Option<&'static HwEnc> {
+    static FOUND: tokio::sync::OnceCell<Option<usize>> = tokio::sync::OnceCell::const_new();
+    if HW_FAILED.load(Ordering::SeqCst) || std::env::var_os("AGH_NO_HWENC").is_some() {
+        return None;
+    }
+    let i = *FOUND
+        .get_or_init(|| async {
+            for (i, e) in HW_ENCODERS.iter().enumerate() {
+                let mut args: Vec<String> = ["-hide_banner", "-f", "lavfi", "-i", "color=c=black:s=320x240:d=0.4", "-vf"].iter().map(|s| s.to_string()).collect();
+                args.push(format!("format={}", e.pix));
+                args.extend(["-c:v", e.name].iter().map(|s| s.to_string()));
+                args.extend(e.opts.iter().map(|s| s.to_string()));
+                args.extend(["-f", "null", "-"].iter().map(|s| s.to_string()));
+                let run = command(bin, &args).stdout(Stdio::null()).stderr(Stdio::null()).status();
+                if let Ok(Ok(st)) = tokio::time::timeout(Duration::from_secs(10), run).await {
+                    if st.success() {
+                        return Some(i);
+                    }
+                }
+            }
+            None
+        })
+        .await;
+    i.map(|i| &HW_ENCODERS[i])
 }
 
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
@@ -229,7 +315,11 @@ impl Drop for Slot {
 /// GET /api/transcode?url=…[&ua][&start][&video=copy|hevc][&fmt=mp4][&hdr=1][&maxh][&apid|&audio][&subs=0,3&sid=…]
 /// fmt=mp4: kept HEVC as fragmented MP4 (hvc1), which WebKit's MSE takes, instead of Matroska. hdr=1: the source is
 /// HDR; converted to 8-bit H.264 it is tone mapped (when this ffmpeg can), else its colours come out pale.
-pub async fn transcode(bin: Option<String>, q: &Query) -> ApiResult<Resp> {
+pub async fn transcode(bin: Option<String>, q: &Query, local: Option<&LocalFiles>) -> ApiResult<Resp> {
+    transcode_with(bin, q, local, true).await
+}
+
+async fn transcode_with(bin: Option<String>, q: &Query, local: Option<&LocalFiles>, allow_hw: bool) -> ApiResult<Resp> {
     let bin = bin.ok_or_else(|| ApiError::new(501, "ffmpeg is not installed"))?;
     if ACTIVE.load(Ordering::SeqCst) >= MAX_CONVERSIONS {
         return Err(ApiError::new(429, "Too many conversions are running – wait a moment and try again"));
@@ -254,12 +344,26 @@ pub async fn transcode(bin: Option<String>, q: &Query) -> ApiResult<Resp> {
         }
         extra.extend(["-ss".into(), js_to_fixed(start, 3)]);
     }
-    let mut args = input(url.as_str(), q.get("ua"), &extra);
+    // the machine's video encoder when it has one (far less CPU than libx264, which a 4K HDR film can be too much for),
+    // with the decoding on the graphics chip too; libx264 when it fails
+    let hw = if copy_video || !allow_hw { None } else { hw_encoder(&bin).await };
+    let mut extra_in = extra.clone();
+    if hw.is_some() {
+        extra_in.splice(0..0, ["-hwaccel".to_string(), "auto".to_string()]);
+    }
+    let mut args = input(&source(&url, local), q.get("ua"), if hw.is_some() { &extra_in } else { &extra });
     args.extend(["-map".into(), "0:v:0".into(), "-map".into(), match apid { Some(p) => format!("0:i:{}", js_num_str(p)), None => format!("0:a:{}?", js_num_str(audio)) }, "-sn".into(), "-dn".into()]);
     if copy_video {
         args.extend(["-c:v".into(), "copy".into()]);
     } else {
-        args.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"].iter().map(|s| s.to_string()));
+        match hw {
+            Some(e) => {
+                args.extend(["-c:v".to_string(), e.name.to_string()]);
+                args.extend(e.opts.iter().map(|s| s.to_string()));
+                args.extend(["-pix_fmt".to_string(), e.pix.to_string()]);
+            }
+            None => args.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"].iter().map(|s| s.to_string())),
+        }
         let scale = format!("scale=-2:'min({},ih)'", js_num_str(maxh));
         if tonemap {
             // smaller first (cheaper), then PQ / HLG to linear light, tone mapped to SDR, back to BT.709
@@ -324,6 +428,15 @@ pub async fn transcode(bin: Option<String>, q: &Query) -> ApiResult<Resp> {
         drop(slot);
         let t = err_tail.lock().unwrap().clone();
         let last = t.trim().split('\n').filter(|l| !l.is_empty()).last().unwrap_or("unknown error").to_string();
+        if hw.is_some() {
+            // again with libx264: if that works, the graphics chip was the trouble (a driver, a format it doesn't
+            // take), and libx264 it is from now on; if not, the source was
+            let again = Box::pin(transcode_with(Some(bin), q, local, false)).await;
+            if again.as_ref().is_ok_and(|r| r.status() == 200) {
+                HW_FAILED.store(true, Ordering::SeqCst);
+            }
+            return again;
+        }
         return Ok(send_json(502, &json!({ "error": format!("Conversion failed: {last}") })));
     }
     first.truncate(n);

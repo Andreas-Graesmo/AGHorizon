@@ -79,6 +79,8 @@ class PlayerController(
     private val clock: TextView = layer.findViewById(R.id.clock)
     private val message: TextView = layer.findViewById(R.id.playerMessage)
     private val controls = PlayerControls(layer) { onControls(it) }
+    private val controlsPanel: View = layer.findViewById(R.id.controls)
+    private var subRaise = SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION   // the subtitles' height above the bottom (subLook)
     private val handler = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
     private var req: Request? = null
@@ -117,7 +119,30 @@ class PlayerController(
             playerView.requestFocus()
         }
         titleLines(shown)
+        liftSubs(shown)
         updateSnapshot()
+    }
+
+    /**
+     * While the controls are up, the subtitles move up above them (the bar and the buttons covered their last line,
+     * #65), and back down when the controls go. Only as far as needed: the fade at the top of the controls may lie
+     * over them.
+     */
+    private fun liftSubs(shown: Boolean) {
+        val view = playerView.subtitleView ?: return
+        controlsPanel.post {
+            var up = 0f
+            if (shown && controlsPanel.visibility == View.VISIBLE && view.height > 0) {
+                val at = IntArray(2)
+                view.getLocationOnScreen(at)
+                val textBottom = at[1] - view.translationY + view.height * (1f - subRaise)
+                controlsPanel.getLocationOnScreen(at)
+                val gap = 8f * view.resources.displayMetrics.density
+                val panelTop = at[1] + controlsPanel.paddingTop - gap
+                up = (textBottom - panelTop).coerceAtLeast(0f)
+            }
+            view.animate().translationY(-up).setDuration(150).start()
+        }
     }
 
     /** With the controls, one line as in the desktop player ("Marshals · S01E01 · …"); a channel's programme is in
@@ -165,9 +190,11 @@ class PlayerController(
         if (l == null) {
             view.setUserDefaultStyle()
             view.setUserDefaultTextSize()
-            view.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
+            subRaise = SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION
+            view.setBottomPaddingFraction(subRaise)
             view.setApplyEmbeddedStyles(true)
             view.setApplyEmbeddedFontSizes(true)
+            liftSubs(controls.visible)
             return
         }
         val color = parse(l.optString("color"), Color.WHITE)
@@ -178,9 +205,11 @@ class PlayerController(
         val face = when (l.optString("font")) { "serif" -> Typeface.SERIF; "monospace" -> Typeface.MONOSPACE; else -> Typeface.SANS_SERIF }
         view.setStyle(CaptionStyleCompat(color, bg, Color.TRANSPARENT, edge, Color.BLACK, face))
         view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * l.optDouble("scale", 1.0).toFloat().coerceIn(0.5f, 2f))
-        view.setBottomPaddingFraction(l.optDouble("raise", 0.08).toFloat().coerceIn(0f, 0.3f))
+        subRaise = l.optDouble("raise", 0.08).toFloat().coerceIn(0f, 0.3f)
+        view.setBottomPaddingFraction(subRaise)
         view.setApplyEmbeddedStyles(false)
         view.setApplyEmbeddedFontSizes(false)
+        liftSubs(controls.visible)
     }
 
     private fun parse(css: String, fallback: Int) = try { Color.parseColor(css) } catch (_: Exception) { fallback }

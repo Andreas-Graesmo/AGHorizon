@@ -62,7 +62,7 @@ pub struct StitchStats {
 pub struct TsStitcher {
     carry: Vec<u8>,
     pid: Option<u32>,
-    held: Vec<Vec<u8>>,
+    held: Vec<u8>, // whole 188-byte packets, one after another (one buffer: no allocation per packet)
     held_pcr: Option<i64>,
     resume: Option<i64>,
     fresh: bool,
@@ -93,7 +93,7 @@ impl TsStitcher {
             let pcr = if self.pid.is_none() || self.pid == Some(id) { ts_pcr(&b, at) } else { None };
             let Some(pcr) = pcr else {
                 if self.resume.is_none() || self.fresh {
-                    self.held.push(b[at..o].to_vec());
+                    self.held.extend_from_slice(&b[at..o]);
                 }
                 continue;
             };
@@ -123,17 +123,20 @@ impl TsStitcher {
                 }
                 self.resume = None;
             }
-            for p in self.held.drain(..) {
-                out.extend_from_slice(&p);
+            if out.is_empty() {
+                out.reserve(b.len());
             }
-            self.held.push(b[at..o].to_vec());
+            out.extend_from_slice(&self.held);
+            self.held.clear();
+            self.held.extend_from_slice(&b[at..o]);
             self.held_pcr = Some(pcr);
             self.st.end = Some(pcr as f64 / HZ as f64);
             if self.st.first.is_none() {
                 self.st.first = self.st.end;
             }
         }
-        self.carry = b[o..].to_vec();
+        b.drain(..o);
+        self.carry = b; // the start of a packet that the next piece completes (its buffer kept)
         out
     }
 

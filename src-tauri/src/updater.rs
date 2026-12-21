@@ -11,7 +11,9 @@
  * Whatever is found, the installer is installed only if it carries a valid signature from the release key
  * (plugins.updater.pubkey in tauri.conf.json), and only if it is newer than this version.
  * AGH_UPDATER_ENDPOINT replaces the endpoint, for e2e/tauri-update.js and e2e/tauri-update-unix.js only (their test
- * builds have their own key); AGH_UPDATER_AUTO (auto_for_tests) is for the latter.
+ * builds have their own key); AGH_UPDATER_AUTO (auto_for_tests) is for the latter. Both count only in a build for the
+ * tests (crate::test_env). AGH_NO_UPDATES=1 (e2e/tauri-windows.js, e2e/tauri-unix.js) finds no update, so a test of an
+ * older version (main once a newer beta is out) isn't replaced by that release while it runs.
  */
 use std::sync::Mutex;
 
@@ -29,7 +31,12 @@ fn stable_endpoint() -> String {
 // the Test channel's latest.json, as the page found it: only from this repository's releases
 fn accepted(url: &str) -> bool {
     let prefix = format!("https://github.com/{REPO}/releases/download/");
-    url.starts_with(&prefix) && url.ends_with("/latest.json") && !url[prefix.len()..].contains("..")
+    // and read as written: the parser turns "%2e%2e" into ".."
+    url.starts_with(&prefix)
+        && url.ends_with("/latest.json")
+        && !url[prefix.len()..].contains("..")
+        && !url.contains(['?', '#', '\\', '%'])
+        && tauri::Url::parse(url).is_ok_and(|u| u.as_str() == url)
 }
 
 #[derive(Default)]
@@ -38,6 +45,27 @@ pub struct Updater {
     status: Mutex<Value>,
     found: Mutex<Option<Update>>,
     ready: Mutex<Option<(Update, Vec<u8>)>>,
+    // this start is the app starting again by itself after installing an update (see MARK)
+    just_updated: Mutex<bool>,
+}
+
+// An update installed from the app starts it again (on Windows its installer does). That start doesn't look for an
+// update again: it has just taken the newest. install() writes this file (version, time) before the installer runs,
+// and init() reads it once at the next start. A file, not the page's storage: on Windows the installer ends the app
+// at once, before the page's storage has been written to disk.
+const MARK: &str = "update-installed.json";
+const MARK_FOR_MS: u64 = 5 * 60 * 1000;
+
+fn mark_path(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_local_data_dir().ok().map(|d| d.join(MARK))
+}
+
+// the mark is for this version and from the last few minutes (an install that failed and left the old version, or
+// a mark left from long ago, still looks)
+fn fresh(mark: &str, version: &str, now: u64) -> bool {
+    let Ok(m) = serde_json::from_str::<Value>(mark) else { return false };
+    let at = m.get("at").and_then(Value::as_u64).unwrap_or(0);
+    m.get("version").and_then(Value::as_str) == Some(version) && at <= now && now - at < MARK_FOR_MS
 }
 
 pub fn init(app: &AppHandle) {
@@ -45,6 +73,12 @@ pub fn init(app: &AppHandle) {
     let version = app.package_info().version.to_string();
     *st.channel.lock().unwrap() = if version.contains('-') { "test" } else { "stable" }.into();
     *st.status.lock().unwrap() = json!({ "state": "idle" });
+    if let Some(path) = mark_path(app) {
+        if let Ok(mark) = std::fs::read_to_string(&path) {
+            let _ = std::fs::remove_file(&path);
+            *st.just_updated.lock().unwrap() = fresh(&mark, &version, now_ms());
+        }
+    }
 }
 
 // why updates can't be installed here ("" = they can).
@@ -107,6 +141,7 @@ pub async fn updater(app: AppHandle, op: String, args: Vec<Value>) -> Result<Val
             "updaterReason": reason(),
             "channel": *st.channel.lock().unwrap(),
             "releasesUrl": format!("https://github.com/{REPO}/releases/latest"),
+            "justUpdated": *st.just_updated.lock().unwrap(),
         })),
         "status" => Ok(st.status.lock().unwrap().clone()),
         "setChannel" => {
@@ -149,8 +184,12 @@ async fn check(app: &AppHandle, test_manifest: Option<String>) -> Value {
     if busy(app) {
         return app.state::<Updater>().status.lock().unwrap().clone();
     }
+    // the e2e tests (not tauri-update*): the app they test must not update itself to a newer release halfway
+    if crate::test_env("AGH_NO_UPDATES").as_deref() == Some("1") {
+        return send(app, json!({ "state": "current", "checkedAt": now_ms() }));
+    }
     send(app, json!({ "state": "checking" }));
-    let endpoint = std::env::var("AGH_UPDATER_ENDPOINT").ok().unwrap_or_else(|| {
+    let endpoint = crate::test_env("AGH_UPDATER_ENDPOINT").unwrap_or_else(|| {
         let on_test = *app.state::<Updater>().channel.lock().unwrap() == "test";
         match test_manifest {
             Some(url) if on_test && accepted(&url) => url,
@@ -228,6 +267,11 @@ fn install(app: &AppHandle) -> Value {
         return app.state::<Updater>().status.lock().unwrap().clone();
     };
     let version = update.version.clone();
+    let mark = mark_path(app);
+    if let Some(path) = &mark {
+        let _ = path.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(path, json!({ "version": version, "at": now_ms() }).to_string());
+    }
     match update.install(&bytes) {
         // Windows exits in install(), and the installer starts the new version. macOS and Linux have replaced the
         // .app or the AppImage: start it again (through RunEvent::Exit, which stops the server first)
@@ -236,7 +280,12 @@ fn install(app: &AppHandle) -> Value {
             app.request_restart();
             next
         }
-        Err(e) => send(app, json!({ "state": "error", "version": version, "message": short(&e.to_string()) })),
+        Err(e) => {
+            if let Some(path) = &mark {
+                let _ = std::fs::remove_file(path);
+            }
+            send(app, json!({ "state": "error", "version": version, "message": short(&e.to_string()) }))
+        }
     }
 }
 
@@ -244,7 +293,7 @@ fn install(app: &AppHandle) -> Value {
 // install as the page would, logging each status. WebKitGTK has no DevTools protocol for a test to drive the page
 // with. Nothing is installed that the release key didn't sign.
 pub fn auto_for_tests(app: &AppHandle) {
-    if std::env::var("AGH_UPDATER_AUTO").ok().as_deref() != Some("1") {
+    if crate::test_env("AGH_UPDATER_AUTO").as_deref() != Some("1") {
         return;
     }
     let app = app.clone();
@@ -296,5 +345,18 @@ mod tests {
         assert!(!accepted("http://github.com/Andreas-Graesmo/AGHorizon/releases/download/v3/latest.json"));
         assert!(!accepted("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/../../x/latest.json"));
         assert!(!accepted("https://evil.example/https://github.com/Andreas-Graesmo/AGHorizon/releases/download/v3/latest.json"));
+        assert!(!accepted("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/%2e%2e/%2e%2e/%2e%2e/evil/repo/releases/download/v3/latest.json"));
+        assert!(!accepted("https://github.com/Andreas-Graesmo/AGHorizon/releases/download/v3\\..\\x/latest.json"));
+    }
+
+    #[test]
+    fn only_the_start_right_after_an_install_skips_the_check() {
+        let now = 1_000_000_000;
+        let mark = |v: &str, at: u64| json!({ "version": v, "at": at }).to_string();
+        assert!(fresh(&mark("3.6.0", now - 20_000), "3.6.0", now));
+        assert!(!fresh(&mark("3.6.0", now - 20_000), "3.5.0", now), "the install failed: still the old version");
+        assert!(!fresh(&mark("3.6.0", now - 10 * 60_000), "3.6.0", now), "long ago");
+        assert!(!fresh(&mark("3.6.0", now + 60_000), "3.6.0", now), "from the future");
+        assert!(!fresh("not json", "3.6.0", now));
     }
 }

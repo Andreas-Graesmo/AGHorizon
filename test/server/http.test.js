@@ -1,8 +1,9 @@
 'use strict';
 /*
  * The local server's HTTP API (server-rs/), tested from the outside, as the page uses it: the release build
- * server-rs/target/release/aghorizon-server-rs[.exe] (cd server-rs && cargo build --release). Without it, or without
- * ffmpeg, `npm test` skips this file; the Rust server workflow (AGH_SERVER_TESTS=1) requires both.
+ * server-rs/target/release/aghorizon-server-rs[.exe], built for the tests (cd server-rs && AGH_TEST_HOOKS=1 cargo build
+ * --release). Without it, or without ffmpeg, `npm test` skips this file; the Rust server workflow (AGH_SERVER_TESTS=1)
+ * requires both.
  * A fake provider on 127.0.0.1 serves playlists, guides, HLS and MPEG-TS, and fakes of TMDB, OpenSubtitles and
  * TheSportsDB stand in for those.
  */
@@ -23,7 +24,9 @@ const { spawnSync } = require('child_process');
 const ff = (args) => { const r = spawnSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', ...args]); if (r.status !== 0) throw new Error(`ffmpeg: ${r.stderr}`); };
 
 // The fixtures are made with ffmpeg and the server runs it
-const missing = !fs.existsSync(RUST) ? `the server isn't built (${RUST}: cd server-rs && cargo build --release)`
+const missing = !fs.existsSync(RUST) ? `the server isn't built (${RUST}: cd server-rs && AGH_TEST_HOOKS=1 cargo build --release)`
+  // the fakes of TMDB, OpenSubtitles and TheSportsDB are used only by a build for the tests (server-rs/src/util.rs)
+  : String(spawnSync(RUST, ['--test-hooks']).stdout).trim() !== 'true' ? `the server is not a build for the tests (cd server-rs && AGH_TEST_HOOKS=1 cargo build --release)`
   : spawnSync(FFMPEG, ['-version']).status !== 0 ? `needs ffmpeg (${FFMPEG} not found; set AGH_TEST_FFMPEG)` : '';
 if (missing) {
   if (process.env.AGH_SERVER_TESTS) throw new Error(`the server tests can't run: ${missing}`);
@@ -444,6 +447,56 @@ test('only the app itself may use the server', async () => {
   const r = await req('/', { headers: { Host: 'evil.example' } });
   assert.strictEqual(r.text, 'Forbidden');
   assert.strictEqual(r.headers['cache-control'], 'no-store');
+});
+
+test('the desktop app\'s key for this start: /api/ only with it', async () => {
+  const key = 'a1'.repeat(16);
+  const s = await startServer({ PUBLIC_DIR: path.join(pub, 'public'), AGH_API_KEY: key });
+  const main = port;
+  port = s.port;
+  try {
+    assert.strictEqual((await req('/api/capabilities')).status, 403);   // another program on the computer
+    assert.strictEqual((await req('/api/capabilities', { headers: { Cookie: 'agh_k=' + 'b2'.repeat(16) } })).status, 403);
+    assert.strictEqual((await req('/')).status, 200);                    // the pages themselves are no secret
+    assert.strictEqual((await req('/?k=wrong')).status, 200);
+    // the app opens its page with the key: a cookie, and the address without it
+    const r = await req(`/?k=${key}`);
+    assert.deepStrictEqual([r.status, r.headers.location], [303, '/']);
+    assert.match(r.headers['set-cookie'], new RegExp(`^agh_k=${key}; Path=/; HttpOnly; SameSite=Strict$`));
+    const ok = await req('/api/capabilities', { headers: { Cookie: `other=1; agh_k=${key}` } });
+    assert.strictEqual(ok.status, 200);
+    assert.strictEqual(typeof ok.json().ffmpeg, 'boolean');
+    // the other guards still apply with the key
+    assert.strictEqual((await req('/api/capabilities', { headers: { Cookie: `agh_k=${key}`, 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+  } finally {
+    port = main;
+    s.child.kill();
+  }
+});
+
+test('with the key, compatibility mode still reads a download: ffmpeg gets its file, not the refused address (#78)', async () => {
+  const key = 'c3'.repeat(16);
+  const s = await startServer({ PUBLIC_DIR: path.join(pub, 'public'), FFMPEG_PATH: FFMPEG, AGH_DATA_DIR: path.join(pub, 'data'), AGH_DOCUMENTS_DIR: pub, AGH_API_KEY: key });
+  const main = port;
+  port = s.port;
+  try {
+    const headers = { Cookie: `agh_k=${key}` };
+    const local = encodeURIComponent(`http://127.0.0.1:${s.port}/api/local/aaaaaaaa`);
+    assert.strictEqual((await req(`/api/local/aaaaaaaa`)).status, 403);   // as ffmpeg was refused
+    const p = await req(`/api/probe?url=${local}`, { headers });
+    assert.strictEqual(p.status, 200);
+    assert.deepStrictEqual([p.json().video, p.json().audio, Math.round(p.json().duration)], ['h264', 'aac', 6]);
+    assert.ok(Math.abs((await req(`/api/keyframe?t=3.4&url=${local}`, { headers })).json().t - 3) < 0.05);
+    const t = await req(`/api/transcode?url=${local}&maxh=144`, { headers });
+    assert.strictEqual(t.status, 200, t.status !== 200 ? t.text : '');
+    assert.strictEqual(t.body.subarray(4, 8).toString('latin1'), 'ftyp');
+    // only this server's downloads by id: another address on this computer is still a provider's
+    const other = await req(`/api/probe?url=${encodeURIComponent(`http://127.0.0.1:${s.port}/api/local/aaaaaaaa?x=1`)}`, { headers });
+    assert.strictEqual(other.json().video, '');
+  } finally {
+    port = main;
+    s.child.kill();
+  }
 });
 
 /* ───────────── static files ───────────── */

@@ -253,6 +253,11 @@ impl XmltvParser {
 /// guideText(): the file (plain or gzipped) as ~1 MB pieces of text, UTF-8 decoded across piece edges with
 /// U+FFFD for invalid bytes (TextDecoder).
 pub fn parse_xmltv(buf: &[u8], from: f64, to: f64) -> ApiResult<Guide> {
+    parse_xmltv_from(buf, from, to)
+}
+
+/// The same, read from a source as it arrives (the download itself): only a piece at a time is held, not the file.
+pub fn parse_xmltv_from<R: std::io::Read>(mut src: R, from: f64, to: f64) -> ApiResult<Guide> {
     use std::io::Read;
     const PIECE: usize = 1 << 20;
     let mut parser = XmltvParser::new(from, to);
@@ -290,27 +295,33 @@ pub fn parse_xmltv(buf: &[u8], from: f64, to: f64) -> ApiResult<Guide> {
         }
         parser.push(&text)
     };
-    if buf.len() > 2 && buf[0] == 0x1f && buf[1] == 0x8b {
-        let mut gz = flate2::read::MultiGzDecoder::new(buf);
-        let mut piece = vec![0u8; PIECE];
-        loop {
-            let mut filled = 0;
-            while filled < PIECE {
-                let n = gz.read(&mut piece[filled..]).map_err(|e| ApiError::new(502, e.to_string()))?;
-                if n == 0 {
-                    break;
-                }
-                filled += n;
-            }
-            if filled == 0 {
+    let read_err = |e: std::io::Error| ApiError::new(502, e.to_string());
+    // gzipped or not: by its first two bytes
+    let mut head = [0u8; 2];
+    let mut got = 0;
+    while got < 2 {
+        let n = src.read(&mut head[got..]).map_err(read_err)?;
+        if n == 0 {
+            break;
+        }
+        got += n;
+    }
+    let whole = std::io::Cursor::new(head[..got].to_vec()).chain(src);
+    let mut reader: Box<dyn Read + '_> = if got == 2 && head == [0x1f, 0x8b] { Box::new(flate2::read::MultiGzDecoder::new(whole)) } else { Box::new(whole) };
+    let mut piece = vec![0u8; PIECE];
+    loop {
+        let mut filled = 0;
+        while filled < PIECE {
+            let n = reader.read(&mut piece[filled..]).map_err(read_err)?;
+            if n == 0 {
                 break;
             }
-            feed(&piece[..filled], false, &mut parser)?;
+            filled += n;
         }
-    } else {
-        for chunk in buf.chunks(PIECE) {
-            feed(chunk, false, &mut parser)?;
+        if filled == 0 {
+            break;
         }
+        feed(&piece[..filled], false, &mut parser)?;
     }
     feed(&[], true, &mut parser)?;
     parser.end()
@@ -325,7 +336,7 @@ type Shared = Result<Arc<Guide>, ApiError>;
 
 #[derive(Default)]
 struct Cache {
-    done: Vec<(String, f64, Arc<Guide>)>, // oldest first, at most 6
+    done: Vec<(String, f64, Arc<Guide>)>, // oldest first, at most MEMORY_GUIDES
     loading: HashMap<String, watch::Receiver<Option<Shared>>>,
 }
 
@@ -334,6 +345,13 @@ static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(|| Mutex::new(Cache::defaul
 /* ───────────── guides kept on disk, so the next start of the app shows one at once ───────────── */
 
 static DISK: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+static MEMORY_GUIDES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(6);
+
+/// How many parsed guides are held in memory (6; fewer on a TV, which has little memory to spare).
+pub fn set_memory_guides(n: usize) {
+    MEMORY_GUIDES.store(n.max(1), std::sync::atomic::Ordering::Relaxed);
+}
 
 /// Where parsed guides are kept between starts (the app's data or cache folder). Without it nothing is kept.
 pub fn set_cache_dir(dir: std::path::PathBuf) {
@@ -511,7 +529,7 @@ async fn load_epg(url: String, ua: Option<String>, force: bool, kept: bool) -> S
                         c.done.retain(|(u, _, _)| *u != u2); // a refreshed guide counts as the newest
                         // one from disk counts from when it was read from the provider, so it is fetched again in time
                         c.done.push((u2.clone(), if on_disk.is_some() { g.parsed_at } else { now_ms() }, g.clone()));
-                        while c.done.len() > 6 {
+                        while c.done.len() > MEMORY_GUIDES.load(std::sync::atomic::Ordering::Relaxed).max(1) {
                             c.done.remove(0);
                         }
                     }
@@ -544,12 +562,78 @@ async fn download_epg(url: &str, ua: Option<&str>) -> Shared {
     if !r.status().is_success() {
         return Err(ApiError::new(502, format!("Guide download failed (HTTP {})", r.status().as_u16())));
     }
-    let buf = read_all(r, deadline).await?;
+    // read while it downloads: the pieces go to the parser as they come, so the whole file is never held (a big guide
+    // is hundreds of MB, too much for a TV) and reading overlaps the download
     let now = now_ms();
-    let guide = tokio::task::spawn_blocking(move || parse_xmltv(&buf, now - 3.0 * 3600e3, now + 36.0 * 3600e3))
-        .await
-        .map_err(|e| ApiError::new(502, e.to_string()))??;
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Result<bytes::Bytes, ApiError>>(64);
+    let parse = tokio::task::spawn_blocking(move || {
+        let failed = Arc::new(Mutex::new(None));
+        let src = ChannelReader { rx, cur: bytes::Bytes::new(), failed: failed.clone() };
+        let r = parse_xmltv_from(src, now - 3.0 * 3600e3, now + 36.0 * 3600e3);
+        let failure = failed.lock().unwrap().take();
+        match failure {
+            Some(e) => Err(e), // the download's own error, not the parser's view of it
+            None => r,
+        }
+    });
+    let mut r = r;
+    loop {
+        match tokio::time::timeout_at(deadline, r.chunk()).await {
+            Err(_) => {
+                let _ = tx.send(Err(ApiError::new(504, "The provider took too long to respond")));
+                break;
+            }
+            Ok(Err(e)) => {
+                let _ = tx.send(Err(friendly(&e)));
+                break;
+            }
+            Ok(Ok(None)) => break,
+            Ok(Ok(Some(b))) => {
+                let sent = match tx.try_send(Ok(b)) {
+                    Ok(()) => true,
+                    Err(std::sync::mpsc::TrySendError::Disconnected(_)) => false,
+                    // a full channel: the parser is behind; wait for it off the runtime's threads
+                    Err(std::sync::mpsc::TrySendError::Full(b)) => {
+                        let tx2 = tx.clone();
+                        tokio::task::spawn_blocking(move || tx2.send(b).is_ok()).await.unwrap_or(false)
+                    }
+                };
+                if !sent {
+                    break; // the parser stopped (not a guide, or failed)
+                }
+            }
+        }
+    }
+    drop(tx);
+    let guide = parse.await.map_err(|e| ApiError::new(502, e.to_string()))??;
     Ok(Arc::new(guide))
+}
+
+/// The download's pieces as a Read, for the parser on its own thread; a failed download ends it with that error.
+struct ChannelReader {
+    rx: std::sync::mpsc::Receiver<Result<bytes::Bytes, ApiError>>,
+    cur: bytes::Bytes,
+    failed: Arc<Mutex<Option<ApiError>>>,
+}
+
+impl std::io::Read for ChannelReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        while self.cur.is_empty() {
+            match self.rx.recv() {
+                Ok(Ok(b)) => self.cur = b,
+                Ok(Err(e)) => {
+                    let msg = e.message.clone();
+                    *self.failed.lock().unwrap() = Some(e);
+                    return Err(std::io::Error::other(msg));
+                }
+                Err(_) => return Ok(0), // the download is complete
+            }
+        }
+        let n = buf.len().min(self.cur.len());
+        buf[..n].copy_from_slice(&self.cur[..n]);
+        let _ = self.cur.split_to(n);
+        Ok(n)
+    }
 }
 
 /// filterEpg(): only the channels the page has, by guide id or by normalised name.

@@ -14,19 +14,45 @@ final class AppModel: ObservableObject {
     let store: Store
     let library: Library
 
-    @Published private(set) var playlists: [Playlist]
+    @Published private(set) var playlists: [Playlist] { didSet { listsChanged() } }
     @Published private(set) var status: [String: LoadState] = [:]
-    @Published private(set) var items: [Mode: [Item]] = [:]
+    @Published private(set) var items: [Mode: [Item]] = [:] { didSet { listsChanged() } }
     @Published private(set) var loading: Set<Mode> = []
 
     @Published private(set) var guides: [String: Guide] = [:]          // playlist id -> its XMLTV guide
     @Published private(set) var guideState: [String: LoadState] = [:]
     @Published private(set) var short: [String: [Programme]] = [:]     // channel uid -> Xtream's short guide
 
-    @Published private(set) var favs: [String]
+    @Published private(set) var favs: [String] { didSet { listsChanged() } }
     @Published private(set) var favdata: [String: JSON]
     @Published private(set) var recent: [JSON]
-    @Published private(set) var progress: [String: JSON]
+    /// Where you stopped, by uid. Not announced on every write: playback writes it every 5 s, and each time every view
+    /// that follows the model was drawn again, the whole catalogue with it. A change you make is announced at once;
+    /// one from playback when a title becomes watched, and otherwise at most once a minute (saveProgress).
+    private(set) var progress: [String: JSON] { willSet { if !quietProgress { objectWillChange.send() } } }
+    private var quietProgress = false
+    private var progressAnnounced = 0.0
+
+    /// What the lists views are made from changed: the views kept below are made again, the index of uids too
+    private(set) var listVersion = 0
+    private var uidIndex: [String: Item]?
+    private var viewCache: [String: (version: Int, list: [Item])] = [:]
+    private func listsChanged() {
+        listVersion &+= 1
+        uidIndex = nil
+        viewCache.removeAll()
+    }
+
+    /// A list a view shows (filtered and sorted), kept until the lists or the key change: a view is drawn again often
+    /// (each time the model changes), and sorting tens of thousands of titles each time was most of the work.
+    func cachedList(_ key: String, _ make: () -> [Item]) -> [Item] {
+        let k = "\(key)|\(store.get("tuner.hiddenCats")?.hashValue ?? 0)"
+        if let c = viewCache[k], c.version == listVersion { return c.list }
+        let list = make()
+        if viewCache.count > 24 { viewCache.removeAll() }
+        viewCache[k] = (listVersion, list)
+        return list
+    }
 
     init(store: Store = .standard(secrets: KeychainSecrets())) {
         self.store = store
@@ -294,8 +320,13 @@ final class AppModel: ObservableObject {
 
     /// an item by its uid, among what is loaded
     func item(_ uid: String) -> Item? {
-        for m in [Mode.live, .movie, .series] { if let it = items[m]?.first(where: { $0.uid == uid }) { return it } }
-        return nil
+        // from an index made once per change of the lists (not a search through every title, per card)
+        if uidIndex == nil {
+            var m: [String: Item] = [:]
+            for mode in [Mode.live, .movie, .series] { for it in items[mode] ?? [] where m[it.uid] == nil { m[it.uid] = it } }
+            uidIndex = m
+        }
+        return uidIndex?[uid]
     }
 
     // MARK: the TV guide
@@ -454,7 +485,12 @@ final class AppModel: ObservableObject {
 
     func saveProgress(_ it: Item, t: Double, d: Double) {
         guard it.kind == .movie || it.kind == .episode, d.isFinite, d >= 60 else { return }
-        progress[it.uid] = ["t": .number(t), "d": .number(d), "w": .number(d - t < min(90, d * 0.04) ? 1 : 0), "ts": .number(Self.now)]
+        let watched = d - t < min(90, d * 0.04)
+        let at = Date().timeIntervalSince1970
+        quietProgress = progress(it.uid)?.watched == watched && at - progressAnnounced < 60
+        if !quietProgress { progressAnnounced = at }
+        defer { quietProgress = false }
+        progress[it.uid] = ["t": .number(t), "d": .number(d), "w": .number(watched ? 1 : 0), "ts": .number(Self.now)]
         persistProgress()
     }
 

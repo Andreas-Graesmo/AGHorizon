@@ -34,7 +34,8 @@ pub struct Config {
     pub ffmpeg_path: Option<String>,
     pub opensubtitles_key: String,
     pub tmdb_key: String,
-    /// AGH_TMDB_BASE / AGH_OPENSUBTITLES_BASE: the test suite's fakes; the real services otherwise
+    /// AGH_TMDB_BASE / AGH_OPENSUBTITLES_BASE: the test suite's fakes (a test build only, util::test_env); the real
+    /// services otherwise
     pub tmdb_base: String,
     pub opensubtitles_base: String,
     /// TheSportsDB (football fixtures): THESPORTSDB_API_KEY / "tsdbApiKey", else the free key; AGH_TSDB_BASE: the tests' fake
@@ -48,6 +49,11 @@ pub struct Config {
     pub ui_kind: &'static str,
     pub ui_pubkey: String,
     pub ui_releases: String,
+    /// The desktop app's key for this start (AGH_API_KEY, made by the app for each start): the app opens the page at
+    /// /?k=<key>, which turns it into a cookie, and /api/ answers only requests that carry it. Other programs and other
+    /// users on the computer, which can reach 127.0.0.1 too, can then use none of it (a download, ffmpeg, the
+    /// proxy). None (the tests, the TV app, where the server is inside the app): /api/ is guarded as before only.
+    pub api_key: Option<String>,
 }
 
 impl Config {
@@ -64,21 +70,22 @@ impl Config {
             ffmpeg_path: std::env::var("FFMPEG_PATH").ok().filter(|s| !s.is_empty()),
             opensubtitles_key: key("OPENSUBTITLES_API_KEY", "opensubtitlesApiKey"),
             tmdb_key: key("TMDB_API_KEY", "tmdbApiKey"),
-            tmdb_base: std::env::var("AGH_TMDB_BASE").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "https://api.themoviedb.org/3".into()),
+            tmdb_base: test_env("AGH_TMDB_BASE").unwrap_or_else(|| "https://api.themoviedb.org/3".into()),
             tsdb_key: Some(key("THESPORTSDB_API_KEY", "tsdbApiKey")).filter(|s| !s.is_empty()).unwrap_or_else(|| "123".into()),
-            tsdb_base: std::env::var("AGH_TSDB_BASE").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "https://www.thesportsdb.com/api/v1/json".into()),
-            opensubtitles_base: std::env::var("AGH_OPENSUBTITLES_BASE").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "https://api.opensubtitles.com/api/v1".into()),
+            tsdb_base: test_env("AGH_TSDB_BASE").unwrap_or_else(|| "https://www.thesportsdb.com/api/v1/json".into()),
+            opensubtitles_base: test_env("AGH_OPENSUBTITLES_BASE").unwrap_or_else(|| "https://api.opensubtitles.com/api/v1".into()),
             // with a data folder, the downloads engine runs here (main.rs) and hands out its finished files
             local_files: std::env::var_os("AGH_DATA_DIR").filter(|s| !s.is_empty()).map(|_| -> local::LocalFiles { std::sync::Arc::new(downloads::local_file) }),
             // in the app's data folder (AGH_UI_DIR for the tests); AGH_UI_PUBKEY / AGH_UI_RELEASES: the tests' own key
-            // and fake releases
+            // and fake releases, in a test build only (util::test_env)
             ui_dir: std::env::var_os("AGH_UI_DIR")
                 .filter(|s| !s.is_empty())
                 .map(PathBuf::from)
                 .or_else(|| std::env::var_os("AGH_DATA_DIR").filter(|s| !s.is_empty()).map(|d| PathBuf::from(d).join("ui"))),
             ui_kind: "desktop",
-            ui_pubkey: std::env::var("AGH_UI_PUBKEY").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| ui_update::RELEASE_PUBKEY.into()),
-            ui_releases: std::env::var("AGH_UI_RELEASES").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| ui_update::RELEASES.into()),
+            ui_pubkey: test_env("AGH_UI_PUBKEY").unwrap_or_else(|| ui_update::RELEASE_PUBKEY.into()),
+            ui_releases: test_env("AGH_UI_RELEASES").unwrap_or_else(|| ui_update::RELEASES.into()),
+            api_key: std::env::var("AGH_API_KEY").ok().filter(|k| k.len() >= 32 && k.bytes().all(|b| b.is_ascii_hexdigit())),
         }
     }
 }
@@ -117,6 +124,25 @@ fn request_allowed<B>(req: &Request<B>) -> bool {
         }
     }
     true
+}
+
+const KEY_COOKIE: &str = "agh_k";
+
+/// A cookie's value, from the request's Cookie headers.
+fn cookie<'a, B>(req: &'a Request<B>, name: &str) -> Option<&'a str> {
+    req.headers()
+        .get_all("cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|c| c.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v)
+}
+
+/// The same text, compared in the same time whatever differs.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
 /* ─────────────────────────────── static files ─────────────────────────────── */
@@ -318,6 +344,23 @@ async fn route(cfg: Arc<Config>, req: Request<()>, body: &mut Option<Incoming>) 
     let q = Query::parse(url.query());
     let method = req.method().clone();
 
+    if let Some(key) = cfg.api_key.as_deref() {
+        // the app opening its page with this start's key: kept as a cookie the page's requests carry, and the
+        // address without it
+        if path == "/" && q.get("k").is_some_and(|k| same(k, key)) {
+            return hyper::Response::builder()
+                .status(303)
+                .header("location", "/")
+                .header("set-cookie", format!("{KEY_COOKIE}={key}; Path=/; HttpOnly; SameSite=Strict"))
+                .header("cache-control", "no-store")
+                .body(http_body_util::Empty::new().map_err(|never| match never {}).boxed())
+                .expect("valid response");
+        }
+        if path.starts_with("/api/") && !cookie(&req, KEY_COOKIE).is_some_and(|k| same(k, key)) {
+            return send(403, "Forbidden", &[]);
+        }
+    }
+
     if !path.starts_with("/api/") {
         // the pages: the built-in ones, or an interface update's (ui_update.rs)
         let root = ui_update::root().unwrap_or_else(|| cfg.public_dir.clone());
@@ -354,9 +397,9 @@ async fn route(cfg: Arc<Config>, req: Request<()>, body: &mut Option<Incoming>) 
         ("/api/trending", &Method::GET) => tmdb::handle_trending(&cfg.tmdb_base, &cfg.tmdb_key).await,
         ("/api/toprated", &Method::GET) => tmdb::handle_toprated(&cfg.tmdb_base, &cfg.tmdb_key, &q).await,
         ("/api/genres", &Method::GET) => tmdb::handle_genres(&cfg.tmdb_base, &cfg.tmdb_key, &q).await,
-        ("/api/probe", &Method::GET) => ffmpeg::probe(ffmpeg(&cfg).await, &q).await,
-        ("/api/keyframe", &Method::GET) => ffmpeg::keyframe(ffmpeg(&cfg).await, &q).await,
-        ("/api/transcode", &Method::GET) => ffmpeg::transcode(ffmpeg(&cfg).await, &q).await,
+        ("/api/probe", &Method::GET) => ffmpeg::probe(ffmpeg(&cfg).await, &q, cfg.local_files.as_ref()).await,
+        ("/api/keyframe", &Method::GET) => ffmpeg::keyframe(ffmpeg(&cfg).await, &q, cfg.local_files.as_ref()).await,
+        ("/api/transcode", &Method::GET) => ffmpeg::transcode(ffmpeg(&cfg).await, &q, cfg.local_files.as_ref()).await,
         ("/api/shared", &Method::GET) => shared::handle_shared(&q).await,
         (p, &Method::GET | &Method::HEAD) if p.starts_with("/api/remux/") => remux::logged(p, &q, range.as_deref(), method == Method::HEAD, &agent).await,
         ("/api/shared/stats", &Method::GET) => Ok(shared::handle_stats()),

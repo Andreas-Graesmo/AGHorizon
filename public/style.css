@@ -253,7 +253,8 @@ html.tauri-mac.win-full #topbar { padding-left: 8px; }
 .chan-card .cc-live .bar { flex: 1; height: 3px; }
 .chan-card .cc-live .bar i { background: var(--red); }
 /* the dashboard's Live football: a card per match, with a button per channel showing it */
-.fb-mcard { flex: none; width: 280px; display: grid; gap: 5px; align-content: start; padding: 11px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); scroll-snap-align: start; }
+/* one column no wider than the card: without it the grid column grows to the longest channel name, and the chips and the progress bar run out of the card */
+.fb-mcard { flex: none; width: 280px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; align-content: start; padding: 11px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); scroll-snap-align: start; }
 .fb-mc-top { display: flex; align-items: center; gap: 8px; font-size: 11px; min-width: 0; }
 .fb-mc-top .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fb-mc-title { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1016,6 +1017,16 @@ dialog.switch-dlg::backdrop { background: rgba(4, 6, 12, .5); backdrop-filter: b
 .sub-panel { position: absolute; right: 14px; bottom: 92px; z-index: 6; width: min(380px, calc(100% - 28px)); max-height: calc(100% - 120px); overflow-y: auto;
   background: rgba(18, 20, 26, .94); color: #fff; border: 1px solid rgba(255, 255, 255, .12); border-radius: 14px; padding: 6px 14px 12px; box-shadow: 0 14px 40px rgba(0, 0, 0, .5); cursor: default; font-size: 13px; }
 .player.mini .sub-panel { display: none; }
+
+/* ── stream info (the "i" next to the ♥ in the player) ── */
+.si-panel { position: absolute; right: 12px; top: 52px; z-index: 6; width: min(360px, calc(100% - 24px)); max-height: calc(100% - 150px); overflow-y: auto;
+  background: rgba(18, 20, 26, .94); color: #fff; border: 1px solid rgba(255, 255, 255, .12); border-radius: 14px; padding: 6px 14px 10px; box-shadow: 0 14px 40px rgba(0, 0, 0, .5); cursor: default; font-size: 13px; }
+.si-panel[hidden], .player.mini .si-panel, .player.mini #pInfo, html.tv #pInfo { display: none; }
+.si-panel .sp-head { gap: 2px; }
+.si-panel .sp-head .grow { flex: 1; }
+.si-sec h4 { margin: 10px 0 2px; font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--accent); }
+.si-panel .sp-row { padding: 5px 0; align-items: baseline; }
+.si-panel .sp-row > b { font-weight: 600; text-align: right; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .sp-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 0 6px; }
 .sp-head b { font-size: 14px; }
 .sp-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, .08); }
@@ -1337,6 +1348,8 @@ dialog.prof-pick::backdrop { background: rgba(4, 6, 12, .78); backdrop-filter: b
 .prof-pick-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; margin-bottom: 18px; }
 .prof-pick-btn { appearance: none; background: none; border: 2px solid transparent; border-radius: 16px; padding: 12px 14px; color: var(--text); font: inherit; font-weight: 650; cursor: pointer; display: grid; justify-items: center; gap: 10px; min-width: 110px; }
 .prof-pick-btn:hover, .prof-pick-btn:focus-visible { border-color: var(--accent); background: var(--panel-2); outline: none; }
+/* on a TV the border is the focus ring: no outline from html.tv :focus around it as well (one ring, #64) */
+html.tv .prof-pick-btn:focus { border-color: var(--accent); background: var(--panel-2); outline: none; }
 .prof-av.xl { width: 76px; height: 76px; font-size: 32px; }
 .prof-pick p { font-size: 13px; }
 .fb-mc-chs .fb-more { color: var(--muted); }

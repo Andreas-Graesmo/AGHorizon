@@ -39,11 +39,36 @@ struct Rpc {
     pending: Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>,
 }
 
+// The server's key for this start (server-rs/src/lib.rs, Config::api_key): only the page the app opens gets it, so
+// no other program or user on the computer can use the server's API. 32 random bytes, new at each start.
+fn api_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        let mut b = [0u8; 32];
+        getrandom::fill(&mut b).expect("the system's random numbers");
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    })
+}
+
 fn port() -> u16 {
     std::env::var("TUNER_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
 }
 
 mod updater;
+
+// A build for the tests (AGH_TEST_HOOKS set when it was compiled, as the CI's test workflows do): only then do the
+// environment variables that let the tests drive the app count (another update address, the DevTools port). In the
+// app people install they do nothing, so nobody who can set a variable for a user can open the page to remote
+// debugging or point its updates elsewhere. The server has the same (server-rs/src/util.rs).
+const TEST_HOOKS: bool = option_env!("AGH_TEST_HOOKS").is_some();
+
+pub(crate) fn test_env(name: &str) -> Option<String> {
+    if TEST_HOOKS {
+        std::env::var(name).ok().filter(|s| !s.is_empty())
+    } else {
+        None
+    }
+}
 
 // the screen stays on while a video plays. tauri-shell.js asks for the Wake Lock API first
 // (WebView2 grants it); WebKit (macOS, Linux) denies it, so the page falls back to this. Held until released or quit.
@@ -173,12 +198,20 @@ fn start_server(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // the downloads list and the sync folder setting live in the app's data folder
     let data_dir = app.path().app_data_dir().map_err(|e| format!("the data folder: {e}"))?;
     std::fs::create_dir_all(&data_dir).map_err(|e| format!("the data folder {}: {e}", data_dir.display()))?;
+    // only this user: it holds the downloads list (provider addresses, logins included) and, on a Linux without a
+    // keychain, the sync code
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700));
+    }
     let documents = app.path().document_dir().unwrap_or_else(|_| data_dir.clone());
     let mut envs: Vec<(String, String)> = vec![
         ("PUBLIC_DIR".into(), public.to_string_lossy().into_owned()),
         ("FFMPEG_PATH".into(), ffmpeg.to_string_lossy().into_owned()),
         ("AGH_DATA_DIR".into(), data_dir.to_string_lossy().into_owned()),
         ("AGH_DOCUMENTS_DIR".into(), documents.to_string_lossy().into_owned()),
+        ("AGH_API_KEY".into(), api_key().to_string()),
     ];
     // API keys: set at build time by CI from its secrets (or by whoever builds it, as env)
     if let Some(k) = option_env!("TMDB_API_KEY") {
@@ -448,7 +481,7 @@ mod code_store {
                 let _ = std::fs::remove_file(f);
                 Ok(())
             } else {
-                std::fs::write(f, code).map_err(|e| e.to_string())
+                write_private(&f, code).map_err(|e| e.to_string())
             };
         }
         let e = entry().map_err(|e| e.to_string())?;
@@ -460,6 +493,16 @@ mod code_store {
         } else {
             e.set_password(code).map_err(|e| e.to_string())
         }
+    }
+
+    // readable by this user only (0600), also when the file was there before
+    #[cfg(target_os = "linux")]
+    fn write_private(f: &std::path::Path, text: &str) -> std::io::Result<()> {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(f)?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        file.write_all(text.as_bytes())
     }
 
     #[cfg(target_os = "linux")]
@@ -491,14 +534,15 @@ fn fail(app: &AppHandle, message: &str) {
 }
 
 async fn tokio_sleep(d: Duration) {
-    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
+    tokio::time::sleep(d).await;   // a timer on the runtime: no thread held for the wait
 }
 
 /* ───────────────────────── the main window ───────────────────────── */
 
 fn open_main(app: &AppHandle, port: u16) -> tauri::Result<()> {
     let origin = format!("http://127.0.0.1:{port}");
-    let url: Url = format!("{origin}/").parse().expect("valid url");
+    // with this start's key: the server keeps it as the page's cookie and sends the page on to "/"
+    let url: Url = format!("{origin}/?k={}", api_key()).parse().expect("valid url");
     let (nav_app, popup_app, nav_origin, popup_origin) = (app.clone(), app.clone(), origin.clone(), origin);
 
     #[allow(unused_mut)]
@@ -596,9 +640,21 @@ fn keep_on_one_screen(w: &WebviewWindow) {
     if w.is_fullscreen().unwrap_or(false) || w.is_maximized().unwrap_or(false) {
         return;
     }
-    let (Some(m), Ok(pos), Ok(size)) = (best_screen(w), w.outer_position(), w.outer_size()) else { return };
+    let Some(m) = best_screen(w) else { return };
+    fit_into(w, area_of(&m));
+}
+
+// A screen's work area (without the taskbar): x, y, width, height, physical pixels
+type Area = (i32, i32, i32, i32);
+
+fn area_of(m: &tauri::Monitor) -> Area {
     let wa = *m.work_area();
-    let (ax, ay, aw, ah) = (wa.position.x, wa.position.y, wa.size.width as i32, wa.size.height as i32);
+    (wa.position.x, wa.position.y, wa.size.width as i32, wa.size.height as i32)
+}
+
+// The window wholly inside the area: moved in, smaller if it doesn't fit
+fn fit_into(w: &WebviewWindow, (ax, ay, aw, ah): Area) {
+    let (Ok(pos), Ok(size)) = (w.outer_position(), w.outer_size()) else { return };
     let (ww, wh) = ((size.width as i32).min(aw), (size.height as i32).min(ah));
     let x = pos.x.clamp(ax, ax + aw - ww);
     let y = pos.y.clamp(ay, ay + ah - wh);
@@ -612,7 +668,13 @@ fn keep_on_one_screen(w: &WebviewWindow) {
 }
 
 // Where the window was before full screen, to go back there
-static WINDOWED: Mutex<Option<(tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>, bool)>> = Mutex::new(None);
+struct Windowed {
+    pos: tauri::PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+    maximized: bool,
+    screen: Area, // the screen it went full screen on, to come back to
+}
+static WINDOWED: Mutex<Option<Windowed>> = Mutex::new(None);
 
 // The page's player (or a Multi view picture) went full screen, or came out of it (tauri-shell.js). Full screen: on
 // the screen most of the window is on, all of it – the window first moves wholly onto that screen (taking on its
@@ -629,7 +691,8 @@ async fn main_window(app: AppHandle, op: String) -> Result<(), String> {
             }
             let m = best_screen(&w).ok_or("no screen")?;
             let maximized = w.is_maximized().unwrap_or(false);
-            *WINDOWED.lock().unwrap() = Some((w.outer_position().map_err(e)?, w.outer_size().map_err(e)?, maximized));
+            let (pos, size) = (w.outer_position().map_err(e)?, w.outer_size().map_err(e)?);
+            *WINDOWED.lock().unwrap() = Some(Windowed { pos, size, maximized, screen: area_of(&m) });
             w.set_min_size(None::<tauri::Size>).map_err(e)?;
             if maximized {
                 w.unmaximize().map_err(e)?;
@@ -642,12 +705,32 @@ async fn main_window(app: AppHandle, op: String) -> Result<(), String> {
         "windowed" => {
             w.set_fullscreen(false).map_err(e)?;
             let saved = WINDOWED.lock().unwrap().take();
-            if let Some((pos, size, maximized)) = saved {
+            if let Some(s) = saved {
                 tokio_sleep(Duration::from_millis(60)).await;
-                let _ = w.set_position(pos);
-                let _ = w.set_size(size);
-                if maximized {
+                if s.maximized {
+                    // Not to the maximized bounds: they hang over the screen's edges, onto the next screen, and with
+                    // two scalings the window came back across both screens, not maximized (#66). Inside its screen
+                    // first, then maximized there.
+                    let (ax, ay, aw, ah) = s.screen;
+                    let (ww, wh) = (aw * 4 / 5, ah * 4 / 5);
+                    let _ = w.set_position(tauri::PhysicalPosition::new(ax + (aw - ww) / 2, ay + (ah - wh) / 2));
+                    let _ = w.set_size(tauri::PhysicalSize::new(ww as u32, wh as u32));
+                    tokio_sleep(Duration::from_millis(60)).await; // the screen's scaling arrives first
                     let _ = w.maximize();
+                } else {
+                    let _ = w.set_position(s.pos);
+                    let _ = w.set_size(s.size);
+                }
+                // Once it has settled: maximized if it was, else wholly on the screen it was on
+                tokio_sleep(Duration::from_millis(250)).await;
+                if w.is_fullscreen().unwrap_or(false) {
+                    // full screen again meanwhile
+                } else if s.maximized {
+                    if !w.is_maximized().unwrap_or(false) {
+                        let _ = w.maximize();
+                    }
+                } else {
+                    fit_into(&w, s.screen);
                 }
             }
             // the minimum size again, but never more than the screen (a portrait screen at 200 % is 720 wide)
@@ -670,7 +753,7 @@ async fn main_window(app: AppHandle, op: String) -> Result<(), String> {
 fn browser_args() -> String {
     let mut args = BROWSER_ARGS.to_string();
     // tests drive the page through the Chrome DevTools Protocol (e2e/tauri-windows.js)
-    if let Ok(p) = std::env::var("AGH_DEVTOOLS_PORT") {
+    if let Some(p) = test_env("AGH_DEVTOOLS_PORT").filter(|p| p.bytes().all(|b| b.is_ascii_digit())) {
         args.push_str(&format!(" --remote-debugging-port={p}"));
     }
     args
