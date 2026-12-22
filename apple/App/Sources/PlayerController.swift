@@ -116,6 +116,7 @@ final class PlayerController: ObservableObject {
                                 audioLang: model.audioFor(it), subLang: model.subsFor(it), nextEp: queue.first.map(Self.episodeLabel) ?? "",
                                 accent: PlayerItem.color(Look.shared.accentHex), live: it.kind == .live && it.catchUp == nil)
             pi.airplay = Self.airplayURL(it, local: local)
+            if local == nil, let u = URL(string: it.url), u.scheme?.lowercased().hasPrefix("http") == true { pi.source = u }
             if local != nil, let saved = downloads?.savedSubtitles(item.uid), !saved.isEmpty {
                 // a download's subtitles, saved next to it: added here (VLC's own search would add them a second time),
                 // the one in the language wanted turned on
