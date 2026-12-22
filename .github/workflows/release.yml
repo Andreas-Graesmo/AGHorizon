@@ -300,7 +300,7 @@ jobs:
           OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
         run: |
           xcodebuild -project AGHorizon.xcodeproj -scheme AGHorizon -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" CODE_SIGNING_ALLOWED=NO \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" CODE_SIGNING_ALLOWED=NO $(bash ../scripts/version.sh) \
             TMDB_API_KEY="$TMDB_API_KEY" OPENSUBTITLES_API_KEY="$OPENSUBTITLES_API_KEY" AGH_BUILD="${GITHUB_SHA::7}" build \
             | grep -E 'error:|BUILD (SUCCEEDED|FAILED)' ; [ "${PIPESTATUS[0]}" = 0 ]
           app="$RUNNER_TEMP/dev/Build/Products/Release-iphoneos/AG Horizon.app"
@@ -311,6 +311,9 @@ jobs:
             elif [ "$got" = "$v" ]; then echo "${k%%:*}: built in"
             else echo "::error::${k%%:*}: set, but not in the app"; exit 1; fi
           done
+          # the app shows the tag's version (package.json, apple/scripts/version.sh)
+          got=$(/usr/libexec/PlistBuddy -c "Print :AGHVersion" "$app/Info.plist" 2>/dev/null || true)
+          [ "$got" = "${GITHUB_REF_NAME#v}" ] || { echo "::error::the app says version '$got', the tag ${GITHUB_REF_NAME#v}"; exit 1; }
           ipa="AG-Horizon-iOS-${GITHUB_REF_NAME#v}-unsigned.ipa"
           rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$app" "$RUNNER_TEMP/ipa/Payload/"

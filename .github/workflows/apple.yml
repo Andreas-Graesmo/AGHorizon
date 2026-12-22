@@ -69,7 +69,7 @@ jobs:
         working-directory: apple/App
         run: |
           xcodebuild -project AGHorizon.xcodeproj -scheme AGHorizon -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" CODE_SIGNING_ALLOWED=NO build \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/sim" CODE_SIGNING_ALLOWED=NO $(bash ../scripts/version.sh) build \
             | grep -E 'error:|warning: unre|BUILD (SUCCEEDED|FAILED)' ; [ "${PIPESTATUS[0]}" = 0 ]
       - name: Start it on a simulated iPhone
         timeout-minutes: 15
@@ -134,7 +134,7 @@ jobs:
           OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
         run: |
           xcodebuild -project AGHorizon.xcodeproj -scheme AGHorizon -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" CODE_SIGNING_ALLOWED=NO \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dev" CODE_SIGNING_ALLOWED=NO $(bash ../scripts/version.sh) \
             TMDB_API_KEY="$TMDB_API_KEY" OPENSUBTITLES_API_KEY="$OPENSUBTITLES_API_KEY" AGH_BUILD="${GITHUB_SHA::7}" build \
             | grep -E 'error:|BUILD (SUCCEEDED|FAILED)' ; [ "${PIPESTATUS[0]}" = 0 ]
           app="$RUNNER_TEMP/dev/Build/Products/Release-iphoneos/AG Horizon.app"
