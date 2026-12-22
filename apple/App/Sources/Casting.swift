@@ -1,67 +1,45 @@
-// Casting to a TV (#84). Chromecast and other Google Cast devices are found by VLC (its renderer discovery, mDNS on
-// the local network), and VLC sends the stream there itself, converting what the TV can't play. AirPlay comes from
-// the system's own menu (the AirPlay button in the player); the player switches to the phone's own player for it
+// Casting to a TV (#84). Chromecast and other Google Cast devices are found on the local network, and the app talks
+// to them itself (AGHorizonKit's CastSender, as the desktop app does): the TV's own player opens the stream through
+// the phone (CastRelay), which fetches it from the provider with the app's user agent. AirPlay comes from the
+// system's own menu (the AirPlay button in the player); the player switches to the phone's own player for it
 // (Player.swift), as VLC can send AirPlay only the sound.
 
+import AGHorizonKit
 import UIKit
 import VLCKit
 
-final class CastFinder: NSObject, VLCRendererDiscovererDelegate {
+final class CastFinder {
     static let shared = CastFinder()
 
-    private var discoverers: [VLCRendererDiscoverer] = []
-    private(set) var items: [VLCRendererItem] = []
-    private var startedAt: Date?
-
-    /// Starts looking the first time the menu opens (iOS then asks for the local network), and keeps looking
-    func start() {
-        guard startedAt == nil else { return }
-        startedAt = Date()
-        for d in VLCRendererDiscoverer.list() ?? [] {
-            guard let r = VLCRendererDiscoverer(name: d.name) else { continue }
-            r.delegate = self
-            if r.start() { discoverers.append(r) }
-        }
-    }
-
-    func rendererDiscovererItemAdded(_ rendererDiscoverer: VLCRendererDiscoverer, item: VLCRendererItem) {
-        DispatchQueue.main.async {
-            guard !self.items.contains(where: { $0 === item }) else { return }
-            self.items.append(item)
-        }
-    }
-
-    func rendererDiscovererItemDeleted(_ rendererDiscoverer: VLCRendererDiscoverer, item: VLCRendererItem) {
-        DispatchQueue.main.async { self.items.removeAll { $0 === item } }
-    }
-
     /// The cast button's menu: the TVs found (with a moment to look, the first time), and this phone while casting
-    func menu(current: VLCRendererItem?, pick: @escaping (VLCRendererItem?) -> Void, done: @escaping ([UIMenuElement]) -> Void) {
-        start()
-        let waited = Date().timeIntervalSince(startedAt ?? Date())
-        let wait = items.isEmpty ? max(0, 2.5 - waited) : 0
+    func menu(current: CastDevice?, castable: Bool, pick: @escaping (CastDevice?) -> Void, done: @escaping ([UIMenuElement]) -> Void) {
+        let b = CastBrowser.shared
+        b.start()
+        let waited = Date().timeIntervalSince(b.startedAt ?? Date())
+        let wait = b.devices.isEmpty ? max(0, 2.5 - waited) : 0
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-            done(self?.elements(current: current, pick: pick) ?? [])
+            done(self?.elements(current: current, castable: castable, pick: pick) ?? [])
         }
     }
 
-    private func elements(current: VLCRendererItem?, pick: @escaping (VLCRendererItem?) -> Void) -> [UIMenuElement] {
+    private func elements(current: CastDevice?, castable: Bool, pick: @escaping (CastDevice?) -> Void) -> [UIMenuElement] {
         var out: [UIMenuElement] = []
-        let tvs = items.filter { r -> Bool in
-            let flags = Int(r.flags)   // VLCRendererPlay comes through as a plain number
-            return flags & 2 != 0 || flags == 0   // plays video (VLCRendererPlaysVideo)
-        }
-        let sorted = tvs.sorted { a, b in a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending }
-        for r in sorted {
-            let on: UIMenuElement.State = current === r ? .on : .off
-            let action = UIAction(title: r.name, image: UIImage(systemName: "tv"), state: on) { _ in
-                if current !== r { pick(r) }
+        let tvs = CastBrowser.shared.devices
+        for d in tvs {
+            let on: UIMenuElement.State = current?.id == d.id ? .on : .off
+            let action = UIAction(title: d.name, image: UIImage(systemName: "tv"),
+                                  attributes: castable || on == .on ? [] : .disabled, state: on) { _ in
+                if current?.id != d.id { pick(d) }
             }
+            if !d.model.isEmpty { action.subtitle = d.model }
             out.append(action)
         }
-        if sorted.isEmpty {
+        if tvs.isEmpty {
             let a = UIAction(title: "No Chromecast found", attributes: .disabled) { _ in }
             a.subtitle = "The TV must be on the same Wi-Fi, and AG Horizon allowed the local network (Settings › Privacy)"
+            out.append(a)
+        } else if !castable, current == nil {
+            let a = UIAction(title: "This kind of stream can't be cast", attributes: .disabled) { _ in }
             out.append(a)
         }
         if current != nil {
@@ -72,9 +50,8 @@ final class CastFinder: NSObject, VLCRendererDiscovererDelegate {
     }
 }
 
-/// VLC's questions and errors (VLCDialogProvider). Casting to a Chromecast asks one before it converts a stream the
-/// TV can't play ("Performance warning"): with nobody to answer it VLC waited, and the TV never started. That question
-/// is answered yes here; other questions are turned down, and errors go to the player's note and log.
+/// VLC's questions and errors (VLCDialogProvider): questions are turned down (a casting one answered yes), and errors
+/// go to the player's log. With nobody to answer, VLC would wait.
 final class VLCDialogs: NSObject, VLCCustomDialogRendererProtocol {
     static let shared = VLCDialogs()
     private var provider: VLCDialogProvider?
