@@ -62,6 +62,17 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(m[3], "s?u=" + CastRelay.encode("http://prov.example/seg/1.ts?x=1"))
     }
 
+    func testSRTtoVTT() {
+        let srt = "\u{feff}1\r\n00:00:01,500 --> 00:00:03,000\r\nHello\r\n\r\n2\r\n00:00:04,000 --> 00:00:05,250\r\n42\r\nthere\r\n"
+        let v = CastRelay.vtt(fromSRT: srt).components(separatedBy: "\n")
+        XCTAssertEqual(v[0], "WEBVTT")
+        XCTAssertEqual(v[2], "00:00:01.500 --> 00:00:03.000")
+        XCTAssertEqual(v[3], "Hello")
+        XCTAssertTrue(v.contains("00:00:04.000 --> 00:00:05.250"))
+        XCTAssertTrue(v.contains("42"))   // a line of text that is a number stays
+        XCTAssertFalse(v.contains("2"))
+    }
+
     func testRelayServesPlaylistAndRefusesOthers() async throws {
         let relay = CastRelay()
         // the provider: a data-less server isn't needed for the 404s
@@ -78,6 +89,11 @@ final class CastTests: XCTestCase {
         let h = r2 as? HTTPURLResponse
         XCTAssertEqual(h?.statusCode, 502)
         XCTAssertEqual(h?.value(forHTTPHeaderField: "Access-Control-Allow-Origin"), "*")
+        // a subtitle beside it
+        let t = try XCTUnwrap(relay.text("WEBVTT\n", number: 1))
+        let (body, r4) = try await URLSession.shared.data(from: t)
+        XCTAssertEqual((r4 as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type"), "text/vtt; charset=utf-8")
+        XCTAssertEqual(String(decoding: body, as: UTF8.self), "WEBVTT\n")
         relay.stop()
         let (_, r3) = try await URLSession.shared.data(from: u)
         XCTAssertEqual((r3 as? HTTPURLResponse)?.statusCode, 404)

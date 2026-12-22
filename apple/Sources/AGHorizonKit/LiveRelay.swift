@@ -120,6 +120,17 @@ public final class LiveRelay: @unchecked Sendable {
 
     fileprivate func gone(_ p: Pipe) { pipes[ObjectIdentifier(p)] = nil }
 
+    /// Closes every connection to the provider now (a TV takes the stream over, and many providers allow one
+    /// connection at a time). Returns how many were open.
+    @discardableResult
+    public func closeAll() -> Int {
+        queue.sync {
+            let open = Array(pipes.values)
+            for p in open { p.close() }
+            return open.count
+        }
+    }
+
     /// the provider -> what waits -> the player
     fileprivate final class Pipe: NSObject, URLSessionDataDelegate {
         let conn: NWConnection

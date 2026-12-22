@@ -141,6 +141,18 @@ public struct CastMessage: Equatable, Sendable {
 
 // MARK: - a session with one device
 
+/// A subtitle file for the TV (WebVTT, at an address it can fetch)
+public struct CastText: Sendable {
+    public var url: URL
+    public var name: String
+    public var lang: String
+    public init(url: URL, name: String, lang: String) {
+        self.url = url
+        self.name = name
+        self.lang = lang
+    }
+}
+
 public struct CastStatus: Sendable {
     /// IDLE, BUFFERING, PLAYING, PAUSED
     public var state = ""
@@ -397,7 +409,8 @@ public final class CastSession: @unchecked Sendable {
     }
 
     /// Plays `url` on the TV from `start` seconds, `contentType` as contentType(_:) gives it
-    public func load(_ url: URL, contentType: String, live: Bool, start: Double, duration: Double, title: String, subtitle: String, image: String?) async throws {
+    public func load(_ url: URL, contentType: String, live: Bool, start: Double, duration: Double, title: String, subtitle: String, image: String?,
+                     texts: [CastText] = [], textOn: Int? = nil) async throws {
         let hls = contentType.lowercased().contains("mpegurl")
         let t = try await appTransport()
         var metadata: [String: Any] = ["metadataType": 0, "title": title]
@@ -411,13 +424,25 @@ public final class CastSession: @unchecked Sendable {
         ]
         if hls { media["hlsSegmentFormat"] = "ts"; media["hlsVideoSegmentFormat"] = "mpeg2_ts" }
         if !live, duration > 0 { media["duration"] = duration }
+        if !texts.isEmpty {
+            media["tracks"] = texts.enumerated().map { i, t -> [String: Any] in
+                var tr: [String: Any] = ["trackId": i + 1, "type": "TEXT", "subtype": "SUBTITLES",
+                                         "trackContentId": t.url.absoluteString, "trackContentType": "text/vtt", "name": t.name]
+                if !t.lang.isEmpty { tr["language"] = t.lang }
+                return tr
+            }
+            media["textTrackStyle"] = ["backgroundColor": "#00000000", "edgeType": "DROP_SHADOW", "edgeColor": "#000000FF",
+                                       "foregroundColor": "#FFFFFFFF", "fontScale": 1.0]
+        }
         let id = queue.sync { () -> Int in
             mediaSession = nil
             _status.state = "BUFFERING"
             _status.idleReason = nil
             _status.time = live ? 0 : start
             _status.at = Date()
-            return request(Self.nsMedia, t, ["type": "LOAD", "media": media, "autoplay": true, "currentTime": live ? 0 : start])
+            var load: [String: Any] = ["type": "LOAD", "media": media, "autoplay": true, "currentTime": live ? 0 : start]
+            if let on = textOn, on >= 0, on < texts.count { load["activeTrackIds"] = [on + 1] }
+            return request(Self.nsMedia, t, load)
         }
         let answered = await wait(60) { self.replies[id] != nil }
         let reply = queue.sync { replies[id] }
@@ -428,18 +453,41 @@ public final class CastSession: @unchecked Sendable {
         case "LOAD_CANCELLED": throw CastError.failed("Something else started playing on \(device.name)")
         default: throw CastError.failed("\(device.name) refused the stream (\(type))")
         }
-        queue.async {
-            // where it is: asked every 2 seconds
-            self.poll?.cancel()
-            let p = DispatchSource.makeTimerSource(queue: self.queue)
-            p.schedule(deadline: .now() + 2, repeating: 2)
-            p.setEventHandler { [weak self] in
-                guard let self, let t = self.app?.transport else { return }
-                self.request(Self.nsMedia, t, ["type": "GET_STATUS"])
-            }
-            p.resume()
-            self.poll = p
+        queue.async { self.startPoll() }
+    }
+
+    /// where it is: asked every 2 seconds
+    private func startPoll() {
+        poll?.cancel()
+        let p = DispatchSource.makeTimerSource(queue: queue)
+        p.schedule(deadline: .now() + 2, repeating: 2)
+        p.setEventHandler { [weak self] in
+            guard let self, let t = self.app?.transport else { return }
+            self.request(Self.nsMedia, t, ["type": "GET_STATUS"])
         }
+        p.resume()
+        poll = p
+    }
+
+    /// After the connection was lost (the app in the background): connected again, to the player that still plays
+    /// on the TV. Throws when it no longer plays there.
+    public func rejoin() async throws {
+        try await connect()
+        _ = await wait(6) { self.replies[1] != nil }
+        guard let t = queue.sync(execute: { app?.transport }) else { throw CastError.failed("Nothing plays on \(device.name) any more") }
+        let id = queue.sync { () -> Int in
+            send(Self.nsConnection, t, ["type": "CONNECT", "origin": [String: Any]()])
+            joined = t
+            return request(Self.nsMedia, t, ["type": "GET_STATUS"])
+        }
+        _ = await wait(6) { self.replies[id] != nil }
+        guard queue.sync(execute: { mediaSession }) != nil else { throw CastError.failed("Nothing plays on \(device.name) any more") }
+        queue.async { self.startPoll() }
+    }
+
+    /// The subtitle shown (an index in the texts loaded), or none
+    public func showText(_ i: Int?) {
+        media(["type": "EDIT_TRACKS_INFO", "activeTrackIds": i.map { [$0 + 1] } ?? []])
     }
 
     private func media(_ payload: [String: Any]) {

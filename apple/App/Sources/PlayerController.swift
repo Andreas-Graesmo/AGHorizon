@@ -249,7 +249,7 @@ final class PlayerController: ObservableObject {
             guard current?.uid == it.uid else { return }
             let f = FileManager.default.temporaryDirectory.appendingPathComponent("os-\(s.fileId).srt")
             try r.srt.write(to: f)
-            view?.addSubtitle(f)
+            view?.addSubtitle(f, lang: s.lang)
             model.remember(it, audio: false, lang: s.lang)
         } catch {
             // shown in the menu next time; the player keeps playing
