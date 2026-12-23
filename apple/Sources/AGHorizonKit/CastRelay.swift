@@ -18,6 +18,12 @@ public final class CastRelay: @unchecked Sendable {
     private var token = ""
     private var ua = ""
     private var pipes: [ObjectIdentifier: Pipe] = [:]
+    private var base = ""
+    private var texts: [String: Data] = [:]
+    private var told: Set<String> = []
+    /// What the TV fetched and what the provider answered (the first of each kind, and every refusal), for the
+    /// player's log. Called on the relay's own queue.
+    public var onLog: ((String) -> Void)?
 
     /// The address the TV fetches `link` from, on this phone's address `host` (nil: its Wi-Fi address). It takes the
     /// place of the last one.
@@ -25,19 +31,57 @@ public final class CastRelay: @unchecked Sendable {
         guard let s = link.scheme?.lowercased(), s == "http" || s == "https" else { return nil }
         guard let host = host ?? Self.wifiAddress(), let port = await start() else { return nil }
         let t = Self.randomToken()
+        let file = Self.isPlaylist(link) ? "p.m3u8" : "s"
+        let h = host.contains(":") ? "[\(host)]" : host
+        let b = "http://\(h):\(port)/c/\(t)/"
         queue.sync {
             token = t
             self.ua = ua
+            base = b
+            texts = [:]
+            told = []
         }
-        let file = Self.isPlaylist(link) ? "p.m3u8" : "s"
-        let h = host.contains(":") ? "[\(host)]" : host
-        return URL(string: "http://\(h):\(port)/c/\(t)/\(file)?u=\(Self.encode(link.absoluteString))")
+        return URL(string: b + "\(file)?u=\(Self.encode(link.absoluteString))")
+    }
+
+    /// A subtitle (WebVTT) for the TV, beside the stream given last
+    public func text(_ vtt: String, number i: Int) -> URL? {
+        queue.sync {
+            guard !token.isEmpty else { return nil }
+            texts["t\(i).vtt"] = Data(vtt.utf8)
+            return URL(string: base + "t\(i).vtt")
+        }
+    }
+
+    /// An .srt subtitle as WebVTT, which a Chromecast shows
+    public static func vtt(fromSRT srt: String) -> String {
+        var out = ["WEBVTT", ""]
+        let text = srt.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\u{feff}", with: "")
+        if text.hasPrefix("WEBVTT") { return text }
+        for line in text.components(separatedBy: "\n") {
+            if line.contains("-->") {
+                // 00:01:02,345 --> 00:01:04,000: a point for the comma
+                out.append(line.replacingOccurrences(of: ",", with: "."))
+            } else if Int(line.trimmingCharacters(in: .whitespaces)) != nil, out.last?.isEmpty ?? true {
+                continue   // the cue's number
+            } else {
+                out.append(line)
+            }
+        }
+        return out.joined(separator: "\n")
+    }
+
+    fileprivate func log(_ kind: String, _ s: String, always: Bool = false) {
+        guard always || !told.contains(kind) else { return }
+        told.insert(kind)
+        onLog?(s)
     }
 
     /// The stream being cast ended: its address answers 404 from now on
     public func stop() {
         queue.sync {
             token = ""
+            texts = [:]
             for p in pipes.values { p.close() }
         }
     }
@@ -189,9 +233,18 @@ public final class CastRelay: @unchecked Sendable {
         guard method == "GET" || method == "HEAD" else { reply(conn, "405 Method Not Allowed"); return }
         guard let comps = URLComponents(string: "http://phone" + parts[1]) else { reply(conn, "400 Bad Request"); return }
         let path = comps.path.split(separator: "/").map(String.init)
+        if path.count == 3, path[0] == "c", !token.isEmpty, path[1] == token, let vtt = texts[path[2]] {
+            log("text", "TV fetched a subtitle")
+            let head = "HTTP/1.1 200 OK\r\n\(Self.cors)Content-Type: text/vtt; charset=utf-8\r\nContent-Length: \(vtt.count)\r\nConnection: close\r\n\r\n"
+            var out = Data(head.utf8)
+            if method == "GET" { out.append(vtt) }
+            conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
+            return
+        }
         guard path.count == 3, path[0] == "c", !token.isEmpty, path[1] == token,
               let u = comps.queryItems?.first(where: { $0.name == "u" })?.value.flatMap({ URL(string: $0) }),
               let s = u.scheme?.lowercased(), s == "http" || s == "https" else {
+            log("404", "TV asked for an address that isn't served (404)", always: false)
             reply(conn, "404 Not Found")
             return
         }
@@ -275,6 +328,12 @@ public final class CastRelay: @unchecked Sendable {
                 if let v = h?.value(forHTTPHeaderField: k) { headers[k] = v }
             }
             let type = (headers["Content-Type"] ?? "").lowercased()
+            let what = playlist ? "playlist" : "stream data"
+            if (200..<300).contains(status), !type.hasPrefix("text/html") {
+                relay?.log(what, "TV fetched the \(what) through the phone (provider: \(status))")
+            } else {
+                relay?.log("refused \(status)", "TV asked for the \(what): the provider refused (\(status)\(type.hasPrefix("text/html") ? ", a web page" : ""))", always: true)
+            }
             guard (200..<300).contains(status), !type.hasPrefix("text/html") else {
                 answer("HTTP/1.1 502 Bad Gateway\r\n\(CastRelay.cors)Content-Length: 0\r\nConnection: close\r\n\r\n")
                 ended = true
@@ -321,15 +380,18 @@ public final class CastRelay: @unchecked Sendable {
                         out = Data(CastRelay.rewrite(text, base: finalURL ?? task.originalRequest?.url ?? URL(string: "http://x/")!).utf8)
                         type = "application/vnd.apple.mpegurl"
                     } else {
+                        relay?.log("not hls", "The provider's playlist isn't HLS (\(body.count) bytes)", always: true)
                         out = body
                         type = headers["Content-Type"] ?? "application/octet-stream"
                     }
                     answer("HTTP/1.1 200 OK\r\n\(CastRelay.cors)Content-Type: \(type)\r\nContent-Length: \(out.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
                     if !headOnly { waitingData.append(out); size += out.count }
                 } else {
+                    relay?.log("failed", "TV asked for the playlist: the provider didn't answer (\(error?.localizedDescription ?? ""))", always: true)
                     answer("HTTP/1.1 502 Bad Gateway\r\n\(CastRelay.cors)Content-Length: 0\r\nConnection: close\r\n\r\n")
                 }
             } else if !answered {
+                relay?.log("failed", "TV asked for the \(playlist ? "playlist" : "stream data"): the provider didn't answer (\(error?.localizedDescription ?? "no data"))", always: true)
                 answer("HTTP/1.1 502 Bad Gateway\r\n\(CastRelay.cors)Content-Length: 0\r\nConnection: close\r\n\r\n")
             }
             ended = true
