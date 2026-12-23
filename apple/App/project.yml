@@ -23,8 +23,10 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: AG Horizon
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        # the version in package.json, given to xcodebuild by apple/scripts/version.sh (the CI does that)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AGHVersion: $(AGH_VERSION)
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
         UIAppFonts:
@@ -65,6 +67,10 @@ targets:
     settings:
       base:
         PRODUCT_NAME: AG Horizon
+        # without apple/scripts/version.sh (a build by hand): no version
+        MARKETING_VERSION: "0.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        AGH_VERSION: ""
         # given while it ran beside the old Tauri app (app.aghorizon.ios); kept, so an update keeps its playlists and settings
         PRODUCT_BUNDLE_IDENTIFIER: app.aghorizon.swift
         SWIFT_VERSION: "5.0"
