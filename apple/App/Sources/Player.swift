@@ -713,7 +713,18 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         airplayWatch = playerItem.observe(\.status) { [weak self] it, _ in
             DispatchQueue.main.async {
                 switch it.status {
-                case .readyToPlay: self?.note("AirPlay: the stream opened")
+                case .readyToPlay:
+                    self?.note("AirPlay: the stream opened")
+                    // what the stream's picture is, for What happened: a channel with sound and no picture on the TV
+                    // (#84) may carry video Apple's players don't take in HLS (H.265 in MPEG-TS)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self, weak it] in
+                        guard let self, let it, self.airplay?.currentItem === it else { return }
+                        let size = it.presentationSize
+                        let video = it.tracks.contains { $0.assetTrack?.mediaType == .video }
+                        let ev = it.accessLog()?.events.last
+                        self.note("AirPlay: picture \(Int(size.width))×\(Int(size.height))\(video ? ", a video track" : "")"
+                                  + (ev.map { ", \(Int($0.indicatedBitrate / 1000)) kbit/s" } ?? ""))
+                    }
                 case .failed:
                     self?.note("AirPlay: \(it.error?.localizedDescription ?? "the stream couldn't be opened")")
                     self?.airPlayFailed()
@@ -845,6 +856,8 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     private let fullButton = UIButton(type: .system)
     private let castButton = UIButton(type: .system)      // a Chromecast (Casting.swift)
     private let routePicker = AVRoutePickerView()         // AirPlay: the system's own menu
+    private var castIconSize: CGFloat = 0
+    private var castIconOn = false
     private let castNote = UILabel()                      // "Playing on …", over the picture while it is on the TV
     private let playButton = UIButton(type: .system)
     private let backButton = UIButton(type: .system)
@@ -1191,8 +1204,11 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     }
 
     /// the Google Cast icon (Assets: cast), at a size, tinted as the other buttons
+    /// the Google Cast icon (Assets: cast), filled in while casting (cast-connected)
     private func castIcon(_ size: CGFloat) {
-        guard let cast = UIImage(named: "cast") else { return }
+        castIconSize = size
+        castIconOn = engine.cast != nil
+        guard let cast = UIImage(named: castIconOn ? "cast-connected" : "cast") else { return }
         let image = UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { _ in
             cast.draw(in: CGRect(x: 0, y: 0, width: size, height: size))
         }.withRenderingMode(.alwaysTemplate)
@@ -1555,6 +1571,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         castNote.text = text
         castNote.isHidden = text == nil || mode == .mini
         castButton.tintColor = engine.cast != nil ? item.accent : .white
+        if (engine.cast != nil) != castIconOn, castIconSize > 0 { castIcon(castIconSize) }
     }
 
     /// the phone's own player playing to AirPlay, or a Chromecast: its clock, and the end of a film
