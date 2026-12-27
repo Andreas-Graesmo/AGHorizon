@@ -43,6 +43,13 @@ struct PlayerItem {
 
     /// What a Chromecast plays (#84), fetching it through the phone: the stream the phone's own player could open
     /// (HLS, MP4), or a film's file (MKV, which newer Chromecasts and Google TVs play). nil: nothing it can play.
+    /// a Matroska film from the provider, which the phone repackages for an Apple TV (AirPlay with the picture)
+    var airplayFilm: URL? {
+        guard airplay == nil, let s = source, s.scheme?.lowercased().hasPrefix("http") == true,
+              s.pathExtension.lowercased() == "mkv" else { return nil }
+        return s
+    }
+
     var cast: (url: URL, type: String)? {
         for u in [airplay, source].compactMap({ $0 }) where u.scheme?.lowercased().hasPrefix("http") == true {
             if let t = CastSession.contentType(u) { return (u, t) }
@@ -1535,7 +1542,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             let airplayOn = Self.airplayRoute
             if n != nil { self.engine.note("sound: \(airplayOn ? "to AirPlay" : "on the phone") (\(reason.rawValue))") }
             if airplayOn, self.engine.airplay == nil, self.engine.cast == nil {
-                if let url = self.item.airplay {
+                if let url = self.item.airplay ?? self.item.airplayFilm {
                     self.started = true
                     self.engine.startAirPlay(url)
                 } else {

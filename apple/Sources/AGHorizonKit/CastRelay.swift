@@ -11,6 +11,8 @@ import Network
 /// take, is served as fragmented MP4 instead (TSRemux), the picture and sound untouched:
 ///   i                    its init segment (EXT-X-MAP)
 ///   f?u=<segment>&n=<n>  a segment, repackaged
+/// and a Matroska film (MKV), which they don't play at all, as HLS with fragmented MP4 (MKVRemux), read in byte ranges:
+///   v.m3u8?u=<film>      its playlist;  i  its init segment;  k?n=<n>  a segment
 /// One stream at a time, under 128 random bits; anything else answers 404.
 public final class CastRelay: @unchecked Sendable {
     public static let shared = CastRelay()
@@ -32,6 +34,9 @@ public final class CastRelay: @unchecked Sendable {
     private var deciding: [(Bool) -> Void] = []
     /// the last segments fetched, by their address (the one looked at to decide is fetched once)
     private var cached: [(URL, Data)] = []
+    /// the Matroska film repackaged, once its playlist was asked for
+    private var film: (link: URL, remux: MKVRemux, segments: [MKVRemux.Segment])?
+    private var filmCache: (Int, Data)?
     private lazy var fetcher: URLSession = {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 20
@@ -48,7 +53,8 @@ public final class CastRelay: @unchecked Sendable {
         guard let s = link.scheme?.lowercased(), s == "http" || s == "https" else { return nil }
         guard let host = host ?? Self.wifiAddress(), let port = await start() else { return nil }
         let t = Self.randomToken()
-        let file = Self.isPlaylist(link) ? "p.m3u8" : "s"
+        let mkv = repackage && link.pathExtension.lowercased() == "mkv"
+        let file = mkv ? "v.m3u8" : Self.isPlaylist(link) ? "p.m3u8" : "s"
         let h = host.contains(":") ? "[\(host)]" : host
         let b = "http://\(h):\(port)/c/\(t)/"
         queue.sync {
@@ -61,6 +67,8 @@ public final class CastRelay: @unchecked Sendable {
             remux = nil
             deciding = []
             cached = []
+            film = nil
+            filmCache = nil
         }
         return URL(string: b + "\(file)?u=\(Self.encode(link.absoluteString))")
     }
@@ -324,8 +332,12 @@ public final class CastRelay: @unchecked Sendable {
             conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
             return
         }
-        if path.count == 3, path[0] == "c", !token.isEmpty, path[1] == token, path[2] == "i" || path[2] == "f" {
-            serveRepackaged(conn, path[2], comps, head: method == "HEAD")
+        if path.count == 3, path[0] == "c", !token.isEmpty, path[1] == token, ["i", "f", "k", "v.m3u8"].contains(path[2]) {
+            if path[2] == "v.m3u8" || path[2] == "k" || (path[2] == "i" && film != nil) {
+                serveFilm(conn, path[2], comps, head: method == "HEAD")
+            } else {
+                serveRepackaged(conn, path[2], comps, head: method == "HEAD")
+            }
             return
         }
         guard path.count == 3, path[0] == "c", !token.isEmpty, path[1] == token,
@@ -403,6 +415,125 @@ public final class CastRelay: @unchecked Sendable {
             }
             self.log("fragment", "TV fetched a repackaged segment")
             self.send(conn, f, type: "video/mp4", head: head)
+        }
+    }
+
+    // MARK: a Matroska film, for an Apple TV
+
+    /// Bytes [from, to] of the film (with the app's user agent), and the film's whole size. Answers on the queue.
+    private func bytes(_ u: URL, _ from: Int, _ to: Int, _ done: @escaping (Data?, Int?) -> Void) {
+        var r = URLRequest(url: u)
+        if !ua.isEmpty { r.setValue(ua, forHTTPHeaderField: "User-Agent") }
+        r.setValue("bytes=\(from)-\(to)", forHTTPHeaderField: "Range")
+        let t = token
+        fetcher.dataTask(with: r) { [weak self] data, response, _ in
+            guard let self else { return }
+            self.queue.async {
+                let h = response as? HTTPURLResponse
+                let status = h?.statusCode ?? 0
+                guard self.token == t, let data, status == 206 || (status == 200 && from == 0) else {
+                    self.log("range \(status)", "The film: the provider answered \(status) to a part of it", always: true)
+                    done(nil, nil)
+                    return
+                }
+                // "bytes 0-1048575/1234567890"
+                let total = (h?.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last).flatMap { Int($0) }
+                    ?? (status == 200 ? data.count : nil)
+                // a server that sends the whole film for a part of it: only the part asked for
+                if status == 200, data.count > to - from + 1 { done(data.prefix(to - from + 1), total); return }
+                done(data, total)
+            }
+        }.resume()
+    }
+
+    private func serveFilm(_ conn: NWConnection, _ what: String, _ comps: URLComponents, head: Bool) {
+        let q = comps.queryItems ?? []
+        switch what {
+        case "v.m3u8":
+            guard let u = q.first(where: { $0.name == "u" })?.value.flatMap({ URL(string: $0) }) else { reply(conn, "404 Not Found"); return }
+            if let f = film, f.link == u {
+                send(conn, Data(MKVRemux.playlist(f.segments).utf8), type: "application/vnd.apple.mpegurl", head: head)
+                return
+            }
+            openFilm(u) { [weak self] ok in
+                guard let self else { return }
+                guard ok, let f = self.film else { self.reply(conn, "502 Bad Gateway", cors: true); return }
+                self.send(conn, Data(MKVRemux.playlist(f.segments).utf8), type: "application/vnd.apple.mpegurl", head: head)
+            }
+        case "i":
+            guard let f = film else { reply(conn, "404 Not Found"); return }
+            log("init", "TV fetched the repackaged film's start")
+            send(conn, f.remux.initSegment(), type: "video/mp4", head: head)
+        default:
+            guard let f = film, let n = q.first(where: { $0.name == "n" })?.value.flatMap({ Int($0) }),
+                  f.segments.indices.contains(n) else { reply(conn, "404 Not Found"); return }
+            let seg = f.segments[n]
+            let make = { [weak self] (data: Data) in
+                guard let self else { return }
+                guard let out = f.remux.fragment(data, sequence: n + 1) else {
+                    self.log("no fragment", "A part of the film couldn't be repackaged", always: true)
+                    self.reply(conn, "502 Bad Gateway", cors: true)
+                    return
+                }
+                self.log("fragment", "TV fetched a repackaged part of the film")
+                self.send(conn, out, type: "video/mp4", head: head)
+            }
+            if let c = filmCache, c.0 == n { make(c.1); return }
+            bytes(f.link, seg.start, seg.end - 1) { [weak self] data, _ in
+                guard let data else { self?.reply(conn, "502 Bad Gateway", cors: true); return }
+                self?.filmCache = (n, data)
+                make(data)
+            }
+        }
+    }
+
+    /// The film's start (its tracks), its index (cues) and its first part (the sound's settings): its playlist
+    private func openFilm(_ u: URL, _ done: @escaping (Bool) -> Void) {
+        bytes(u, 0, (1 << 20) - 1) { [weak self] head, total in
+            guard let self else { return }
+            guard let head, let total else { done(false); return }
+            let m: MKVRemux
+            do {
+                m = try MKVRemux(head: head)
+            } catch {
+                let why = (error as? MKVRemux.Failure).map { f -> String in
+                    switch f {
+                    case .notMKV: return "it isn't a Matroska file"
+                    case .noVideo: return "its picture isn't H.264 or H.265"
+                    case .noSound: return "its sound isn't AAC, AC-3 or E-AC-3 (DTS and TrueHD can't go to an Apple TV)"
+                    }
+                } ?? "\(error)"
+                self.log("film no", "The film can't be repackaged: \(why)", always: true)
+                done(false)
+                return
+            }
+            guard let at = m.cuesAt, at < total else {
+                self.log("film no", "The film can't be repackaged: it has no index to seek by", always: true)
+                done(false)
+                return
+            }
+            self.bytes(u, at, min(total - 1, at + (16 << 20) - 1)) { [weak self] cues, _ in
+                guard let self else { return }
+                guard let cues else { done(false); return }
+                let segs = m.segments(cues: cues, from: at, fileSize: total)
+                guard let first = segs.first else {
+                    self.log("film no", "The film can't be repackaged: its index is empty", always: true)
+                    done(false)
+                    return
+                }
+                self.bytes(u, first.start, first.end - 1) { [weak self] data, _ in
+                    guard let self else { return }
+                    guard let data, m.prepare(data) else {
+                        self.log("film no", "The film can't be repackaged: its sound couldn't be read", always: true)
+                        done(false)
+                        return
+                    }
+                    self.filmCache = (0, data)
+                    self.film = (u, m, segs)
+                    self.log("film", "The film is \(m.summary): repackaged for the Apple TV (\(segs.count) parts)", always: true)
+                    done(true)
+                }
+            }
         }
     }
 
