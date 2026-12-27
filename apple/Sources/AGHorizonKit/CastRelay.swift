@@ -7,6 +7,10 @@ import Network
 /// from a server that sends CORS headers. So the TV fetches from the phone, which fetches from the provider:
 ///   http://<phone>:<port>/c/<token>/p.m3u8?u=<link>   a playlist, its addresses pointing back here
 ///   http://<phone>:<port>/c/<token>/s?u=<link>         anything else: segments, keys, an MP4 film (byte ranges pass)
+/// For an Apple TV (repackage), a live channel whose segments carry H.265 in MPEG-TS, which Apple's players don't
+/// take, is served as fragmented MP4 instead (TSRemux), the picture and sound untouched:
+///   i                    its init segment (EXT-X-MAP)
+///   f?u=<segment>&n=<n>  a segment, repackaged
 /// One stream at a time, under 128 random bits; anything else answers 404.
 public final class CastRelay: @unchecked Sendable {
     public static let shared = CastRelay()
@@ -21,13 +25,26 @@ public final class CastRelay: @unchecked Sendable {
     private var base = ""
     private var texts: [String: Data] = [:]
     private var told: Set<String> = []
+    /// an Apple TV: H.265 in MPEG-TS goes out as fragmented MP4
+    private var repackage = false
+    /// nil: not looked at yet; .some(nil): passed through as it is
+    private var remux: TSRemux??
+    private var deciding: [(Bool) -> Void] = []
+    /// the last segments fetched, by their address (the one looked at to decide is fetched once)
+    private var cached: [(URL, Data)] = []
+    private lazy var fetcher: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 20
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: cfg)
+    }()
     /// What the TV fetched and what the provider answered (the first of each kind, and every refusal), for the
     /// player's log. Called on the relay's own queue.
     public var onLog: ((String) -> Void)?
 
     /// The address the TV fetches `link` from, on this phone's address `host` (nil: its Wi-Fi address). It takes the
     /// place of the last one.
-    public func url(for link: URL, ua: String, host: String? = nil) async -> URL? {
+    public func url(for link: URL, ua: String, host: String? = nil, repackage: Bool = false) async -> URL? {
         guard let s = link.scheme?.lowercased(), s == "http" || s == "https" else { return nil }
         guard let host = host ?? Self.wifiAddress(), let port = await start() else { return nil }
         let t = Self.randomToken()
@@ -40,6 +57,10 @@ public final class CastRelay: @unchecked Sendable {
             base = b
             texts = [:]
             told = []
+            self.repackage = repackage
+            remux = nil
+            deciding = []
+            cached = []
         }
         return URL(string: b + "\(file)?u=\(Self.encode(link.absoluteString))")
     }
@@ -303,6 +324,10 @@ public final class CastRelay: @unchecked Sendable {
             conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
             return
         }
+        if path.count == 3, path[0] == "c", !token.isEmpty, path[1] == token, path[2] == "i" || path[2] == "f" {
+            serveRepackaged(conn, path[2], comps, head: method == "HEAD")
+            return
+        }
         guard path.count == 3, path[0] == "c", !token.isEmpty, path[1] == token,
               let u = comps.queryItems?.first(where: { $0.name == "u" })?.value.flatMap({ URL(string: $0) }),
               let s = u.scheme?.lowercased(), s == "http" || s == "https" else {
@@ -326,6 +351,134 @@ public final class CastRelay: @unchecked Sendable {
             }
         }
         pipe.open(u, ua: ua, range: range, queue: queue)
+    }
+
+    // MARK: repackaging (an Apple TV, H.265 in MPEG-TS)
+
+    private func send(_ conn: NWConnection, _ body: Data, type: String, head: Bool) {
+        let h = "HTTP/1.1 200 OK\r\n\(Self.cors)Content-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+        var out = Data(h.utf8)
+        if !head { out.append(body) }
+        conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
+    }
+
+    /// A segment from the provider (with the app's user agent), or from the last few fetched. Answers on the queue.
+    private func segment(_ u: URL, _ done: @escaping (Data?) -> Void) {
+        if let hit = cached.first(where: { $0.0 == u }) { done(hit.1); return }
+        var r = URLRequest(url: u)
+        if !ua.isEmpty { r.setValue(ua, forHTTPHeaderField: "User-Agent") }
+        let t = token
+        fetcher.dataTask(with: r) { [weak self] data, response, _ in
+            guard let self else { return }
+            self.queue.async {
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard self.token == t, let data, (200..<300).contains(status) else {
+                    self.log("refused \(status)", "TV asked for a segment: the provider answered \(status)", always: true)
+                    done(nil)
+                    return
+                }
+                self.cached.append((u, data))
+                if self.cached.count > 4 { self.cached.removeFirst() }
+                done(data)
+            }
+        }.resume()
+    }
+
+    private func serveRepackaged(_ conn: NWConnection, _ what: String, _ comps: URLComponents, head: Bool) {
+        guard case let .some(.some(r)) = remux else { reply(conn, "404 Not Found"); return }
+        if what == "i" {
+            log("init", "TV fetched the repackaged stream's start")
+            send(conn, r.initSegment(), type: "video/mp4", head: head)
+            return
+        }
+        let q = comps.queryItems ?? []
+        guard let u = q.first(where: { $0.name == "u" })?.value.flatMap({ URL(string: $0) }),
+              let n = q.first(where: { $0.name == "n" })?.value.flatMap({ Int($0) }) else { reply(conn, "404 Not Found"); return }
+        segment(u) { [weak self] data in
+            guard let self else { return }
+            guard let data, let f = r.fragment(data, sequence: n) else {
+                if data != nil { self.log("not ts", "A segment couldn't be repackaged", always: true) }
+                self.reply(conn, "502 Bad Gateway", cors: true)
+                return
+            }
+            self.log("fragment", "TV fetched a repackaged segment")
+            self.send(conn, f, type: "video/mp4", head: head)
+        }
+    }
+
+    /// A media playlist for an Apple TV: as fragmented MP4 when its segments carry H.265 in MPEG-TS (looked at once,
+    /// on the first segment), else as it is. Answers on the queue.
+    fileprivate func playlistForTV(_ text: String, base: URL, _ done: @escaping (String) -> Void) {
+        let plain = { done(Self.rewrite(text, base: base)) }
+        guard repackage, text.contains("#EXTINF"), !text.contains("#EXT-X-MAP"),
+              !text.contains("METHOD=AES"), !text.contains("METHOD=SAMPLE-AES"),
+              let first = Self.segments(text, base: base).first else { plain(); return }
+        let answer = { [weak self] in
+            guard let self else { return }
+            if case .some(.some) = self.remux { done(Self.rewriteFMP4(text, base: base)) } else { plain() }
+        }
+        if remux != nil { answer(); return }
+        deciding.append({ _ in answer() })
+        guard deciding.count == 1 else { return }
+        segment(first) { [weak self] data in
+            guard let self else { return }
+            var r: TSRemux?
+            if let data, let x = try? TSRemux(data) {
+                if x.tracks.contains(where: { $0.codec == "hevc" }) {
+                    r = x
+                    self.log("repackaged", "The stream is \(x.summary): repackaged for the Apple TV", always: true)
+                } else {
+                    self.log("as it is", "The stream is \(x.summary): sent as it is", always: true)
+                }
+            }
+            self.remux = .some(r)
+            let waiting = self.deciding
+            self.deciding = []
+            for w in waiting { w(r != nil) }
+        }
+    }
+
+    /// The segments' addresses in a media playlist, in order
+    static func segments(_ text: String, base: URL) -> [URL] {
+        text.components(separatedBy: "\n").compactMap { raw -> URL? in
+            let l = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !l.isEmpty, !l.hasPrefix("#") else { return nil }
+            return URL(string: l, relativeTo: base)?.absoluteURL
+        }
+    }
+
+    /// A media playlist with its segments repackaged: version 7, the init segment (i), and each segment as f with its
+    /// number in the stream (the playlist's media sequence and its place)
+    static func rewriteFMP4(_ text: String, base: URL) -> String {
+        var out: [String] = []
+        var sequence = 0
+        var mapped = false
+        var hadVersion = false
+        for raw in text.components(separatedBy: "\n") {
+            let line = raw.hasSuffix("\r") ? String(raw.dropLast()) : raw
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("#EXT-X-VERSION:") {
+                out.append("#EXT-X-VERSION:7")
+                hadVersion = true
+            } else if t.hasPrefix("#EXT-X-MEDIA-SEQUENCE:") {
+                sequence = Int(t.dropFirst("#EXT-X-MEDIA-SEQUENCE:".count).trimmingCharacters(in: .whitespaces)) ?? 0
+                out.append(line)
+            } else if t.hasPrefix("#EXTINF") || t.hasPrefix("#EXT-X-DISCONTINUITY") && !mapped {
+                if !mapped {
+                    out.append("#EXT-X-MAP:URI=\"i\"")
+                    mapped = true
+                }
+                out.append(line)
+            } else if t.isEmpty || t.hasPrefix("#") {
+                out.append(line)
+            } else {
+                let abs = URL(string: t, relativeTo: base)?.absoluteURL.absoluteString ?? t
+                out.append("f?u=\(encode(abs))&n=\(sequence + 1)")
+                sequence += 1
+            }
+        }
+        if !hadVersion, let i = out.firstIndex(where: { $0.hasPrefix("#EXTM3U") }) { out.insert("#EXT-X-VERSION:7", at: i + 1) }
+        return out.joined(separator: "\n")
     }
 
     private func reply(_ conn: NWConnection, _ status: String, cors: Bool = false) {
@@ -451,8 +604,16 @@ public final class CastRelay: @unchecked Sendable {
                         relay?.log("codecs", "The playlist says \(text[r])")
                     }
                     if text.hasPrefix("#EXTM3U") || text.hasPrefix("\u{feff}#EXTM3U") {
-                        out = Data(CastRelay.rewrite(text, base: finalURL ?? task.originalRequest?.url ?? URL(string: "http://x/")!).utf8)
-                        type = "application/vnd.apple.mpegurl"
+                        let base = finalURL ?? task.originalRequest?.url ?? URL(string: "http://x/")!
+                        relay?.playlistForTV(text, base: base) { [weak self] rewritten in
+                            guard let self, !self.closed else { return }
+                            let out = Data(rewritten.utf8)
+                            self.answer("HTTP/1.1 200 OK\r\n\(CastRelay.cors)Content-Type: application/vnd.apple.mpegurl\r\nContent-Length: \(out.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
+                            if !self.headOnly { self.waitingData.append(out); self.size += out.count }
+                            self.ended = true
+                            self.pump()
+                        }
+                        return
                     } else {
                         relay?.log("not hls", "The provider's playlist isn't HLS (\(body.count) bytes)", always: true)
                         out = body

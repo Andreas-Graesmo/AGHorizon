@@ -666,7 +666,7 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         let at = item.live ? 0 : position
         Task { @MainActor in
             await self.freeProvider()
-            let relayed = await CastRelay.shared.url(for: url, ua: item.ua)
+            let relayed = await CastRelay.shared.url(for: url, ua: item.ua, repackage: true)
             self.airplayStarting = false
             guard self.current?.url == item.url, self.cast == nil else { return }
             self.note(relayed != nil ? "AirPlay: the TV opens it through the phone" : "AirPlay: the TV opens it from the provider")
