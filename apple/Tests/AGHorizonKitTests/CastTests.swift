@@ -62,6 +62,24 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(m[3], "s?u=" + CastRelay.encode("http://prov.example/seg/1.ts?x=1"))
     }
 
+    func testTSFormats() {
+        func packet(pid: Int, _ section: [UInt8]) -> [UInt8] {
+            var p: [UInt8] = [0x47, 0x40 | UInt8(pid >> 8), UInt8(pid & 0xff), 0x10, 0x00] + section
+            p += [UInt8](repeating: 0xff, count: 188 - p.count)
+            return p
+        }
+        // PAT: program 1 -> PMT on PID 0x100
+        let pat: [UInt8] = [0x00, 0xb0, 0x0d, 0x00, 0x01, 0xc1, 0x00, 0x00, 0x00, 0x01, 0xe1, 0x00, 0, 0, 0, 0]
+        // PMT: PCR PID, no program info; H.265 video on 0x101, AAC on 0x102, AC-3 (DVB descriptor) on 0x103
+        let es: [UInt8] = [0x24, 0xe1, 0x01, 0xf0, 0x00, 0x0f, 0xe1, 0x02, 0xf0, 0x00, 0x06, 0xe1, 0x03, 0xf0, 0x02, 0x6a, 0x00]
+        let len = 9 + es.count + 4
+        let pmt: [UInt8] = [0x02, 0xb0, UInt8(len), 0x00, 0x01, 0xc1, 0x00, 0x00, 0xe1, 0x01, 0xf0, 0x00] + es + [0, 0, 0, 0]
+        let ts = Data(packet(pid: 0, pat) + packet(pid: 0x100, pmt))
+        XCTAssertEqual(CastRelay.tsFormats(ts), "H.265 video, AAC + AC-3 sound")
+        XCTAssertNil(CastRelay.tsFormats(Data(packet(pid: 0, pat))))   // no map yet
+        XCTAssertNil(CastRelay.tsFormats(Data("not a stream".utf8)))
+    }
+
     func testSRTtoVTT() {
         let srt = "\u{feff}1\r\n00:00:01,500 --> 00:00:03,000\r\nHello\r\n\r\n2\r\n00:00:04,000 --> 00:00:05,250\r\n42\r\nthere\r\n"
         let v = CastRelay.vtt(fromSRT: srt).components(separatedBy: "\n")

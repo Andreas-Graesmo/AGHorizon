@@ -119,6 +119,68 @@ public final class CastRelay: @unchecked Sendable {
         return (found.first { $0.name == "en0" } ?? found.first { $0.name.hasPrefix("en") } ?? found.first)?.ip
     }
 
+    // MARK: what a stream carries
+
+    /// The video and sound formats an MPEG-TS stream says it carries (its program map), e.g. "H.265 video, AAC sound";
+    /// nil until the map has come by
+    static func tsFormats(_ d: Data) -> String? {
+        let b = [UInt8](d)
+        guard let start = (0..<min(188, b.count)).first(where: { i in b[i] == 0x47 && (i + 188 >= b.count || b[i + 188] == 0x47) })
+        else { return nil }
+        var pmtPids: Set<Int> = []
+        var i = start
+        while i + 188 <= b.count {
+            defer { i += 188 }
+            guard b[i] == 0x47 else { continue }
+            let pid = Int(b[i + 1] & 0x1f) << 8 | Int(b[i + 2])
+            guard b[i + 1] & 0x40 != 0 else { continue }   // a section starts here
+            var p = i + 4
+            if b[i + 3] & 0x20 != 0 { p += 1 + Int(b[i + 4]) }   // adaptation field
+            guard p < i + 188 else { continue }
+            p += 1 + Int(b[p])   // pointer field
+            guard p + 8 <= i + 188 else { continue }
+            let table = b[p]
+            let len = Int(b[p + 1] & 0x0f) << 8 | Int(b[p + 2])
+            let end = min(i + 188, p + 3 + len - 4)
+            if pid == 0, table == 0x00 {
+                var q = p + 8
+                while q + 4 <= end {
+                    let program = Int(b[q]) << 8 | Int(b[q + 1])
+                    if program != 0 { pmtPids.insert(Int(b[q + 2] & 0x1f) << 8 | Int(b[q + 3])) }
+                    q += 4
+                }
+            } else if pmtPids.contains(pid), table == 0x02, p + 12 <= end {
+                var q = p + 12 + (Int(b[p + 10] & 0x0f) << 8 | Int(b[p + 11]))
+                var video: [String] = [], sound: [String] = []
+                while q + 5 <= end {
+                    let type = b[q]
+                    let info = Int(b[q + 3] & 0x0f) << 8 | Int(b[q + 4])
+                    switch type {
+                    case 0x1b: video.append("H.264")
+                    case 0x24: video.append("H.265")
+                    case 0x01, 0x02: video.append("MPEG-2")
+                    case 0x10: video.append("MPEG-4")
+                    case 0x0f, 0x11: sound.append("AAC")
+                    case 0x03, 0x04: sound.append("MP2")
+                    case 0x81: sound.append("AC-3")
+                    case 0x87: sound.append("E-AC-3")
+                    case 0x06:
+                        // private data: AC-3 / E-AC-3 by their descriptor (DVB), else subtitles or teletext
+                        let desc = q + 5 < end ? b[q + 5] : 0
+                        if desc == 0x6a { sound.append("AC-3") } else if desc == 0x7a { sound.append("E-AC-3") }
+                    default: break
+                    }
+                    q += 5 + info
+                }
+                guard !video.isEmpty || !sound.isEmpty else { return nil }
+                let v = video.isEmpty ? "no video" : video.joined(separator: " + ") + " video"
+                let a = sound.isEmpty ? "no sound it names" : sound.joined(separator: " + ") + " sound"
+                return "\(v), \(a)"
+            }
+        }
+        return nil
+    }
+
     // MARK: playlists
 
     /// A playlist with its addresses pointing back here (relative: the TV resolves them against the playlist's own
@@ -293,6 +355,8 @@ public final class CastRelay: @unchecked Sendable {
         private var closed = false
         private var answered = false
         private var paused = false
+        /// the start of the stream, to tell its video format (What happened)
+        private var sniff = Data()
 
         init(conn: NWConnection, relay: CastRelay, playlist: Bool, headOnly: Bool) {
             self.conn = conn
@@ -363,6 +427,13 @@ public final class CastRelay: @unchecked Sendable {
                 if body.count > 8 * 1024 * 1024 { close() }
                 return
             }
+            if sniff.count < 64 * 1024 {
+                sniff.append(data)
+                if let f = CastRelay.tsFormats(sniff) {
+                    relay?.log("format", "The stream carries \(f)")
+                    sniff = Data(count: 64 * 1024)   // found: look no more
+                }
+            }
             waitingData.append(data)
             size += data.count
             // the TV reads slower than the provider sends: wait for it
@@ -376,6 +447,9 @@ public final class CastRelay: @unchecked Sendable {
                     let text = String(decoding: body, as: UTF8.self)
                     let out: Data
                     let type: String
+                    if let r = text.range(of: #"CODECS="[^"]*""#, options: .regularExpression) {
+                        relay?.log("codecs", "The playlist says \(text[r])")
+                    }
                     if text.hasPrefix("#EXTM3U") || text.hasPrefix("\u{feff}#EXTM3U") {
                         out = Data(CastRelay.rewrite(text, base: finalURL ?? task.originalRequest?.url ?? URL(string: "http://x/")!).utf8)
                         type = "application/vnd.apple.mpegurl"
