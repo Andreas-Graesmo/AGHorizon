@@ -401,6 +401,26 @@ public final class TSRemux {
         return out
     }
 
+    /// AAC's configuration box, around its AudioSpecificConfig
+    static func esds(_ asc: [UInt8]) -> [UInt8] {
+        let dsi = u8(0x05) + u8(asc.count) + asc
+        let dcd = u8(0x04) + u8(13 + dsi.count) + u8(0x40) + u8(0x15) + zeros(3) + u32(0) + u32(0) + dsi
+        let sl = u8(0x06) + u8(1) + u8(2)
+        let es = u8(0x03) + u8(3 + dcd.count + sl.count) + u16(1) + u8(0) + dcd + sl
+        return full("esds", 0, 0, es)
+    }
+
+    /// AAC from its AudioSpecificConfig (a film's track), raw frames of 1024 samples
+    static func aacTrack(asc: [UInt8], channels: Int, id: Int) -> Track? {
+        guard asc.count >= 2 else { return nil }
+        let sri = Int(asc[0] & 7) << 1 | Int(asc[1] >> 7)
+        guard sri < aacRates.count else { return nil }
+        let rate = aacRates[sri]
+        let entry = box("mp4a", zeros(6) + u16(1) + zeros(8) + u16(channels) + u16(16) + u32(0) + u32(rate << 16), esds(asc))
+        return Track(codec: "aac", video: false, id: id, timescale: rate, entry: entry, width: 0, height: 0,
+                     paramTypes: [], keyTypes: [], hevc: false, rate: rate, perFrame: 1024)
+    }
+
     static func audioTrack(_ kind: String, _ pes: [PES], id: Int) -> Track? {
         let data = pes[0].data
         let rate: Int, per: Int, chans: Int, fourcc: String, config: [UInt8]
@@ -410,12 +430,7 @@ public final class TSRemux {
             rate = aacRates[f.1]
             per = 1024
             chans = f.2 == 0 ? 2 : f.2
-            let asc = u16(f.0 << 11 | f.1 << 7 | f.2 << 3)
-            let dsi = u8(0x05) + u8(asc.count) + asc
-            let dcd = u8(0x04) + u8(13 + dsi.count) + u8(0x40) + u8(0x15) + zeros(3) + u32(0) + u32(0) + dsi
-            let sl = u8(0x06) + u8(1) + u8(2)
-            let es = u8(0x03) + u8(3 + dcd.count + sl.count) + u16(1) + u8(0) + dcd + sl
-            config = full("esds", 0, 0, es)
+            config = esds(u16(f.0 << 11 | f.1 << 7 | f.2 << 3))
             fourcc = "mp4a"
         case "ac3":
             guard let f = ac3(data).first.map({ Array($0) }) else { return nil }
@@ -511,19 +526,26 @@ public final class TSRemux {
                 }
             }
         }
+        Self.setDurations(&out, last: t.video ? 3600 : t.perFrame)
+        return out
+    }
+
+    /// each sample lasts until the next; the last as long as the one before it
+    static func setDurations(_ out: inout [Sample], last: Int) {
         for k in out.indices {
             if k + 1 < out.count {
                 out[k].duration = out[k + 1].dts - out[k].dts
             } else {
-                out[k].duration = k > 0 ? out[k - 1].duration : (t.video ? 3600 : t.perFrame)
+                out[k].duration = k > 0 ? out[k - 1].duration : last
             }
         }
-        return out
     }
 
     // MARK: - out
 
-    public func initSegment() -> Data {
+    public func initSegment() -> Data { Self.initSegment(tracks) }
+
+    static func initSegment(_ tracks: [Track]) -> Data {
         typealias S = TSRemux
         let ftyp = S.box("ftyp", Array("iso6".utf8) + S.u32(0) + Array("iso6mp41".utf8))
         let mvhd = S.full("mvhd", 0, 0, S.u32(0) + S.u32(0) + S.u32(1000) + S.u32(0) + S.u32(0x00010000) + S.u16(0x0100)
@@ -555,6 +577,12 @@ public final class TSRemux {
             let s = samples(t, pes)
             if !s.isEmpty { per.append((t, s)) }
         }
+        return S.fragment(per, sequence: sequence)
+    }
+
+    /// moof + mdat for the samples of each track, their durations set
+    static func fragment(_ per: [(Track, [Sample])], sequence: Int) -> Data? {
+        typealias S = TSRemux
         guard !per.isEmpty else { return nil }
         func moof(_ offsets: [Int]) -> [UInt8] {
             var trafs: [UInt8] = []
