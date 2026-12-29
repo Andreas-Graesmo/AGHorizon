@@ -540,11 +540,24 @@ test('static files: types, index, missing, outside the folder', async () => {
 test('capabilities, and what isn\'t there', async () => {
   const r = await req('/api/capabilities');
   assert.strictEqual(r.headers['content-type'], 'application/json; charset=utf-8');
-  assert.deepStrictEqual(r.json(), { ffmpeg: true, opensubtitles: true, tmdb: true });
+  assert.deepStrictEqual(r.json(), { ffmpeg: true, cast: true, opensubtitles: true, tmdb: true });
   for (const [m, p] of [['GET', '/api/nothing'], ['POST', '/api/fetch'], ['GET', '/api/epg'], ['POST', '/api/capabilities']]) {
     const x = await req(p, { method: m, body: m === 'POST' ? '{}' : undefined });
     assert.deepStrictEqual([x.status, x.text], [404, 'Not found'], `${m} ${p}`);
   }
+});
+
+test('cast: nothing cast yet, and what it refuses', async () => {
+  const st = await req('/api/cast/status');
+  assert.deepStrictEqual([st.status, st.json()], [200, { active: false, error: null }]);
+  const post = (p, body) => req(p, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
+  const play = await post('/api/cast/control', { action: 'play' });
+  assert.deepStrictEqual([play.status, play.json().error], [409, 'Nothing is being cast']);
+  assert.strictEqual((await post('/api/cast/control', { action: 'stop' })).status, 200);
+  const bad = await post('/api/cast/lan', { url: 'file:///etc/passwd', mode: 'hls' });
+  assert.strictEqual(bad.status, 400);
+  const mode = await post('/api/cast/lan', { url: 'http://example.com/a.mp4', mode: 'other' });
+  assert.deepStrictEqual([mode.status, mode.json().error], [400, 'Unknown cast mode']);
 });
 
 test('a body no route reads is read before the answer (Windows reset the connection instead of closing it)', async () => {

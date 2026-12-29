@@ -8,6 +8,7 @@
 // PlayerController (PlayerController.swift) says what to play and where, and hears back from it through onEvent:
 //   { token, type: 'time' | 'closed' | 'ended' | 'next' | 'picked' | 'expand' | 'error', ... }
 
+import AGHorizonKit
 import AVFoundation
 import AVKit
 import CoreMedia
@@ -34,6 +35,27 @@ struct PlayerItem {
     var options: [String] = []
     /// subtitle files to add (a download's saved .srt files); the first with `on` is turned on
     var subFiles: [(url: URL, on: Bool)] = []
+    /// the same stream as the phone's own player can open it (HLS, MP4), for AirPlay with the picture; nil when it
+    /// can't (then AirPlay carries the sound only)
+    var airplay: URL? = nil
+    /// the provider's own address (http), when it isn't what plays on the phone (a live channel through the app)
+    var source: URL? = nil
+
+    /// What a Chromecast plays (#84), fetching it through the phone: the stream the phone's own player could open
+    /// (HLS, MP4), or a film's file (MKV, which newer Chromecasts and Google TVs play). nil: nothing it can play.
+    /// a Matroska film from the provider, which the phone repackages for an Apple TV (AirPlay with the picture)
+    var airplayFilm: URL? {
+        guard airplay == nil, let s = source, s.scheme?.lowercased().hasPrefix("http") == true,
+              s.pathExtension.lowercased() == "mkv" else { return nil }
+        return s
+    }
+
+    var cast: (url: URL, type: String)? {
+        for u in [airplay, source].compactMap({ $0 }) where u.scheme?.lowercased().hasPrefix("http") == true {
+            if let t = CastSession.contentType(u) { return (u, t) }
+        }
+        return nil
+    }
 
     /// "#ff7a59" or "rgb(255, 122, 89)", as the page's --accent gives it
     static func color(_ s: String?) -> UIColor {
@@ -203,9 +225,27 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
     /// Picture's button showed the old state from it
     private(set) var playing = false
     private(set) var live = false
+    /// Casting (#84): the Chromecast playing the stream, fetching it through the phone (CastRelay); VLC stands
+    /// still meanwhile, and the controls work the TV. nil: playing on the phone.
+    private(set) var cast: CastSession?
+    /// what is being cast, from where: the film's length here, as a TV may not know it
+    private var castDuration = 0.0
+    /// the TV said something (where it is, playing or paused), or casting ended there: (ended, why)
+    var onCast: ((_ ended: Bool, _ why: String?) -> Void)?
+    /// AirPlay with the picture: VLC can't send video there, so the phone's own player plays the same stream and iOS
+    /// sends it to the Apple TV; nil otherwise
+    private(set) var airplay: AVPlayer?
+    let airplayLayer = AVPlayerLayer()
+    private var airplayWatch: NSKeyValueObservation?
+    private var externalWatch: NSKeyValueObservation?
+    /// the phone's player went to the TV, and later came back from it (AirPlay turned off)
+    var onAirPlayExternal: ((Bool) -> Void)?
+    /// the phone's player couldn't open the stream: VLC took over again, and AirPlay carries the sound only
+    var onAirPlayFailed: (() -> Void)?
 
     init(surface: UIView) {
         _ = CleanAperture.install
+        VLCDialogs.shared.install()
         super.init()
         drawable.view = surface
         drawable.engine = self
@@ -265,9 +305,27 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
     }
 
     func play() {
+        if let c = cast {
+            note("play (cast)")
+            playing = true
+            c.play()
+            onState?()
+            return
+        }
+        if let a = airplay {
+            note("play (AirPlay)")
+            playing = true
+            a.play()
+            onState?()
+            return
+        }
         if live, let item = current, [.stopped, .error, .nothingSpecial].contains(player.state) {
             note("play: the stream had stopped, connecting again")
             load(item)   // a live stream that ended while paused: from where it is now
+            return
+        }
+        if !live, let item = current, [.stopped, .nothingSpecial].contains(player.state), player.media == nil {
+            load(item)
             return
         }
         note("play")
@@ -278,6 +336,20 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
     }
 
     func pause() {
+        if let c = cast {
+            note("pause (cast)")
+            playing = false
+            c.pause()
+            onState?()
+            return
+        }
+        if let a = airplay {
+            note("pause (AirPlay)")
+            playing = false
+            a.pause()
+            onState?()
+            return
+        }
         note(player.canPause ? "pause" : "pause (VLC says it can't)")
         playing = false
         player.pause()
@@ -285,10 +357,38 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         onState?()
     }
 
-    var position: Double { Double(player.time.value?.int64Value ?? 0) / 1000 }
-    var duration: Double { Double(player.media?.length.value?.int64Value ?? 0) / 1000 }
+    var position: Double {
+        if let c = cast { return max(0, c.status.now) }
+        if let a = airplay {
+            let t = CMTimeGetSeconds(a.currentTime())
+            return t.isFinite ? max(0, t) : 0
+        }
+        return Double(player.time.value?.int64Value ?? 0) / 1000
+    }
+    var duration: Double {
+        if let c = cast { return c.status.duration > 0 ? c.status.duration : castDuration }
+        if let a = airplay {
+            let d = a.currentItem.map { CMTimeGetSeconds($0.duration) } ?? 0
+            return d.isFinite ? max(0, d) : 0
+        }
+        return Double(player.media?.length.value?.int64Value ?? 0) / 1000
+    }
 
-    func load(_ item: PlayerItem) {
+    func load(_ item: PlayerItem, autoplay: Bool = true) {
+        if current?.url != item.url { addedSubs = [] }
+        if airplay != nil { endAirPlay(resume: false) }
+        if let c = cast {
+            // casting: the next one goes to the TV too, when it can
+            if item.cast != nil {
+                current = item
+                live = item.live
+                Task { @MainActor in try? await self.castLoad(c, item, at: item.live ? 0 : item.start, duration: 0) }
+                return
+            }
+            note("cast: the TV can't play this one, back to the phone")
+            endCast(resume: false)
+            onCast?(true, "This one can't be cast: it plays on the phone")
+        }
         guard let media = VLCMedia(url: item.url) else { return }
         buffering = true
         if !item.ua.isEmpty { media.addOption(":http-user-agent=\(item.ua)") }
@@ -305,7 +405,8 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         if !audio.isEmpty { media.addOption(":audio-language=\(audio)") }
         let subs = PlayerItem.languages(item.subLang)
         if !subs.isEmpty { media.addOption(":sub-language=\(subs)") }
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        // long-form video: AirPlay then takes the app for a video app, and an Apple TV picked gets the picture (#84)
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
         try? AVAudioSession.sharedInstance().setActive(true)
         live = item.live
         current = item
@@ -316,11 +417,14 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
         player.media = media
         for f in item.subFiles { player.addPlaybackSlave(f.url, type: .subtitle, enforce: f.on) }
         applySubtitleLook()
-        playing = true
-        player.play()
+        playing = autoplay
+        if autoplay { player.play() } else { note("waiting, paused") }
         pip?.invalidatePlaybackState()
         onState?()
     }
+
+    /// subtitle files added while it plays (OpenSubtitles): for the TV too, when casting
+    private(set) var addedSubs: [(url: URL, lang: String)] = []
 
     /// what is playing: a live stream that stopped while paused starts again from it
     private(set) var current: PlayerItem?
@@ -350,6 +454,14 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
     func seek(to t: Double) {
         let d = duration
         let at = d > 0 ? min(max(0, t), d - 1) : max(0, t)
+        if let c = cast {
+            c.seek(to: at)
+            return
+        }
+        if let a = airplay {
+            a.seek(to: CMTime(seconds: at, preferredTimescale: 600))
+            return
+        }
         player.time = VLCTime(number: NSNumber(value: Int64(at * 1000)))
         pip?.invalidatePlaybackState()
     }
@@ -361,7 +473,314 @@ final class PlayerEngine: NSObject, VLCMediaPlayerDelegate {
 
     func stop() {
         if inPip { pip?.stopPictureInPicture() }
+        if airplay != nil { endAirPlay(resume: false) }
+        if cast != nil { endCast(resume: false) }
         player.stop()
+    }
+
+    // MARK: casting
+
+    /// To a Chromecast: the app connects to it (the Cast protocol), the phone offers the stream on the network, and
+    /// the TV's player opens it from where the phone was. VLC stops meanwhile. Throws, with the phone playing on,
+    /// when the TV can't be reached or can't play it.
+    @MainActor
+    func startCast(to device: CastDevice) async throws {
+        guard let item = current, item.cast != nil else { throw CastError.failed("This stream can't be cast") }
+        if airplay != nil { endAirPlay(resume: true) }
+        if cast != nil { endCast(resume: false) }
+        note("cast: connecting to \(device.name)")
+        let s = CastSession(device: device)
+        cast = s
+        s.onStatus = { [weak self, weak s] st in
+            guard let self, let s, self.cast === s else { return }
+            self.castChanged(st)
+        }
+        let at = item.live ? 0 : position, d = duration
+        do {
+            try await s.connect()
+            try await castLoad(s, item, at: at, duration: d)
+        } catch {
+            note("cast: \(error.localizedDescription)")
+            if cast === s { endCast(resume: true, at: at) }
+            throw error
+        }
+    }
+
+    @MainActor
+    private func castLoad(_ s: CastSession, _ item: PlayerItem, at: Double, duration d: Double) async throws {
+        guard let what = item.cast else { throw CastError.failed("This stream can't be cast") }
+        await freeProvider()
+        watchRelay()
+        guard let url = await CastRelay.shared.url(for: what.url, ua: item.ua, host: s.localHost) else {
+            throw CastError.failed("The phone couldn't offer the stream on the network")
+        }
+        note("cast: \(s.device.name) opens it through the phone (\(what.type))")
+        castDuration = d
+        playing = true
+        onState?()
+        // subtitle files (a download's, OpenSubtitles'), as WebVTT from the phone: the TV can't show the ones
+        // inside the video file
+        var texts: [CastText] = []
+        var on: Int?
+        let files = item.subFiles.map { (url: $0.url, lang: "", on: $0.on) } + addedSubs.map { (url: $0.url, lang: $0.lang, on: false) }
+        for (i, f) in files.enumerated() {
+            guard let raw = try? String(contentsOf: f.url, encoding: .utf8) ?? String(contentsOf: f.url, encoding: .isoLatin1),
+                  let u = CastRelay.shared.text(CastRelay.vtt(fromSRT: raw), number: texts.count + 1) else { continue }
+            let name = f.lang.isEmpty ? f.url.deletingPathExtension().lastPathComponent : f.lang.uppercased()
+            texts.append(CastText(url: u, name: name, lang: f.lang))
+            if f.on || (castTextWanted != nil && i == files.count - 1 && castTextWanted == -1) { on = texts.count - 1 }
+        }
+        if let w = castTextWanted, w >= 0, w < texts.count { on = w }
+        castTexts = texts.map(\.name)
+        castTextOn = on
+        castTextWanted = nil
+        if !texts.isEmpty { note("cast: \(texts.count) subtitle file(s) to the TV") }
+        try await s.load(url, contentType: what.type, live: item.live, start: at, duration: d,
+                         title: item.title, subtitle: item.sub, image: nil, texts: texts, textOn: on)
+        note("cast: playing on \(s.device.name)")
+    }
+
+    /// the subtitles the TV has (their names), and the one shown
+    private(set) var castTexts: [String] = []
+    private(set) var castTextOn: Int?
+    /// the next cast load turns this one on (-1: the last, just added)
+    private var castTextWanted: Int?
+
+    func showCastText(_ i: Int?) {
+        castTextOn = i
+        cast?.showText(i)
+        note("cast: subtitles \(i.map { castTexts.indices.contains($0) ? castTexts[$0] : "?" } ?? "off")")
+    }
+
+    /// A subtitle file added while it plays: VLC shows it, and the TV gets it (it plays on from where it is)
+    func addSubtitle(_ file: URL, lang: String, select: Bool) {
+        addedSubs.append((file, lang))
+        guard let c = cast, var item = current else {
+            player.addPlaybackSlave(file, type: .subtitle, enforce: select)
+            return
+        }
+        if !item.live { item.start = position }
+        castTextWanted = select ? -1 : castTextOn
+        let at = item.live ? 0 : position, d = duration
+        Task { @MainActor in
+            do { try await self.castLoad(c, item, at: at, duration: d) } catch { self.note("cast: \(error.localizedDescription)") }
+        }
+    }
+
+    /// What the TV said: playing or paused, and the end
+    private func castChanged(_ st: CastStatus) {
+        let was = playing
+        if st.state == "PLAYING" || st.state == "BUFFERING" { playing = true } else if st.state == "PAUSED" { playing = false }
+        if was != playing { onState?() }
+        guard st.ended || st.state == "IDLE", let reason = st.ended ? "CLOSED" : st.idleReason else { onCast?(false, nil); return }
+        switch reason {
+        case "FINISHED":
+            note("cast: the TV played it to the end")
+            playing = false
+            onCast?(true, "FINISHED")
+        case "ERROR":
+            note("cast: the TV couldn't play the stream")
+            endCast(resume: true)
+            onCast?(true, "The TV couldn't play this stream: it plays on the phone")
+        case "CLOSED":
+            // the app was in the background, and iOS closed the connection: the TV plays on, so connect again
+            // to it, and never start the phone (the provider may allow one connection: the TV's would stop)
+            note("cast: the connection to the TV closed, connecting again")
+            reconnect()
+        default:
+            note("cast: stopped on the TV (\(reason))")
+            endCast(resume: true, autoplay: false)
+            onCast?(true, "Stopped on the TV")
+        }
+    }
+
+    private var reconnecting = false
+
+    /// To the TV again, to the player still playing there
+    func reconnect() {
+        guard let old = cast, !reconnecting else { return }
+        reconnecting = true
+        let last = old.status
+        old.onStatus = nil
+        old.close(stopTV: false)
+        let s = CastSession(device: old.device)
+        cast = s
+        s.onStatus = { [weak self, weak s] st in
+            guard let self, let s, self.cast === s, !self.reconnecting else { return }
+            self.castChanged(st)
+        }
+        onCast?(false, nil)
+        Task { @MainActor in
+            var ok = false
+            for attempt in 1...3 {
+                do {
+                    try await s.rejoin()
+                    ok = true
+                    break
+                } catch {
+                    self.note("cast: connecting again (\(attempt)): \(error.localizedDescription)")
+                    if case CastError.failed(let m) = error, m.hasPrefix("Nothing plays") { break }
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                }
+            }
+            self.reconnecting = false
+            guard self.cast === s else { return }
+            if ok {
+                self.note("cast: connected to \(s.device.name) again")
+                self.castChanged(s.status)
+            } else {
+                // nothing plays there any more, or it can't be reached: the phone waits, paused, where it was
+                self.endCast(resume: true, autoplay: false, at: last.now)
+                self.onCast?(true, "Lost \(s.device.name). Press play to watch on the phone, or cast again")
+            }
+        }
+    }
+
+    /// Back to this phone (resume: VLC from where the TV was)
+    func endCast(resume: Bool, autoplay: Bool = true, at: Double? = nil) {
+        guard let c = cast else { return }
+        let pos = at ?? position
+        note("cast: back to this phone")
+        c.onStatus = nil
+        c.close(stopTV: true)
+        CastRelay.shared.stop()
+        cast = nil
+        castTexts = []
+        castTextOn = nil
+        if resume, var item = current {
+            if !item.live { item.start = pos }
+            if autoplay {
+                load(item)
+            } else {
+                // paused: VLC opens it only when play is pressed
+                current = item
+                player.media = nil
+                playing = false
+                onState?()
+            }
+        } else {
+            playing = false
+            onState?()
+        }
+    }
+
+    /// AirPlay to a TV: the phone's own player plays `url` from where VLC was, and iOS sends it on
+    func startAirPlay(_ url: URL) {
+        guard airplay == nil, !airplayStarting, let item = current else { return }
+        // the Apple TV opens the stream itself, without the app's user agent: through the phone, which has it (#84)
+        guard url.scheme?.lowercased().hasPrefix("http") == true else { beginAirPlay(url, item); return }
+        airplayStarting = true
+        let at = item.live ? 0 : position
+        Task { @MainActor in
+            await self.freeProvider()
+            let relayed = await CastRelay.shared.url(for: url, ua: item.ua, repackage: true)
+            self.airplayStarting = false
+            guard self.current?.url == item.url, self.cast == nil else { return }
+            self.note(relayed != nil ? "AirPlay: the TV opens it through the phone" : "AirPlay: the TV opens it from the provider")
+            self.beginAirPlay(relayed ?? url, item, at: at)
+        }
+    }
+
+    /// VLC stopped, and its connection to the provider closed, with a moment for the provider to let it go: many
+    /// allow one connection at a time, and the TV's would be refused (#84)
+    @MainActor
+    private func freeProvider() async {
+        player.stop()
+        let n = LiveRelay.shared.closeAll()
+        if n > 0 { note("the phone's connection to the provider closed (\(n))") }
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+    }
+
+    /// what the relay says about the TV's requests, into What happened
+    private func watchRelay() {
+        CastRelay.shared.onLog = { [weak self] s in DispatchQueue.main.async { self?.note(s) } }
+    }
+    private var airplayStarting = false
+    private var airplayErrors: NSObjectProtocol?
+
+    private func beginAirPlay(_ url: URL, _ item: PlayerItem, at: Double? = nil) {
+        guard airplay == nil else { return }
+        let at = at ?? (item.live ? 0 : position)
+        watchRelay()
+        note("AirPlay: the phone's own player takes over")
+        player.stop()
+        var options: [String: Any] = [:]
+        if !item.ua.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = ["User-Agent": item.ua] }
+        let playerItem = AVPlayerItem(asset: AVURLAsset(url: url, options: options))
+        let a = AVPlayer(playerItem: playerItem)
+        a.allowsExternalPlayback = true
+        a.usesExternalPlaybackWhileExternalScreenIsActive = true
+        airplayLayer.player = a
+        airplayLayer.videoGravity = .resizeAspect
+        if let v = drawable.view {
+            airplayLayer.frame = v.bounds
+            v.layer.addSublayer(airplayLayer)
+        }
+        airplay = a
+        airplayWatch = playerItem.observe(\.status) { [weak self] it, _ in
+            DispatchQueue.main.async {
+                switch it.status {
+                case .readyToPlay:
+                    self?.note("AirPlay: the stream opened")
+                    // what the stream's picture is, for What happened: a channel with sound and no picture on the TV
+                    // (#84) may carry video Apple's players don't take in HLS (H.265 in MPEG-TS)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self, weak it] in
+                        guard let self, let it, self.airplay?.currentItem === it else { return }
+                        let size = it.presentationSize
+                        let video = it.tracks.contains { $0.assetTrack?.mediaType == .video }
+                        let ev = it.accessLog()?.events.last
+                        self.note("AirPlay: picture \(Int(size.width))×\(Int(size.height))\(video ? ", a video track" : "")"
+                                  + (ev.map { ", \(Int($0.indicatedBitrate / 1000)) kbit/s" } ?? ""))
+                    }
+                case .failed:
+                    self?.note("AirPlay: \(it.error?.localizedDescription ?? "the stream couldn't be opened")")
+                    self?.airPlayFailed()
+                default: break
+                }
+            }
+        }
+        airplayErrors = NotificationCenter.default.addObserver(forName: AVPlayerItem.newErrorLogEntryNotification, object: playerItem,
+                                                               queue: .main) { [weak self] n in
+            guard let e = (n.object as? AVPlayerItem)?.errorLog()?.events.last else { return }
+            self?.note("AirPlay error \(e.errorStatusCode): \(e.errorComment ?? e.errorDomain)")
+        }
+        externalWatch = a.observe(\.isExternalPlaybackActive, options: [.new]) { [weak self] p, _ in
+            let on = p.isExternalPlaybackActive
+            DispatchQueue.main.async {
+                self?.note(on ? "AirPlay: the picture is on the TV" : "AirPlay: the picture is back on the phone")
+                self?.onAirPlayExternal?(on)
+            }
+        }
+        if at > 1 { a.seek(to: CMTime(seconds: at, preferredTimescale: 600)) }
+        playing = true
+        a.play()
+        onState?()
+    }
+
+    private func airPlayFailed() {
+        guard airplay != nil else { return }
+        note("AirPlay: the phone's player can't open this stream, VLC plays it (the sound goes to AirPlay)")
+        endAirPlay(resume: true)
+        onAirPlayFailed?()
+    }
+
+    /// Back to VLC (resume: from where the phone's player was)
+    func endAirPlay(resume: Bool) {
+        guard let a = airplay else { return }
+        let at = position
+        note("AirPlay: back to VLC")
+        a.pause()
+        airplayWatch = nil
+        externalWatch = nil
+        if let o = airplayErrors { NotificationCenter.default.removeObserver(o); airplayErrors = nil }
+        airplayLayer.player = nil
+        airplayLayer.removeFromSuperlayer()
+        airplay = nil
+        if cast == nil { CastRelay.shared.stop() }
+        if resume, var item = current {
+            if !item.live { item.start = at }
+            load(item)
+        }
     }
 
     fileprivate func pipReady(_ c: VLCPictureInPictureWindowControlling?) {
@@ -442,6 +861,11 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     private let moreButton = UIButton(type: .system)      // the picture's size, the decoder, fill the screen
     private let pipButton = UIButton(type: .system)
     private let fullButton = UIButton(type: .system)
+    private let castButton = UIButton(type: .system)      // a Chromecast (Casting.swift)
+    private let routePicker = AVRoutePickerView()         // AirPlay: the system's own menu
+    private var castIconSize: CGFloat = 0
+    private var castIconOn = false
+    private let castNote = UILabel()                      // "Playing on …", over the picture while it is on the TV
     private let playButton = UIButton(type: .system)
     private let backButton = UIButton(type: .system)
     private let forwardButton = UIButton(type: .system)
@@ -457,7 +881,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     private let liveBadge = UILabel()
     private var leftGroup: UIVisualEffectView!     // subtitles · sound
     private var rightGroup: UIVisualEffectView!    // picture in picture · full screen
-    private var groupButtons: [UIButton] { [subsButton, soundButton, pipButton, fullButton] }
+    private var groupButtons: [UIButton] { [subsButton, soundButton, castButton, pipButton, fullButton] }
     private let above = UILayoutGuide()            // the picture above the capsules
     private var reconnects = 0
     private var picked = false          // a track picked in the menu: kept
@@ -487,6 +911,30 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         build()
         engine.onPip = { [weak self] available, active in self?.pipChanged(available: available, active: active) }
         engine.onState = { [weak self] in self?.refreshPlayIcon() }
+        VLCDialogs.shared.onMessage = { [weak self] text in self?.engine.note(text) }
+        engine.onCast = { [weak self] ended, why in
+            guard let self else { return }
+            if ended, why == "FINISHED" {
+                if !self.finished, !self.item.live {
+                    self.finished = true
+                    self.emit("ended", ["pos": self.engine.duration])
+                }
+            } else if ended {
+                self.started = false
+                self.castNoteText = why
+            }
+            self.showCastNote()
+        }
+        engine.onAirPlayExternal = { [weak self] on in
+            guard let self else { return }
+            // back on the phone while the sound still goes to AirPlay: AirPlay was turned off for the picture only
+            if !on, !Self.airplayRoute { self.routeChanged() }
+            self.showCastNote()
+        }
+        engine.onAirPlayFailed = { [weak self] in
+            self?.castNoteText = "This stream can't go to AirPlay with its picture: the sound plays there"
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(routeChanged), name: AVAudioSession.routeChangeNotification, object: nil)
         remoteCommands(on: true)
         NotificationCenter.default.addObserver(self, selector: #selector(turned), name: UIDevice.orientationDidChangeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(leaving), name: UIApplication.willResignActiveNotification, object: nil)
@@ -537,7 +985,28 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         pipButton.isHidden = true
         // the small buttons sit side by side in two capsules at the bottom, as the system's player has them
         leftGroup = group([subsButton, soundButton])
-        rightGroup = group([pipButton, fullButton])
+        castButton.tintColor = .white
+        castButton.accessibilityLabel = "Cast to a TV"
+        castButton.translatesAutoresizingMaskIntoConstraints = false
+        castButton.showsMenuAsPrimaryAction = true
+        castButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] done in
+            guard let self else { done([]); return }
+            CastFinder.shared.menu(current: self.engine.cast?.device, castable: self.item.cast != nil, pick: { [weak self] r in self?.cast(to: r) }, done: done)
+        }])
+        routePicker.prioritizesVideoDevices = true
+        routePicker.tintColor = .white
+        routePicker.activeTintColor = item.accent
+        routePicker.accessibilityLabel = "AirPlay"
+        routePicker.translatesAutoresizingMaskIntoConstraints = false
+        rightGroup = group([castButton, routePicker, pipButton, fullButton])
+        castNote.textColor = .white
+        castNote.font = .systemFont(ofSize: 15, weight: .semibold)
+        castNote.textAlignment = .center
+        castNote.numberOfLines = 2
+        castNote.isHidden = true
+        castNote.isUserInteractionEnabled = false
+        castNote.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(castNote)
 
         titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
         titleLabel.textColor = .white
@@ -661,6 +1130,9 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             message.centerXAnchor.constraint(equalTo: centerXAnchor),
             message.centerYAnchor.constraint(equalTo: centerYAnchor),
             message.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -24),
+            castNote.centerXAnchor.constraint(equalTo: centerXAnchor),
+            castNote.bottomAnchor.constraint(equalTo: playButton.topAnchor, constant: -14),
+            castNote.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -24),
         ])
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
@@ -718,7 +1190,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     #endif
 
     /// a capsule holding buttons side by side: frosted, or Liquid Glass on iOS 26
-    private func group(_ buttons: [UIButton]) -> UIVisualEffectView {
+    private func group(_ buttons: [UIView]) -> UIVisualEffectView {
         let v = Capsule(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
         v.translatesAutoresizingMaskIntoConstraints = false
         v.clipsToBounds = true
@@ -736,6 +1208,18 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         ])
         controls.addSubview(v)
         return v
+    }
+
+    /// the Google Cast icon (Assets: cast), at a size, tinted as the other buttons
+    /// the Google Cast icon (Assets: cast), filled in while casting (cast-connected)
+    private func castIcon(_ size: CGFloat) {
+        castIconSize = size
+        castIconOn = engine.cast != nil
+        guard let cast = UIImage(named: castIconOn ? "cast-connected" : "cast") else { return }
+        let image = UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { _ in
+            cast.draw(in: CGRect(x: 0, y: 0, width: size, height: size))
+        }.withRenderingMode(.alwaysTemplate)
+        if castButton.configuration != nil { castButton.configuration?.image = image } else { castButton.setImage(image, for: .normal) }
     }
 
     /// a button's symbol, at a size; a glass button keeps it in its configuration
@@ -769,6 +1253,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         super.layoutSubviews()
         shade.frame = controls.bounds
         engine.drawable.update(surface.bounds)
+        engine.airplayLayer.frame = surface.bounds
     }
 
     /// what shows in which mode, and how big
@@ -783,6 +1268,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         icon(subsButton, "captions.bubble", symbol)
         icon(soundButton, "waveform", symbol)
         icon(pipButton, "pip.enter", symbol)
+        castIcon(symbol + 2)
         icon(fullButton, full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", symbol - 2)
         refreshPlayIcon()
         NSLayoutConstraint.deactivate(sizeConstraints)
@@ -796,7 +1282,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
             full || mini ? playButton.centerYAnchor.constraint(equalTo: centerYAnchor)
                          : playButton.centerYAnchor.constraint(equalTo: above.centerYAnchor),
         ]
-        for b in groupButtons {
+        for b in (groupButtons as [UIView]) + [routePicker] {
             sizeConstraints += [b.widthAnchor.constraint(equalToConstant: side), b.heightAnchor.constraint(equalToConstant: side)]
         }
         NSLayoutConstraint.activate(sizeConstraints)
@@ -922,6 +1408,8 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         spinner.startAnimating()
         slider.value = 0
         engine.load(item)
+        castNoteText = nil
+        routeChanged(nil)   // AirPlay on already: the new stream goes there too
         applyMode()
         UIApplication.shared.isIdleTimerDisabled = true
         showControls()
@@ -944,6 +1432,8 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func tick() {
+        showCastNote()
+        if engine.airplay != nil || engine.cast != nil { tickAirPlay(); return }
         let p = engine.player
         let state = p.state
         let t = engine.position, d = engine.duration
@@ -984,7 +1474,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         lastT = t
         let still = Date().timeIntervalSince(lastMoved)
         let waiting = !started || (engine.buffering && still > 1.5) || still > 4
-        if waiting && state != .paused { spinner.startAnimating() } else { spinner.stopAnimating() }
+        if waiting && state != .paused && engine.playing { spinner.startAnimating() } else { spinner.stopAnimating() }
         if started && !tracksSet { pickTracks() }
         // the film's own size, for trimming the chip's pictures (CleanAperture)
         if let v = (p.videoTracks.first(where: { $0.isSelected }) ?? p.videoTracks.first)?.video, v.width > 0, v.height > 0 {
@@ -1012,6 +1502,106 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     }
     private var lastT = -1.0
     private var lastMoved = Date()
+
+    // MARK: casting
+
+    /// To a Chromecast (nil: back to this phone)
+    private func cast(to d: CastDevice?) {
+        castNoteText = nil
+        finished = false
+        guard let d else {
+            started = false
+            engine.endCast(resume: true)
+            showCastNote()
+            return
+        }
+        spinner.startAnimating()
+        castNoteText = "Connecting to \(d.name)…"
+        Task { @MainActor [weak self] in
+            do {
+                try await self?.engine.startCast(to: d)
+                self?.castNoteText = nil
+            } catch {
+                self?.started = false
+                self?.castNoteText = error.localizedDescription
+            }
+            self?.showCastNote()
+        }
+    }
+
+    /// AirPlay picked in the system's menu (or turned off): a TV gets the phone's own player, which iOS sends there
+    /// with the picture; VLC only sends the sound
+    static var airplayRoute: Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+    }
+
+    @objc private func routeChanged(_ n: Notification? = nil) {
+        let reason = (n?.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init) ?? .unknown
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.stopping else { return }
+            let airplayOn = Self.airplayRoute
+            if n != nil { self.engine.note("sound: \(airplayOn ? "to AirPlay" : "on the phone") (\(reason.rawValue))") }
+            if airplayOn, self.engine.airplay == nil, self.engine.cast == nil {
+                if let url = self.item.airplay ?? self.item.airplayFilm {
+                    self.started = true
+                    self.engine.startAirPlay(url)
+                } else {
+                    self.castNoteText = "Only the sound goes to AirPlay: the phone's own player can't open this kind of stream"
+                }
+            } else if !airplayOn, let a = self.engine.airplay, !a.isExternalPlaybackActive {
+                // AirPlay turned off. (Stopping VLC for the phone's player changes the route for a moment too: that
+                // is not it, as the phone's player is on the TV by then.)
+                self.started = false
+                self.engine.endAirPlay(resume: true)
+            } else if !airplayOn, self.engine.airplay == nil {
+                self.castNoteText = nil
+            }
+            self.showCastNote()
+        }
+    }
+
+    /// a message over the picture instead of where it plays (AirPlay couldn't take the picture)
+    private var castNoteText: String? {
+        didSet { showCastNote() }
+    }
+
+    private func showCastNote() {
+        // "Playing on" only once the TV says so: before, the phone showed it while the TV never started
+        let on: String? = engine.cast.flatMap { c -> String? in
+            switch c.status.state {
+            case "PLAYING", "PAUSED": return "Playing on \(c.device.name)"
+            case "BUFFERING": return "Opening on \(c.device.name)…"
+            default: return nil
+            }
+        } ?? (engine.airplay?.isExternalPlaybackActive == true ? "Playing on AirPlay" : nil)
+        let text = on ?? castNoteText
+        castNote.text = text
+        castNote.isHidden = text == nil || mode == .mini
+        castButton.tintColor = engine.cast != nil ? item.accent : .white
+        if (engine.cast != nil) != castIconOn, castIconSize > 0 { castIcon(castIconSize) }
+    }
+
+    /// the phone's own player playing to AirPlay, or a Chromecast: its clock, and the end of a film
+    private func tickAirPlay() {
+        if let c = engine.cast, c.status.state == "BUFFERING" || c.status.state.isEmpty { spinner.startAnimating() } else { spinner.stopAnimating() }
+        let t = engine.position, d = engine.duration
+        refreshPlayIcon()
+        if !scrubbing && d > 0 && !item.live {
+            slider.value = Float(t / d)
+            timeLabel.text = Self.clock(t)
+            leftLabel.text = "-" + Self.clock(max(0, d - t))
+        }
+        if engine.playing && Date() > hideAt { hideControls() }
+        if Date().timeIntervalSince(lastReport) >= 5 {
+            lastReport = Date()
+            if !item.live && t > 0 { emit("time") }
+            nowPlaying()
+        }
+        if engine.airplay != nil, !item.live, d > 0, t >= d - 1, !finished {
+            finished = true
+            emit("ended", ["pos": d])
+        }
+    }
 
     private func refreshPlayIcon() {
         icon(playButton, engine.playing ? "pause.fill" : "play.fill", mode == .full ? 40 : mode == .mini ? 20 : 30)
@@ -1115,6 +1705,7 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func subtitleMenu() -> [UIMenuElement] {
+        if engine.cast != nil { return castSubtitleMenu() }
         let p = engine.player
         let anySub = p.textTracks.contains { $0.isSelected }
         var subs: [UIMenuElement] = [UIAction(title: "Off", state: anySub ? .off : .on) { [weak self] _ in
@@ -1138,13 +1729,31 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
         return menus
     }
 
+    /// Casting: the subtitle files the TV has. The ones inside the video file it can't show.
+    private func castSubtitleMenu() -> [UIMenuElement] {
+        var subs: [UIMenuElement] = [UIAction(title: "Off", state: engine.castTextOn == nil ? .on : .off) { [weak self] _ in
+            self?.engine.showCastText(nil)
+            self?.showControls()
+        }]
+        subs += engine.castTexts.enumerated().map { i, name in
+            UIAction(title: name, state: engine.castTextOn == i ? .on : .off) { [weak self] _ in
+                self?.engine.showCastText(i)
+                self?.showControls()
+            }
+        }
+        let about = UIAction(title: "Subtitles inside the video file can't be shown on the TV", attributes: .disabled) { _ in }
+        var menus = [UIMenu(title: "Subtitles on the TV", options: .displayInline, children: subs + [about])]
+        if let more = moreSubtitles?(), !more.isEmpty { menus.append(UIMenu(title: "", options: .displayInline, children: more)) }
+        return menus
+    }
+
     /// the subtitles' look changed in the settings
     func applySubtitleLook() { engine.applySubtitleLook() }
 
     /// a subtitle file (.srt) for what is playing, turned on (OpenSubtitles, or one saved with a download)
-    func addSubtitle(_ file: URL, select: Bool = true) {
+    func addSubtitle(_ file: URL, lang: String = "", select: Bool = true) {
         picked = picked || select
-        engine.player.addPlaybackSlave(file, type: .subtitle, enforce: select)
+        engine.addSubtitle(file, lang: lang, select: select)
     }
 
     /// a track's format under its name in the menu: "PGS (picture) · Forced", "Text", "E-AC-3 · 6 channels"
@@ -1187,6 +1796,8 @@ final class PlayerView: UIView, UIGestureRecognizerDelegate {
 
     /// Home pressed while a film plays: it goes on in Picture in Picture
     @objc private func leaving() {
+        // on a TV: nothing plays on the phone to keep in a window
+        guard engine.cast == nil, engine.airplay == nil else { return }
         guard engine.playing, !engine.inPip, engine.pip != nil else { return }
         engine.startPip()
     }

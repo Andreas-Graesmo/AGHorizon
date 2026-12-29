@@ -103,11 +103,15 @@ async function tcFeed(v, ms, url, signal) {
 let cuZero = 0;
 const cuOf = () => state.current && state.current.catchup;
 const curTime = () => {
+  if (castOn()) return castTime();
+  if (castLan) return castLan.offset + video.currentTime;
   const cu = cuOf();
   if (cu) return Math.max(0, (cu.from || 0) + video.currentTime - cuZero);
   return tcState.on && tcState.vod ? tcState.offset + video.currentTime : video.currentTime;
 };
 const durTime = () => {
+  if (castOn()) return castDur();
+  if (castLan && castLan.offset && castLan.media.duration) return castLan.media.duration;
   const cu = cuOf();
   if (cu) return (cu.end - cu.start) / 1000;
   return tcState.on && tcState.vod ? tcState.duration : video.duration;
@@ -227,6 +231,7 @@ function teardown() {
   liveClock.wall = 0;   // a new stream: live from its first picture (#18)
   $('#tcBadge').hidden = true;
   video.onerror = null;
+  castLanReset();   // AirPlay from the network address (cast.js)
   video.pause();
   tcDetach(video);
   video.removeAttribute('src');
@@ -585,7 +590,8 @@ function syncCtl() {
   const cu = !!c.catchup;   // from the archive: the live look, but it can seek
   playerEl.classList.toggle('is-live', !vod);
   playerEl.classList.toggle('is-cu', cu);
-  playerEl.classList.toggle('paused', video.paused);
+  const paused = castOn() ? castPaused() : video.paused;
+  playerEl.classList.toggle('paused', paused);
   const dur = durTime();
   const hasDur = (vod || cu) && isFinite(dur) && dur > 0;
   $('#pcSeekRow').hidden = !vod && !cu;
@@ -603,12 +609,13 @@ function syncCtl() {
   const nb = $('#pcNextEp');
   nb.hidden = !next;
   if (next) nb.querySelector('small').textContent = `S${String(next.season || 1).padStart(2, '0')}E${String(next.num || 0).padStart(2, '0')}`;
-  $('#pcPlay').innerHTML = ICON(video.paused ? 'i-play' : 'i-pause');
-  const muted = video.muted || video.volume === 0;
+  $('#pcPlay').innerHTML = ICON(paused ? 'i-play' : 'i-pause');
+  const volume = castOn() ? cast.vol : video.volume;   // casting: the TV's
+  const muted = castOn() ? cast.muted || cast.vol === 0 : video.muted || video.volume === 0;
   $('#pcMute').innerHTML = ICON(muted ? 'i-mute' : 'i-volume');
   const vol = $('#pcVol');
-  vol.value = muted ? 0 : video.volume;
-  setFill(vol, muted ? 0 : video.volume);
+  vol.value = muted ? 0 : volume;
+  setFill(vol, muted ? 0 : volume);
   $('#pcSpeed').textContent = (video.playbackRate || 1) + '×';
 }
 let tcSeekId = 0;
@@ -631,15 +638,17 @@ async function seekTc(t) {
   video.play().catch(() => {});
 }
 function seekTo(t) {
-  if (cuOf()) cuSeek(t);
+  if (castOn()) castSeek(t);
+  else if (castLan && airplaySeek(t)) return;
+  else if (cuOf()) cuSeek(t);
   else if (tcState.on && tcState.vod) seekTc(t);
   else if (isFinite(video.duration)) video.currentTime = Math.max(0, Math.min(video.duration - 1, t));
 }
 $('#pcSeek').addEventListener('input', (e) => { tcSeeking = true; $('#pcCur').textContent = fmtClock(Number(e.target.value)); setFill(e.target, Number(e.target.value) / (Number(e.target.max) || 1)); });
 $('#pcSeek').addEventListener('change', (e) => { tcSeeking = false; seekTo(Number(e.target.value)); });
 $('#pcPlay').addEventListener('click', () => togglePlay());
-$('#pcMute').addEventListener('click', () => { video.muted = !video.muted; if (!video.muted && video.volume === 0) video.volume = 0.5; syncCtl(); });
-$('#pcVol').addEventListener('input', (e) => { video.volume = Number(e.target.value); video.muted = false; syncCtl(); });
+$('#pcMute').addEventListener('click', () => { if (castOn()) return castMute(); video.muted = !video.muted; if (!video.muted && video.volume === 0) video.volume = 0.5; syncCtl(); });
+$('#pcVol').addEventListener('input', (e) => { if (castOn()) return castVolume(Number(e.target.value)); video.volume = Number(e.target.value); video.muted = false; syncCtl(); });
 const SPEEDS = [1, 1.25, 1.5, 2, 0.75];
 $('#pcSpeed').addEventListener('click', () => { const i = SPEEDS.indexOf(video.playbackRate || 1); video.playbackRate = SPEEDS[(i + 1) % SPEEDS.length]; syncCtl(); osd('Speed ' + video.playbackRate + '×'); });
 // one click toggles play, a double click goes full screen. Not in the PiP window (#32): there a click only shows the
@@ -786,6 +795,7 @@ function playChannel(ch) {
   if (!ch.catchup) pushRecent(ch);   // catch-up: the channel stays in the history, not each programme
   if (!isVod(ch) && !ch.catchup) loadShortEpg(ch);
   if (TV) tvPlay(ch, token);   // the TV's own player, full screen (tv.js)
+  else if (castPlay(ch)) { /* casting: it goes to the TV (cast.js) */ }
   else audStart(ch, token);   // startPlayback, after checking a marked live channel's languages when there's a wish
   mirrorTitle(ch.name);
   uiPlayback();
@@ -795,6 +805,7 @@ function playChannel(ch) {
 
 function stopPlayback() {
   playToken++;
+  castQuit();   // casting stops on the TV too
   if (TV) tvStop();
   teardown();
   hideOverlay();
@@ -824,11 +835,12 @@ function osd(text) {
   clearTimeout(osdTimer);
   osdTimer = setTimeout(() => { el.hidden = true; }, 1100);
 }
-function togglePlay() { if (!state.current) return; if (video.paused) video.play().catch(() => {}); else video.pause(); }
-function toggleMute() { video.muted = !video.muted; osd(video.muted ? 'Muted' : 'Volume ' + Math.round(video.volume * 100) + '%'); }
-function changeVolume(d) { video.muted = false; video.volume = Math.max(0, Math.min(1, Math.round((video.volume + d) * 100) / 100)); osd('Volume ' + Math.round(video.volume * 100) + '%'); }
+function togglePlay() { if (!state.current) return; if (castOn()) { castToggle(); return; } if (video.paused) video.play().catch(() => {}); else video.pause(); }
+function toggleMute() { if (castOn()) { castMute(); osd(cast.muted ? 'Muted' : 'Volume ' + Math.round(cast.vol * 100) + '%'); return; } video.muted = !video.muted; osd(video.muted ? 'Muted' : 'Volume ' + Math.round(video.volume * 100) + '%'); }
+function changeVolume(d) { if (castOn()) { castVolume(Math.max(0, Math.min(1, Math.round((cast.vol + d) * 100) / 100))); osd('Volume ' + Math.round(cast.vol * 100) + '%'); return; } video.muted = false; video.volume = Math.max(0, Math.min(1, Math.round((video.volume + d) * 100) / 100)); osd('Volume ' + Math.round(video.volume * 100) + '%'); }
 function seekBy(sec) {
   if (!state.current) return;
+  if (castOn()) { if (isVod(state.current)) castSeek(castTime() + sec); return; }
   if (cuOf()) cuSeek(curTime() + sec);
   else if (!isVod(state.current)) return;
   else if (tcState.on && tcState.vod) {

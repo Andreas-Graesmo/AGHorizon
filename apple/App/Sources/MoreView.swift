@@ -509,10 +509,17 @@ struct AboutPane: View {
         return b.isEmpty ? "" : "\nBuild \(b)"
     }
 
+    /// the version in package.json, 3.6.0-beta.1 (CFBundleShortVersionString has only 3.6.0)
+    private static var version: String {
+        let info = Bundle.main.infoDictionary
+        let full = info?["AGHVersion"] as? String ?? ""
+        return full.isEmpty ? info?["CFBundleShortVersionString"] as? String ?? "" : full
+    }
+
     var body: some View {
         ScrollView {
             SetCard {
-                SetRow(title: "AG Horizon " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""),
+                SetRow(title: "AG Horizon " + Self.version,
                        sub: "Live TV, movies and series from your own playlists." + Self.build, first: true)
                 SetRow(title: "Recently viewed", sub: "What you watched, newest first. Your progress and favorites stay.") {
                     Button("Clear Recently viewed") { model.clearRecent() }
